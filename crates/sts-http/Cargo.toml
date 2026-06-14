@@ -26,7 +26,7 @@ sts-dpop = { version = "0.1.0", path = "../sts-dpop" }
 sts-jose = { version = "0.1.0", path = "../sts-jose", default-features = false }
 sts-replay = { version = "0.1.0", path = "../sts-replay" }
 sts-verify = { version = "0.1.0", path = "../sts-verify", default-features = false }
-tokio = { version = "1.52.3", features = ["macros", "net", "rt-multi-thread"] }
+tokio = { version = "1.52.3", features = ["macros", "net", "rt-multi-thread", "signal"] }
 url = "2"
 
 [dev-dependencies]
