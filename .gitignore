@@ -18,3 +18,7 @@ secrets/
 # OS junk
 .DS_Store
 **/.DS_Store
+
+# Do not ship spreadsheets
+*.xlsx
+*.xls
