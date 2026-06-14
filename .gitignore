@@ -7,3 +7,14 @@ CLAUDE.md
 **/.terraform/
 *.tfstate
 *.tfstate.*
+scratch/
+
+# Secrets — never commit private keys or local env
+secrets/
+.env
+.env.*
+*_private_key.json
+
+# OS junk
+.DS_Store
+**/.DS_Store

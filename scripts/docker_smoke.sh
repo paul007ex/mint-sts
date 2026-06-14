@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-image="${1:-sts-delegate-rs:local}"
+image="${1:-qumint:local}"
 
 docker run --rm "$image" --help >/dev/null
 

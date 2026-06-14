@@ -83,7 +83,7 @@ sequenceDiagram
     actor User
     participant Client as Client or AI assistant
     participant OP as OIDC authorization server
-    participant STS as Rust sts-delegate-rs
+    participant STS as Rust QuMint
     participant MCP as MCP or resource server
 
     User->>Client: start session

@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-`sts-delegate-rs/` is the Rust-native v2 product for the STS. Keep the workspace
+`qumint/` is the Rust-native v2 product for the STS. Keep the workspace
 small, explicit, and layered. The initial crates are:
 
 - `sts-core` for token-exchange policy and claim shaping
@@ -62,7 +62,7 @@ Use protocol terminology consistently:
 
 - `subject` = the user
 - `actor` = the party acting for them
-- `sts-delegate` = the STS itself
+- `qumint` = the STS itself
 - `resource server` = the downstream consumer of the token
 
 Do not mirror Python file names just because they exist there. Choose Rust module and
@@ -113,13 +113,13 @@ Use the Rust-native skills for Rust work:
 
 Use the Rust sts-delegate adapters when the work is repo-specific:
 
-- `sts-delegate-rs-anti-pattern-audit` for Rust STS issue/code/security/parity QA
+- `qumint-anti-pattern-audit` for Rust STS issue/code/security/parity QA
 - `rust-dpop-sender-constraint` for RFC 9449 DPoP and `cnf.jkt` behavior
 - `rust-oss-release-auditor` for Rust release, artifact, and supply-chain gates
-- `sts-delegate-rs-docs` for Rust contract docs, ADRs, parity matrices, and issue text
+- `qumint-docs` for Rust contract docs, ADRs, parity matrices, and issue text
 
 GitHub issues are canonical for all work items, bugs, features, and acceptance criteria.
-The `/tmp/sts-delegate-rs-coordination-log.md` file is a monitoring trail only.
+The `/tmp/qumint-coordination-log.md` file is a monitoring trail only.
 
 Work one issue at a time when two changes would touch the same files or boundary. Run
 lanes in parallel only when they cannot clobber each other.
@@ -137,7 +137,7 @@ If the issue scope is vague, tighten the scope before touching code.
 
 1. Read the active issue.
 2. Read the relevant Rust sources, tests, docs, or specs.
-3. Append a short status entry to `/tmp/sts-delegate-rs-coordination-log.md`.
+3. Append a short status entry to `/tmp/qumint-coordination-log.md`.
 4. Make the smallest useful change or file the smallest useful issue.
 5. Run the relevant tests or parity checks.
 6. Run `python3 scripts/security_audit_loop.py` after substantive code changes.

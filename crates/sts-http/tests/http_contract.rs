@@ -2678,3 +2678,48 @@ async fn contract_token_errors_are_oauth_json_and_no_store() {
     assert_eq!(body["error"], "unsupported_grant_type");
     assert!(body["error_description"].as_str().unwrap_or("").contains(TOKEN_EXCHANGE_GRANT_TYPE));
 }
+
+// Regression test for bug #150: actor assertion with iss/sub NOT in ACTOR_IDS must be rejected.
+// The configured ACTOR_IDS is "chat-mcp"; an actor asserting iss=sub="evil-actor" must get 401.
+// Before the fix, `_expected_issuer` discards the issuer check result and only `iss == sub` is
+// verified (which passes for self-issued assertions), allowing any key in the JWKS file to act.
+#[tokio::test]
+async fn bug_150_actor_iss_not_in_actor_ids_is_rejected() {
+    let (state, subject_signer, actor_signer, _) = test_state();
+    let now = unix_now();
+    let subject_token = signed_subject_token(&subject_signer, now);
+
+    // Actor assertion signed with the registered key, but claiming iss/sub = "evil-actor"
+    // (not in ACTOR_IDS which is "chat-mcp"). Should be rejected as invalid_client.
+    let evil_actor_assertion = actor_signer
+        .sign_json_claims(&AssertionWireClaims {
+            iss: "evil-actor".to_string(),
+            sub: "evil-actor".to_string(),
+            aud: "https://sts.example".to_string(),
+            exp: now + 300,
+            iat: now,
+            jti: "bug-150-evil-jti".to_string(),
+        })
+        .expect("evil assertion");
+
+    let body = serde_urlencoded::to_string([
+        ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
+        ("subject_token", subject_token.as_str()),
+        ("subject_token_type", ACCESS_TOKEN_TYPE),
+        ("actor_token", evil_actor_assertion.as_str()),
+        ("actor_token_type", JWT_TOKEN_TYPE),
+        ("audience", "api://chat-mcp"),
+        ("scope", "chat.read"),
+    ])
+    .expect("form");
+
+    let response = post_token_form(state, body).await;
+    // Must be 401 invalid_client — actor not in allowed ACTOR_IDS
+    assert_eq!(
+        response.status(),
+        StatusCode::UNAUTHORIZED,
+        "actor with iss/sub not in ACTOR_IDS must be rejected with 401"
+    );
+    let body = read_json(response).await;
+    assert_eq!(body["error"], "invalid_client", "must be invalid_client for actor auth failure");
+}

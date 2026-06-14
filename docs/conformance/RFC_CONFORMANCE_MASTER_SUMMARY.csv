@@ -1,0 +1,10 @@
+RFC,Title,Total Requirements,qumint Status,sts-delegate Status,Applies To Both?
+RFC 7009,Token Revocation,12,See detailed report,See detailed report,Yes
+RFC 7523,JWT Bearer Client Authentication,25,See detailed report,See detailed report,Yes
+RFC 8414,Authorization Server Metadata,18,See detailed report,See detailed report,Yes
+RFC 8693,OAuth 2.0 Token Exchange,30,See detailed report,See detailed report,Yes
+RFC 8725,JWT Best Current Practices,20,See detailed report,See detailed report,Yes
+RFC 9068,JWT Access Token Profile,15,See detailed report,See detailed report,Yes
+RFC 9449,OAuth 2.0 DPoP (Proof-of-Possession),25,See detailed report,See detailed report,Yes
+,,,,,
+TOTAL,,145,,

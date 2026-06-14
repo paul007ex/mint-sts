@@ -1,19 +1,19 @@
 variable "namespace" {
-  description = "Kubernetes namespace for sts-delegate-rs."
+  description = "Kubernetes namespace for qumint."
   type        = string
-  default     = "sts-delegate-rs"
+  default     = "qumint"
 }
 
 variable "name" {
   description = "Base Kubernetes resource name."
   type        = string
-  default     = "sts-delegate-rs"
+  default     = "qumint"
 }
 
 variable "image" {
   description = "Container image for sts-cli serve."
   type        = string
-  default     = "sts-delegate-rs:local"
+  default     = "qumint:local"
 }
 
 variable "replicas" {
@@ -98,5 +98,5 @@ variable "ingress_host" {
 variable "ingress_tls_secret_name" {
   description = "TLS secret for ingress_host."
   type        = string
-  default     = "sts-delegate-rs-tls"
+  default     = "qumint-tls"
 }

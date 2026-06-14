@@ -1,4 +1,4 @@
-# sts-delegate-rs v2 Contract Requirements Ledger
+# QuMint v2 Contract Requirements Ledger
 
 Generated: 2026-06-12
 

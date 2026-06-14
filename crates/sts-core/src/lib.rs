@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Core token-exchange policy and claim-shaping crate for `sts-delegate-rs`.
+//! Core token-exchange policy and claim-shaping crate for `qumint`.
 //!
 //! This crate owns the stable, protocol-facing semantics that the current Python
 //! implementation already proves through contract tests.

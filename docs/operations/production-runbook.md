@@ -1,7 +1,7 @@
 # Production Runbook
 
 This runbook addresses issue #45 for the current Rust STS surface. It assumes
-`sts-cli serve` is the runtime entrypoint and that the deployment supplies runtime
+`qumint serve` is the runtime entrypoint and that the deployment supplies runtime
 configuration, signing key material, IdP/actor/client JWKS, and target policy through
 environment variables and mounted files.
 
@@ -10,12 +10,12 @@ environment variables and mounted files.
 Run these from the exact artifact or image candidate:
 
 ```bash
-sts-cli --help
-sts-cli bootstrap-check
-sts-cli smoke
+qumint --help
+qumint bootstrap-check
+qumint smoke
 ```
 
-Use `sts-cli smoke --allow-network` only when live IdP JWKS retrieval is intentional.
+Use `qumint smoke --allow-network` only when live IdP JWKS retrieval is intentional.
 For a configured real tenant, run:
 
 ```bash
@@ -56,11 +56,11 @@ Authorization headers, and raw replay identifiers.
 Current Rust key rotation is file-backed RSA private JWK rotation:
 
 ```bash
-sts-cli key rotate --dry-run \
+qumint key rotate --dry-run \
   --key-file /run/secrets/sts/obo_sts_private_key.json \
   --extra-jwks-file /run/secrets/sts/obo_sts_retiring_jwks.json
 
-sts-cli key rotate \
+qumint key rotate \
   --key-file /run/secrets/sts/obo_sts_private_key.json \
   --extra-jwks-file /run/secrets/sts/obo_sts_retiring_jwks.json
 ```
@@ -115,8 +115,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 python3 scripts/security_audit_loop.py
 scripts/package_release.sh
 shasum -a 256 -c dist/SHA256SUMS
-docker build -t sts-delegate-rs:local .
-scripts/docker_smoke.sh sts-delegate-rs:local
+docker build -t qumint:local .
+scripts/docker_smoke.sh qumint:local
 ```
 
 Supply-chain signing, SBOMs, and provenance are tracked in #46.

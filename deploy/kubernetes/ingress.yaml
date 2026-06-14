@@ -1,25 +1,25 @@
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: sts-delegate-rs
-  namespace: sts-delegate-rs
+  name: qumint
+  namespace: qumint
   labels:
-    app.kubernetes.io/name: sts-delegate-rs
+    app.kubernetes.io/name: qumint
   annotations:
     nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
 spec:
   tls:
     - hosts:
-        - sts-delegate.invalid
-      secretName: sts-delegate-rs-tls
+        - qumint.invalid
+      secretName: qumint-tls
   rules:
-    - host: sts-delegate.invalid
+    - host: qumint.invalid
       http:
         paths:
           - path: /
             pathType: Prefix
             backend:
               service:
-                name: sts-delegate-rs
+                name: qumint
                 port:
                   name: http

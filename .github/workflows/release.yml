@@ -95,21 +95,21 @@ jobs:
 
           echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
 
-      - name: Package sts-cli
+      - name: Package qumint
         run: scripts/package_release.sh
 
       - name: Stage release assets
         shell: bash
         run: |
           mkdir -p release-upload
-          cp dist/sts-cli-*.tar.gz release-upload/
-          cp dist/sts-cli-*.spdx.json release-upload/
+          cp dist/qumint-*.tar.gz release-upload/
+          cp dist/qumint-*.spdx.json release-upload/
           cp dist/SHA256SUMS "release-upload/SHA256SUMS.${{ matrix.name }}"
           shasum -a 256 -c dist/SHA256SUMS
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: sts-cli-${{ matrix.name }}
+          name: qumint-${{ matrix.name }}
           path: release-upload/*
           if-no-files-found: error
           retention-days: 14
@@ -155,8 +155,8 @@ jobs:
         shell: bash
         run: |
           mkdir -p release-upload
-          find release-assets -type f -name 'sts-cli-*.tar.gz' -exec cp {} release-upload/ \;
-          find release-assets -type f -name 'sts-cli-*.spdx.json' -exec cp {} release-upload/ \;
+          find release-assets -type f -name 'qumint-*.tar.gz' -exec cp {} release-upload/ \;
+          find release-assets -type f -name 'qumint-*.spdx.json' -exec cp {} release-upload/ \;
 
           checksum_files="$(find release-assets -type f -name 'SHA256SUMS.*' -print | sort)"
           if [[ -z "$checksum_files" ]]; then
@@ -167,12 +167,12 @@ jobs:
             sed -E 's#([[:space:]])(\*?)dist/#\1\2#' "$checksum_file"
           done <<<"$checksum_files" > release-upload/SHA256SUMS
 
-          archive_count="$(find release-upload -maxdepth 1 -type f -name 'sts-cli-*.tar.gz' | wc -l | tr -d ' ')"
+          archive_count="$(find release-upload -maxdepth 1 -type f -name 'qumint-*.tar.gz' | wc -l | tr -d ' ')"
           if [[ "$archive_count" -lt 1 ]]; then
             echo "no release archives were downloaded" >&2
             exit 1
           fi
-          sbom_count="$(find release-upload -maxdepth 1 -type f -name 'sts-cli-*.spdx.json' | wc -l | tr -d ' ')"
+          sbom_count="$(find release-upload -maxdepth 1 -type f -name 'qumint-*.spdx.json' | wc -l | tr -d ' ')"
           if [[ "$sbom_count" -lt "$archive_count" ]]; then
             echo "release SBOM count '$sbom_count' is less than archive count '$archive_count'" >&2
             exit 1
@@ -193,7 +193,7 @@ jobs:
         shell: bash
         run: |
           cat > release-notes.md <<EOF
-          Prebuilt sts-cli archives for ${RELEASE_TAG}.
+          Prebuilt qumint archives for ${RELEASE_TAG}.
 
           Verify downloads with:
 
@@ -201,9 +201,9 @@ jobs:
 
           Verify GitHub artifact attestations with:
 
-          gh attestation verify sts-cli-*.tar.gz \
-            --repo paul007ex/sts-delegate-rs \
-            --cert-identity-regex 'https://github.com/paul007ex/sts-delegate-rs/.github/workflows/release.yml@refs/tags/.*'
+          gh attestation verify qumint-*.tar.gz \
+            --repo paul007ex/qumint \
+            --cert-identity-regex 'https://github.com/paul007ex/qumint/.github/workflows/release.yml@refs/tags/.*'
           EOF
 
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then

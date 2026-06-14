@@ -46,7 +46,7 @@ fi
 cat > "$stage_dir/INSTALL.md" <<EOF
 # sts-cli local archive
 
-Build source: sts-delegate-rs
+Build source: qumint
 Version: $version
 Target: $target_triple
 Smoke: $smoke_status

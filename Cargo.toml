@@ -12,12 +12,14 @@ members = [
 resolver = "2"
 
 [workspace.package]
-description = "Rust-native security token service for OAuth token exchange and sts-delegate parity work."
+authors = ["Paul Volosen <paulvolosen@gmail.com>"]
+description = "QuMint — post-quantum OAuth 2.1 Security Token Service (RFC 8693 token exchange)"
 edition = "2024"
-license = "MIT"
+license = "LicenseRef-Elastic-2.0"
+license-file = "LICENSE"
 publish = false
 readme = "README.md"
-repository = "https://github.com/paul007ex/sts-delegate-rs"
+repository = "https://github.com/paul007ex/qumint"
 version = "0.1.0"
 
 [workspace.lints.clippy]

@@ -1,0 +1,229 @@
+# RFC 8693 Live Audit Template — User Guide
+
+**File:** `RFC-8693-LIVE-AUDIT.xlsx`  
+**Purpose:** Document real test results against RFC 8693 requirements  
+**Status:** Ready for tester/auditor execution
+
+---
+
+## What This Is
+
+A **fill-in-the-blanks audit template** where a tester can:
+1. **Run curl commands** against Okta (provided)
+2. **Capture real results** (status codes, response bodies)
+3. **Fill in yellow cells** with actual data
+4. **Sign off** with versions tested
+
+This proves to auditors and stakeholders: **We tested RFC 8693 conformance. Here's the evidence.**
+
+---
+
+## Structure
+
+### Metadata Section (Top)
+- **Date Audited:** When the test was run
+- **RFC Version:** RFC 8693 (January 2020) — the spec being tested
+- **STS Version:** QuMint v0.1.0 (or current)
+- **Okta Tenant:** trial-5395738 (your dev tenant)
+- **Test Status:** Ready to execute
+
+### Per-Requirement (Example: Requirement #1)
+
+#### RFC Citation
+```
+RFC Section: RFC 8693 §2.1 (lines 344-352)
+Party: Authorization Server (STS)
+Code Evidence: crates/sts-http/src/lib.rs:960-975
+Status: ✅ Implemented
+RFC Text: "subject_token -- REQUIRED. A security token that represents..."
+```
+
+#### ✓ POSITIVE TEST (Green Section)
+```
+Description: Valid subject_token from trusted issuer
+Curl Command: curl -i -X POST http://localhost:8080/token ...
+Expected: 200 OK, access_token returned
+
+[TESTER FILLS IN YELLOW:]
+Actual Status: [200]
+Actual Result: {"access_token": "eyJhbGciOiJSUzI1NiIs...", "token_type": "Bearer", ...}
+```
+
+#### ✗ NEGATIVE TEST (Red Section)
+```
+Description: Missing subject_token parameter
+Curl Command: curl -i -X POST http://localhost:8080/token ...
+Expected: 400 invalid_request
+
+[TESTER FILLS IN YELLOW:]
+Actual Status: [400]
+Actual Result: {"error": "invalid_request", "error_description": "subject_token is REQUIRED"}
+```
+
+#### Versions Tested
+```
+RFC 8693: RFC 8693 (January 2020, RFC Editor)
+QuMint: v0.1.0 (commit: abc123def456)
+Okta: API v1 (trial tenant)
+Test Date: 2026-06-13 15:30 UTC
+```
+
+---
+
+## How to Use This
+
+### For a Tester
+
+1. **Set up environment:**
+   ```bash
+   export OKTA_ISSUER="https://trial-5395738.okta.com/oauth2/aus13u46is3QfakEx698"
+   export OKTA_CLIENT_ID="0oa13u4kntv2ka1al698"
+   export OKTA_CLIENT_SECRET="ZBiWCq-h4fP6QxAOdQyWo4xAVHWZPKtmMQidBybUDzW7fQ_APNFUeot4dq86zXf3"
+   export STS_ENDPOINT="http://localhost:8080/token"
+   ```
+
+2. **Start STS:**
+   ```bash
+   cd /Users/Shared/claude/qumint
+   cargo run --release
+   ```
+
+3. **For each requirement in the XLSX:**
+   - Copy the **Curl Command**
+   - Paste into terminal
+   - Capture the **HTTP status** (e.g., 200, 400)
+   - Capture the **response body** (JSON)
+   - Paste into yellow **Actual Status** and **Actual Result** cells
+
+4. **Mark PASS/FAIL:**
+   - If Actual matches Expected → ✓ PASS
+   - If Actual does NOT match Expected → ✗ FAIL
+
+5. **Update Versions:**
+   - Set actual STS commit hash
+   - Set test date/time
+   - Save the XLSX
+
+### For an Auditor
+
+1. **Read the RFC Text column** — verify it matches RFC 8693 source
+2. **Check Code Evidence** — file:line must be correct
+3. **Verify Curl Commands** — are they actually testing the requirement?
+4. **Review Actual Results** — do they prove conformance?
+5. **Sign off** — if everything checks out, initial the XLSX
+
+---
+
+## Example: Requirement #1 - Subject Token Required
+
+### Positive Test
+**What it tests:** STS accepts valid subject_token  
+**Curl:**
+```bash
+curl -i -X POST http://localhost:8080/token \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  -d "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&\
+subject_token=$SUBJECT_TOKEN&\
+subject_token_type=urn:ietf:params:oauth:token-type:jwt"
+```
+
+**Expected Response:**
+```
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{
+  "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "token_type": "Bearer",
+  "expires_in": 3600
+}
+```
+
+**Fill in:**
+- Actual Status: `200`
+- Actual Result: [Paste JSON response]
+
+### Negative Test
+**What it tests:** STS rejects missing subject_token  
+**Curl:**
+```bash
+curl -i -X POST http://localhost:8080/token \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  -d "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&\
+subject_token_type=urn:ietf:params:oauth:token-type:jwt"
+```
+
+**Expected Response:**
+```
+HTTP/1.1 400 Bad Request
+Content-Type: application/json
+
+{
+  "error": "invalid_request",
+  "error_description": "subject_token is REQUIRED per RFC 8693 §2.1"
+}
+```
+
+**Fill in:**
+- Actual Status: `400`
+- Actual Result: [Paste JSON error]
+
+---
+
+## Quality Checklist
+
+Before submitting the audit XLSX to an auditor, verify:
+
+- [ ] All curl commands executed successfully (check statuses)
+- [ ] Positive tests return expected success (200 + token)
+- [ ] Negative tests return expected errors (400 + error code)
+- [ ] Version numbers filled in (RFC, STS commit, Okta, test date)
+- [ ] No yellow cells left blank (all results captured)
+- [ ] Actual Results match RFC expectations
+- [ ] RFC citations are accurate (line numbers, section refs)
+- [ ] Code file:line references are correct
+
+---
+
+## What This Proves
+
+✅ **RFC 8693 Conformance:**
+- STS validates each requirement per RFC spec
+- Code evidence is linked (file:line)
+- Curl tests demonstrate behavior
+- Version numbers document what was tested
+
+✅ **Auditor-Grade Evidence:**
+- Real curl commands (not hypothetical)
+- Real response data (not mocked)
+- RFC source citations (exact line numbers)
+- Positive + negative test cases
+- Reproducible (versions pinned)
+
+---
+
+## Next Steps
+
+1. **Run the audit:** Tester executes all curl commands
+2. **Fill results:** Paste actual HTTP statuses and response bodies
+3. **Review:** Auditor verifies RFC citations and results
+4. **Sign off:** Initial and date the XLSX
+5. **Archive:** Store in conformance/ folder with version tags
+
+---
+
+## Questions?
+
+| Question | Answer |
+|----------|--------|
+| Where do I get subject_token? | From Okta: `curl -X POST $OKTA_TOKEN_ENDPOINT -d "client_id=... grant_type=client_credentials..."` |
+| What if STS is not running? | Start it: `cargo run --release` in qumint directory |
+| What if a test fails? | File an issue with the failure details + RFC section. This audit template captures that. |
+| Can I modify the curl commands? | Only if you document why (e.g., "Using different scopes to test boundary"). Keep RFC section intact. |
+| What version of RFC 8693? | January 2020 (https://www.rfc-editor.org/rfc/rfc8693.txt). Download and compare if needed. |
+
+---
+
+**Template Version:** 1.0  
+**Created:** 2026-06-13  
+**For Use With:** RFC-8693-LIVE-AUDIT.xlsx

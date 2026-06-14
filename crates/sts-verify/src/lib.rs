@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Trust-anchor, discovery, and token-verification policy for `sts-delegate-rs`.
+//! Trust-anchor, discovery, and token-verification policy for `QuMint`.
 //!
 //! This crate owns the side-effect-free trust configuration boundary plus the
 //! HTTP-based discovery/JWKS fetchers and JWT verification helpers that the

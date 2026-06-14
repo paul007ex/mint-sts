@@ -1,6 +1,8 @@
-# sts-delegate-rs
+# QuMint
 
-Rust-native successor to `sts-delegate`: an RFC 8693 token-exchange STS with OAuth 2.1-aligned token-endpoint behavior where applicable, explicit crate boundaries, contract-first migration from the Python oracle, and PQC-first RFC 9964 ML-DSA signing by default.
+**post-quantum OAuth 2.1 Security Token Service (RFC 8693 token exchange)**
+
+Mints narrowed, scoped OBO tokens with `act` delegation claim. PQC-first (ML-DSA-65 default). Drop-in RFC 8693 STS for the `QuAuthz` AS or any OIDC upstream (Okta, etc.).
 
 ## Workspace shape
 
@@ -101,32 +103,32 @@ release workflow succeeds. Verify downloaded archives before installing:
 ```bash
 release_tag=v0.1.0
 gh release download "$release_tag" \
-  --repo paul007ex/sts-delegate-rs \
+  --repo paul007ex/qumint \
   --pattern 'sts-cli-*.tar.gz' \
   --pattern 'sts-cli-*.spdx.json' \
   --pattern SHA256SUMS
 shasum -a 256 -c SHA256SUMS
 gh attestation verify sts-cli-*.tar.gz \
-  --repo paul007ex/sts-delegate-rs \
-  --cert-identity-regex 'https://github.com/paul007ex/sts-delegate-rs/.github/workflows/release.yml@refs/tags/.*'
+  --repo paul007ex/qumint \
+  --cert-identity-regex 'https://github.com/paul007ex/qumint/.github/workflows/release.yml@refs/tags/.*'
 gh attestation verify sts-cli-*.spdx.json \
-  --repo paul007ex/sts-delegate-rs \
-  --cert-identity-regex 'https://github.com/paul007ex/sts-delegate-rs/.github/workflows/release.yml@refs/tags/.*'
+  --repo paul007ex/qumint \
+  --cert-identity-regex 'https://github.com/paul007ex/qumint/.github/workflows/release.yml@refs/tags/.*'
 ```
 
-Homebrew users can install from the live `paul007ex/sts-delegate-rs` tap. The
+Homebrew users can install from the live `paul007ex/qumint` tap. The
 formula downloads the hosted release archive and verifies its checksum:
 
 ```bash
-brew tap paul007ex/sts-delegate-rs
-brew install sts-cli
-brew test sts-cli
+brew tap paul007ex/qumint
+brew install qumint
+brew test qumint
 ```
 
 Without a separate tap step:
 
 ```bash
-brew install paul007ex/sts-delegate-rs/sts-cli
+brew install paul007ex/qumint/qumint
 ```
 
 Published GHCR images, `cargo-binstall`, and crates.io publication are not
@@ -137,9 +139,9 @@ Homebrew tap as those distribution channels.
 To build a local Docker image:
 
 ```bash
-docker build -t sts-delegate-rs:local .
-scripts/docker_smoke.sh sts-delegate-rs:local
-docker run --rm sts-delegate-rs:local --help
+docker build -t qumint:local .
+scripts/docker_smoke.sh qumint:local
+docker run --rm qumint:local --help
 ```
 
 The Dockerfile is a local build path, not a GHCR publication claim. Runtime
@@ -150,7 +152,7 @@ read-only mounted files; they are not baked into the image:
 docker run --rm -p 8888:8888 \
   --env-file sts.env \
   -v "$PWD/secrets:/run/secrets/sts:ro" \
-  sts-delegate-rs:local serve
+  qumint:local serve
 ```
 
 The image runs as a non-root `sts` user. Mounted key/JWKS files must be readable
@@ -283,7 +285,7 @@ using them as filenames and records with atomic create-new semantics:
 
 ```bash
 STS_REPLAY_BACKEND=file
-STS_REPLAY_DIR=/var/lib/sts-delegate/replay
+STS_REPLAY_DIR=/var/lib/qumint/replay
 ```
 
 If the shared replay directory is unavailable at startup or while serving, replay
@@ -387,8 +389,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 python3 scripts/live_rust_sts_canary.py --self-test-redaction
 scripts/package_release.sh
 shasum -a 256 -c dist/SHA256SUMS
-docker build -t sts-delegate-rs:local .
-scripts/docker_smoke.sh sts-delegate-rs:local
+docker build -t qumint:local .
+scripts/docker_smoke.sh qumint:local
 ```
 
 GitHub tag source archives, hosted release archives attached by successful
@@ -422,3 +424,13 @@ the current configured gateway/backend contract. Use
 `--mcp-token-source sts-issued` only for explicit interop or negative testing
 against a resource server that is expected to accept STS-issued delegated tokens
 at its own edge.
+
+## License
+
+QuMint is **source-available** under the [Elastic License 2.0](LICENSE).
+
+You may use, copy, modify, and self-host QuMint freely. You may **not** provide
+QuMint to third parties as a hosted or managed service. See [`LICENSE`](LICENSE)
+for the full terms.
+
+Copyright (c) 2026 Paul Volosen.

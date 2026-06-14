@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! HTTP surface for `sts-delegate-rs`.
+//! HTTP surface for `qumint`.
 //!
 //! This crate owns route names, response headers, form parsing, and OAuth-shaped
 //! error rendering. Token policy, verification, replay, and signing remain in
@@ -1065,7 +1065,7 @@ async fn openapi() -> impl IntoResponse {
             serde_json::json!({
                 "openapi": "3.1.0",
                 "info": {
-                    "title": "sts-delegate-rs",
+                    "title": "qumint",
                     "version": env!("CARGO_PKG_VERSION")
                 },
                 "paths": {}
