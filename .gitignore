@@ -22,3 +22,7 @@ secrets/
 # Do not ship spreadsheets
 *.xlsx
 *.xls
+
+# Retired files moved here instead of deleting (local-only)
+archive/
+.notes/
