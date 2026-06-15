@@ -30,14 +30,17 @@ about what belongs in shared space.
 ## The four anti-footgun layers (all approved for discussion)
 
 ### Layer 1 — Centralized gates + forced application (STS-local)
-Move every authorization gate into one `crates/sts-http/src/exchange/gates.rs`
-and expose a single entry point that BOTH paths must call:
+Move every authorization gate into one home — the new **`sts-exchange` crate**
+(per ADR-0023 §0.5 crate-ownership; `crates/sts-exchange/src/gates.rs`) — and
+expose a single entry point that BOTH paths must call. The gates return the
+transport-neutral `ExchangeError` (also ADR-0023 §0.5), NOT `HttpError`; the HTTP
+layer maps `ExchangeError → HttpError` at its boundary.
 
 ```rust
 /// Every authz gate that applies to an exchange. Both delegation and
 /// impersonation MUST route through here; a new gate added to this function is
-/// automatically enforced on every path.
-fn apply_common_gates(ctx: &ExchangeCtx) -> Result<(), HttpError> {
+/// automatically enforced on every path. Lives in `sts-exchange`, transport-free.
+fn apply_common_gates(ctx: &ExchangeCtx) -> Result<(), ExchangeError> {
     gate_may_act(ctx.subject_claims, ctx.acting_party)?;
     gate_target_policy(ctx)?;
     gate_subject_binding(ctx)?;
@@ -49,6 +52,13 @@ The acting party differs per path (delegation = actor_token party; impersonation
 = authenticated client), so the *input* is path-specific but the *gate set* is
 shared. Missing a gate on a path becomes "you didn't call apply_common_gates" —
 visible in one place, not an invisible omission 100 lines away.
+
+**Sequencing note (per codex review):** this is a HIGH-risk change — it touches
+`/token`/`may_act` and introduces a crate. It lands as ADR-0023 **Phase 4**
+(issue #237), gated behind the behavior-preserving Phases 1–3. The interim
+Phase-2 step puts the gates in `sts-http/src/exchange/gates.rs` (intra-crate,
+still returning `HttpError`); Phase 4 relocates them to `sts-exchange` and swaps
+the error type. Both steps keep `gate_may_act` enforced on both paths.
 
 **Share it?** ❌ No. Gates encode RFC 8693 exchange semantics; QuCert/QuCrypt
 have no exchange paths. Sharing forces a fake abstraction (violates the
@@ -103,7 +113,7 @@ shared invariant (exactly #228) fails automatically.
 
 | Layer | Shared? | Home |
 |---|---|---|
-| 1 Centralized gates | ❌ | `qumint-sts` `exchange/gates.rs` |
+| 1 Centralized gates | ❌ | `qumint-sts` — `sts-exchange` crate (Phase 4); interim `sts-http/src/exchange/gates.rs` (Phase 2) |
 | 2 Coverage matrix | ❌ (pattern→skill) | `qumint-sts` tests |
 | 3 RFC-MUST traceability | ⚠️ **tool yes / data no** | tool → `breachsafe-common/conformance/`; ledger → each repo |
 | 4 Differential testing | ❌ | `qumint-sts` tests |

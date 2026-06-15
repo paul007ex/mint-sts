@@ -294,12 +294,26 @@ therefore the complete production-code surface. (Test files under `tests/` —
 `http_contract.rs` 2920, `fuzz_tests.rs` 802, `k8s_manifest_lint.rs` — are out of
 scope for the decomposition; they are already separate and legitimately large.)
 
-### 3.3 The security payoff (why exchange/gates.rs matters)
+### 3.3 The security payoff (why a single gates module matters)
 Today `exchange_delegation` (L1526) and `exchange_impersonation` (L1611) each
 hand-pick which gates to call. #228 happened because impersonation omitted
-`gate_may_act`. Post-split, `gates.rs` exposes `apply_common_gates(ctx)`; both
-`delegation.rs` and `impersonation.rs` call it. A gate added to `gates.rs` is
-enforced on both paths. A reviewer checks one file to answer "what gates exist."
+`gate_may_act`. After consolidation, one `gates` module exposes
+`apply_common_gates(ctx)`; both `delegation` and `impersonation` call it. A gate
+added there is enforced on both paths; a reviewer checks one file to answer "what
+gates exist."
+
+**Two homes, two phases (do not conflate):**
+- **Phase 2 (this section, low-risk file move):** gates land in
+  `sts-http/src/exchange/gates.rs`, still returning `HttpError`, still in the
+  transport crate. This is intra-crate reshuffling only — it makes the gate set
+  visible as one file without changing crate boundaries or behavior.
+- **Phase 4 (§0.5, HIGH-risk crate move, issue #237):** the gates module relocates
+  to the new `sts-exchange` crate and switches its return type to the
+  transport-neutral `ExchangeError`; `sts-http` maps `ExchangeError → HttpError`
+  at its boundary. This is the architecturally-correct end state codex asked for,
+  sequenced LAST.
+`apply_common_gates` exists in both phases — only its *crate* and *error type*
+change between them. `gate_may_act` stays enforced on both paths throughout.
 
 ### 3.4 Phase-2 PR sequencing (each green independently)
 1. `util.rs` + `error.rs` (leaf helpers, no deps on the rest) — smallest, proves the pattern.
@@ -336,12 +350,20 @@ After each: `cargo test --workspace` = 258, clippy clean, CLI builds.
 
 ## 6. Decision requested from review
 
-1. Approve the §3.2 function→module mapping, or propose regroupings.
-2. Approve Phase ordering (1 → 2 → 3) and the "one PR per module" granularity.
-3. Decide whether `exchange/gates.rs` + `apply_common_gates()` (the ADR-0022
-   Layer-1 security change) lands **inside** Phase 2.5 or as a **separate**
-   security PR after the pure move (recommended: separate, so the move stays
-   behavior-preserving and the gate-consolidation gets its own failing-first
-   test).
-4. Confirm the ROI framing in §0 is acceptable (this is reviewability/safety
+1. Approve the §0.5 **crate-ownership** target (new `sts-exchange` crate +
+   transport-neutral `ExchangeError` in `sts-core`), or pick option (B)
+   fold-into-`sts-core`, or propose another home.
+2. Approve the §3.2 function→module mapping for the Phase-2 intra-`sts-http`
+   split, or propose regroupings.
+3. Approve the revised phase ordering (1 tests → 2 sts-http files → 3 cli/jose/
+   config files → 4 crate move) and the "one PR per module" granularity, with
+   `/token`/JWKS/replay/`may_act` confined to Phase 4 (#237).
+4. Confirm `apply_common_gates()` + the gate consolidation lands as its **own**
+   failing-first security PR (separate from any pure move), in its Phase-2 interim
+   home (`sts-http/src/exchange/gates.rs`, `HttpError`) and again at its Phase-4
+   final home (`sts-exchange`, `ExchangeError`) — recommended.
+5. Confirm the ROI framing in §0 is acceptable (this is reviewability/safety
    spend, not code reduction).
+## Review Note
+
+The split needs explicit crate ownership, migration order, and acceptance gates. "Split large files" is not enough. Define which logic stays in `sts-core`, `sts-jose`, `sts-http`, and `sts-cli`; require a no-behavior-change first pass; and state the compile/test criteria for each step. Any plan touching `/token`, JWKS, replay, or `may_act` should be sequenced after the low-risk test/module extraction work.
