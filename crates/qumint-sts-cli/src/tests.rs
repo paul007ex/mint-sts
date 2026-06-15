@@ -14,21 +14,22 @@ use sts_jose::{JoseSigner, JwksDocument, MlDsaAlgorithm, MlDsaJoseSigner};
 use crate::exchange::{resolve_token_endpoint, unix_timestamp_now};
 use crate::keys::{InspectMode, inspect_json};
 
-#[test]
-fn parser_accepts_explicit_jwks_inspect_command() {
-    let cli = Cli::try_parse_from(["qumint-sts-cli", "jwks", "inspect", "--file", "jwks.json"])
-        .expect("parse jwks inspect");
+type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-    match cli.command {
-        Command::Jwks { command: JwksCommand::Inspect(args) } => {
-            assert_eq!(args.file, PathBuf::from("jwks.json"));
-        }
-        other => panic!("unexpected command: {other:?}"),
-    }
+#[test]
+fn parser_accepts_explicit_jwks_inspect_command() -> TestResult {
+    let cli = Cli::try_parse_from(["qumint-sts-cli", "jwks", "inspect", "--file", "jwks.json"])
+        ?;
+
+    assert!(matches!(
+        cli.command,
+        Command::Jwks { command: JwksCommand::Inspect(ref args) } if args.file == PathBuf::from("jwks.json")
+    ));
+    Ok(())
 }
 
 #[test]
-fn parser_accepts_explicit_key_rotate_command() {
+fn parser_accepts_explicit_key_rotate_command() -> TestResult {
     let cli = Cli::try_parse_from([
         "qumint-sts-cli",
         "key",
@@ -39,44 +40,42 @@ fn parser_accepts_explicit_key_rotate_command() {
         "retiring.json",
         "--dry-run",
     ])
-    .expect("parse key rotate");
+    ?;
 
-    match cli.command {
-        Command::Key { command: KeyCommand::Rotate(args) } => {
-            assert_eq!(args.key_file, Some(PathBuf::from("sts-key.json")));
-            assert_eq!(args.extra_jwks_file, Some(PathBuf::from("retiring.json")));
-            assert!(args.dry_run);
-        }
-        other => panic!("unexpected command: {other:?}"),
-    }
+    assert!(matches!(
+        cli.command,
+        Command::Key { command: KeyCommand::Rotate(ref args) }
+            if args.key_file == Some(PathBuf::from("sts-key.json"))
+                && args.extra_jwks_file == Some(PathBuf::from("retiring.json"))
+                && args.dry_run
+    ));
+    Ok(())
 }
 
 #[test]
-fn parser_accepts_dpop_key_generate_command() {
+fn parser_accepts_dpop_key_generate_command() -> TestResult {
     let cli =
         Cli::try_parse_from(["qumint-sts-cli", "dpop", "key", "generate", "--out", "dpop.json"])
-            .expect("parse dpop key generate");
+            ?;
 
-    match cli.command {
-        Command::Dpop { command: DpopCommand::Key { command: DpopKeyCommand::Generate(args) } } => {
-            assert_eq!(args.out, PathBuf::from("dpop.json"));
-        }
-        other => panic!("unexpected command: {other:?}"),
-    }
+    assert!(matches!(
+        cli.command,
+        Command::Dpop {
+            command: DpopCommand::Key { command: DpopKeyCommand::Generate(ref args) }
+        } if args.out == PathBuf::from("dpop.json")
+    ));
+    Ok(())
 }
 
 #[test]
-fn parser_accepts_pqc_preflight_command() {
-    let cli =
-        Cli::try_parse_from(["qumint-sts-cli", "pqc", "preflight"]).expect("parse pqc preflight");
-    match cli.command {
-        Command::Pqc { command: PqcCommand::Preflight } => {}
-        other => panic!("unexpected command: {other:?}"),
-    }
+fn parser_accepts_pqc_preflight_command() -> TestResult {
+    let cli = Cli::try_parse_from(["qumint-sts-cli", "pqc", "preflight"])?;
+    assert!(matches!(cli.command, Command::Pqc { command: PqcCommand::Preflight }));
+    Ok(())
 }
 
 #[test]
-fn parser_accepts_pqc_key_generate_command() {
+fn parser_accepts_pqc_key_generate_command() -> TestResult {
     let cli = Cli::try_parse_from([
         "qumint-sts-cli",
         "pqc",
@@ -91,20 +90,21 @@ fn parser_accepts_pqc_key_generate_command() {
         "--public-jwks-out",
         "mldsa-public.jwks.json",
     ])
-    .expect("parse pqc key generate");
-    match cli.command {
-        Command::Pqc { command: PqcCommand::Key { command: PqcKeyCommand::Generate(args) } } => {
-            assert_eq!(args.alg, "ML-DSA-65");
-            assert_eq!(args.kid.as_deref(), Some("ml-key"));
-            assert_eq!(args.out, PathBuf::from("mldsa-private.json"));
-            assert_eq!(args.public_jwks_out, Some(PathBuf::from("mldsa-public.jwks.json")));
-        }
-        other => panic!("unexpected command: {other:?}"),
-    }
+    ?;
+    assert!(matches!(
+        cli.command,
+        Command::Pqc {
+            command: PqcCommand::Key { command: PqcKeyCommand::Generate(ref args) }
+        } if args.alg == "ML-DSA-65"
+            && args.kid.as_deref() == Some("ml-key")
+            && args.out == PathBuf::from("mldsa-private.json")
+            && args.public_jwks_out == Some(PathBuf::from("mldsa-public.jwks.json"))
+    ));
+    Ok(())
 }
 
 #[test]
-fn parser_accepts_pqc_key_rotate_command() {
+fn parser_accepts_pqc_key_rotate_command() -> TestResult {
     let cli = Cli::try_parse_from([
         "qumint-sts-cli",
         "pqc",
@@ -118,20 +118,21 @@ fn parser_accepts_pqc_key_rotate_command() {
         "new-ml-key",
         "--dry-run",
     ])
-    .expect("parse pqc key rotate");
-    match cli.command {
-        Command::Pqc { command: PqcCommand::Key { command: PqcKeyCommand::Rotate(args) } } => {
-            assert_eq!(args.key_file, PathBuf::from("mldsa-private.json"));
-            assert_eq!(args.extra_jwks_file, PathBuf::from("mldsa-retiring.jwks.json"));
-            assert_eq!(args.kid.as_deref(), Some("new-ml-key"));
-            assert!(args.dry_run);
-        }
-        other => panic!("unexpected command: {other:?}"),
-    }
+    ?;
+    assert!(matches!(
+        cli.command,
+        Command::Pqc {
+            command: PqcCommand::Key { command: PqcKeyCommand::Rotate(ref args) }
+        } if args.key_file == PathBuf::from("mldsa-private.json")
+            && args.extra_jwks_file == PathBuf::from("mldsa-retiring.jwks.json")
+            && args.kid.as_deref() == Some("new-ml-key")
+            && args.dry_run
+    ));
+    Ok(())
 }
 
 #[test]
-fn parser_accepts_token_verify_command() {
+fn parser_accepts_token_verify_command() -> TestResult {
     let cli = Cli::try_parse_from([
         "qumint-sts-cli",
         "token",
@@ -141,35 +142,36 @@ fn parser_accepts_token_verify_command() {
         "--jwks-file",
         "jwks.json",
     ])
-    .expect("parse token verify");
-    match cli.command {
-        Command::Token { command: TokenCommand::Verify(args) } => {
-            assert_eq!(args.token_file, PathBuf::from("token.jwt"));
-            assert_eq!(args.jwks_file, Some(PathBuf::from("jwks.json")));
-        }
-        other => panic!("unexpected command: {other:?}"),
-    }
+    ?;
+    assert!(matches!(
+        cli.command,
+        Command::Token { command: TokenCommand::Verify(ref args) }
+            if args.token_file == PathBuf::from("token.jwt")
+                && args.jwks_file == Some(PathBuf::from("jwks.json"))
+    ));
+    Ok(())
 }
 
 #[cfg(not(feature = "pqc-openssl-unstable"))]
 #[tokio::test]
-async fn pqc_preflight_reports_not_compiled_without_feature() {
+async fn pqc_preflight_reports_not_compiled_without_feature() -> TestResult {
     let output = run(Cli { command: Command::Pqc { command: PqcCommand::Preflight } })
         .await
-        .expect("preflight");
+        ?;
     assert!(output.contains("pqc_preflight_status=ok"));
     assert!(output.contains("selected_sts_signing_alg=ML-DSA-65(default)"));
     assert!(output.contains("pqc_openssl_feature_enabled=false"));
     assert!(output.contains("openssl_version=not_compiled"));
     assert!(output.contains("mldsa_sign_verify=not_compiled"));
+    Ok(())
 }
 
 #[cfg(feature = "pqc-openssl-unstable")]
 #[tokio::test]
-async fn pqc_preflight_reports_openssl_mldsa_readiness() {
+async fn pqc_preflight_reports_openssl_mldsa_readiness() -> TestResult {
     let output = run(Cli { command: Command::Pqc { command: PqcCommand::Preflight } })
         .await
-        .expect("preflight");
+        ?;
     assert!(output.contains("pqc_preflight_status=ok"));
     assert!(output.contains("selected_sts_signing_alg=ML-DSA-65(default)"));
     assert!(output.contains("pqc_openssl_feature_enabled=true"));
@@ -179,6 +181,7 @@ async fn pqc_preflight_reports_openssl_mldsa_readiness() {
     assert!(output.contains("ML-DSA-87_sign_verify=ok"));
     assert!(!output.contains("eyJ"));
     assert!(!output.contains("priv"));
+    Ok(())
 }
 
 #[cfg(feature = "pqc-openssl-unstable")]
