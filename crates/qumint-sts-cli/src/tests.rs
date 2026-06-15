@@ -186,7 +186,7 @@ async fn pqc_preflight_reports_openssl_mldsa_readiness() -> TestResult {
 
 #[cfg(feature = "pqc-openssl-unstable")]
 #[test]
-fn pqc_key_generate_and_inspect_do_not_print_private_material() {
+fn pqc_key_generate_and_inspect_do_not_print_private_material() -> TestResult {
     let dir = unique_temp_dir("qumint-sts-cli-pqc-key");
     let private_file = dir.join("mldsa-private.json");
     let public_file = dir.join("mldsa-public.jwks.json");
@@ -196,24 +196,23 @@ fn pqc_key_generate_and_inspect_do_not_print_private_material() {
         out: private_file.clone(),
         public_jwks_out: Some(public_file.clone()),
         force: false,
-    })
-    .expect("generate pqc key");
+    })?;
 
     assert!(output.contains("pqc_key_status=generated"));
     assert!(output.contains("alg=ML-DSA-65"));
     assert!(output.contains("kid=ml-key"));
     assert!(!output.contains("\"priv\""));
-    assert!(fs::read_to_string(&private_file).expect("private").contains("\"priv\""));
-    let public = fs::read_to_string(&public_file).expect("public");
+    assert!(fs::read_to_string(&private_file)?.contains("\"priv\""));
+    let public = fs::read_to_string(&public_file)?;
     assert!(public.contains("\"pub\""));
     assert!(!public.contains("\"priv\""));
 
-    let private_inspect = inspect_pqc_key(&private_file).expect("inspect private");
+    let private_inspect = inspect_pqc_key(&private_file)?;
     assert!(private_inspect.contains("pqc_key_status=private-valid"));
     assert!(private_inspect.contains("private_material=redacted"));
     assert!(!private_inspect.contains("\"priv\""));
 
-    let public_inspect = inspect_pqc_key(&public_file).expect("inspect public");
+    let public_inspect = inspect_pqc_key(&public_file)?;
     assert!(public_inspect.contains("jwks_status=public"));
     assert!(public_inspect.contains("key[0].kty=AKP"));
     assert!(public_inspect.contains("key[0].alg=ML-DSA-65"));
@@ -228,16 +227,17 @@ fn pqc_key_generate_and_inspect_do_not_print_private_material() {
     })
     .unwrap_err();
     assert!(err.message.contains("failed to create secret file"));
+    Ok(())
 }
 
 #[cfg(feature = "pqc-openssl-unstable")]
 #[tokio::test]
-async fn pqc_key_rotate_dry_run_validates_without_writing_files() {
+async fn pqc_key_rotate_dry_run_validates_without_writing_files() -> TestResult {
     let dir = unique_temp_dir("qumint-sts-cli-pqc-rotate-dry-run");
     let key_file = dir.join("sts_mldsa_private.json");
     let overlap_file = dir.join("sts_mldsa_retiring.jwks.json");
     let (old_private, _) = mldsa_private_jwk_with_kid("old-ml-kid");
-    fs::write(&key_file, &old_private).expect("write current key");
+    fs::write(&key_file, &old_private)?;
 
     let output = run(Cli {
         command: Command::Pqc {
@@ -251,28 +251,28 @@ async fn pqc_key_rotate_dry_run_validates_without_writing_files() {
             },
         },
     })
-    .await
-    .expect("dry run");
+    .await?;
 
     assert!(output.contains("pqc_rotate_status=dry_run"));
     assert!(output.contains("current_kid=old-ml-kid"));
     assert!(output.contains("current_alg=ML-DSA-65"));
     assert!(output.contains("would_overlap_keys=1"));
-    assert_eq!(fs::read_to_string(&key_file).expect("read current key"), old_private);
+    assert_eq!(fs::read_to_string(&key_file)?, old_private);
     assert!(!overlap_file.exists());
     assert!(!output.contains("\"priv\""));
-    let _ = fs::remove_dir_all(dir);
+    fs::remove_dir_all(dir)?;
+    Ok(())
 }
 
 #[cfg(feature = "pqc-openssl-unstable")]
 #[tokio::test]
-async fn pqc_key_rotate_stages_old_public_key_before_replacing_private_key() {
+async fn pqc_key_rotate_stages_old_public_key_before_replacing_private_key() -> TestResult {
     let dir = unique_temp_dir("qumint-sts-cli-pqc-rotate-success");
     let key_file = dir.join("sts_mldsa_private.json");
     let overlap_file = dir.join("sts_mldsa_retiring.jwks.json");
     let (old_private, old_public) = mldsa_private_jwk_with_kid("old-ml-kid");
     let (_, older_public) = mldsa_private_jwk_with_kid("older-ml-kid");
-    fs::write(&key_file, old_private).expect("write current key");
+    fs::write(&key_file, old_private)?;
     write_jwks(&overlap_file, vec![older_public.clone()]);
 
     let output = run(Cli {
@@ -287,8 +287,7 @@ async fn pqc_key_rotate_stages_old_public_key_before_replacing_private_key() {
             },
         },
     })
-    .await
-    .expect("rotate");
+    .await?;
 
     assert!(output.contains("pqc_rotate_status=rotated"));
     assert!(output.contains("old_kid=old-ml-kid"));
@@ -296,9 +295,8 @@ async fn pqc_key_rotate_stages_old_public_key_before_replacing_private_key() {
     assert!(output.contains("private_key_mode=0600"));
     assert!(!output.contains("\"priv\""));
 
-    let new_private = fs::read_to_string(&key_file).expect("read new private key");
-    let new_value: serde_json::Value =
-        serde_json::from_str(&new_private).expect("new private key JSON");
+    let new_private = fs::read_to_string(&key_file)?;
+    let new_value: serde_json::Value = serde_json::from_str(&new_private)?;
     assert_eq!(new_value.get("kid").and_then(serde_json::Value::as_str), Some("new-ml-kid"));
     assert_eq!(new_value.get("kty").and_then(serde_json::Value::as_str), Some("AKP"));
     assert_eq!(new_value.get("alg").and_then(serde_json::Value::as_str), Some("ML-DSA-65"));
@@ -307,11 +305,11 @@ async fn pqc_key_rotate_stages_old_public_key_before_replacing_private_key() {
     {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(
-            fs::metadata(&key_file).expect("key metadata").permissions().mode() & 0o777,
+            fs::metadata(&key_file)?.permissions().mode() & 0o777,
             0o600
         );
         assert_eq!(
-            fs::metadata(&overlap_file).expect("overlap metadata").permissions().mode() & 0o777,
+            fs::metadata(&overlap_file)?.permissions().mode() & 0o777,
             0o644
         );
     }
@@ -319,11 +317,12 @@ async fn pqc_key_rotate_stages_old_public_key_before_replacing_private_key() {
     let overlap = read_jwks(&overlap_file);
     let kids: BTreeSet<String> = overlap.keys.iter().map(|key| key.kid.clone()).collect();
     assert_eq!(kids, BTreeSet::from(["older-ml-kid".to_string(), "old-ml-kid".to_string()]));
-    let staged_old = overlap.keys.iter().find(|key| key.kid == "old-ml-kid").expect("old key");
+    let staged_old = overlap.keys.iter().find(|key| key.kid == "old-ml-kid").ok_or("old key")?;
     assert_eq!(staged_old, &old_public);
-    let raw_overlap = fs::read_to_string(&overlap_file).expect("read overlap");
+    let raw_overlap = fs::read_to_string(&overlap_file)?;
     assert!(!raw_overlap.contains("\"priv\""));
-    let _ = fs::remove_dir_all(dir);
+    fs::remove_dir_all(dir)?;
+    Ok(())
 }
 
 #[cfg(feature = "pqc-openssl-unstable")]
@@ -359,19 +358,19 @@ async fn pqc_key_rotate_rejects_public_current_key_without_writing_overlap() {
 
 #[cfg(feature = "pqc-openssl-unstable")]
 #[tokio::test]
-async fn token_verify_accepts_mldsa_akp_jwks_and_redacts_token() {
+async fn token_verify_accepts_mldsa_akp_jwks_and_redacts_token() -> TestResult {
     let dir = unique_temp_dir("qumint-sts-cli-token-verify-mldsa");
     let token_file = dir.join("token.jwt");
     let jwks_file = dir.join("jwks.json");
     let generated =
         MlDsaJoseSigner::generate_private_jwk(MlDsaAlgorithm::MlDsa65, Some("sts-mldsa-kid"))
-            .expect("generated mldsa");
+            ?;
     let signer = MlDsaJoseSigner::from_private_jwk_for_backend(
         &sts_jose::BackendSelection::parse("ML-DSA-65"),
         &generated.private_jwk_json,
         "",
     )
-    .expect("signer");
+    ?;
     let token = signer
         .sign_json_claims(&serde_json::json!({
             "iss": "http://127.0.0.1:8888/tenant1",
@@ -383,8 +382,8 @@ async fn token_verify_accepts_mldsa_akp_jwks_and_redacts_token() {
             "exp": 2_000,
             "jti": "minted-jti-secret"
         }))
-        .expect("sign token");
-    fs::write(&token_file, &token).expect("write token");
+        ?;
+    fs::write(&token_file, &token)?;
     write_jwks(&jwks_file, signer.public_jwks().keys);
 
     let output = verify_token(TokenVerifyArgs {
@@ -393,18 +392,18 @@ async fn token_verify_accepts_mldsa_akp_jwks_and_redacts_token() {
         jwks_url: None,
         output: ExchangeOutputFormat::Redacted,
     })
-    .await
-    .expect("verify token");
+    .await?;
     assert!(output.contains("token_verify_status=ok"));
     assert!(output.contains("jwt_signature_verified=true"));
     assert!(output.contains("jwt_header_alg=ML-DSA-65"));
     assert!(output.contains("claims.act_sub=chat-mcp"));
     assert!(!output.contains(&token));
     assert!(!output.contains("minted-jti-secret"));
+    Ok(())
 }
 
 #[test]
-fn parser_accepts_exchange_command() {
+fn parser_accepts_exchange_command() -> TestResult {
     let cli = Cli::try_parse_from([
         "qumint-sts-cli",
         "exchange",
@@ -425,28 +424,28 @@ fn parser_accepts_exchange_command() {
         "--jwks-file",
         "jwks.json",
     ])
-    .expect("parse exchange");
+    ?;
 
-    match cli.command {
-        Command::Exchange(args) => {
-            assert_eq!(args.sts_url.as_deref(), Some("http://127.0.0.1:8888/tenant1"));
-            assert_eq!(args.subject_token_file, PathBuf::from("subject.txt"));
-            assert_eq!(args.actor_token_file, Some(PathBuf::from("actor.jwt")));
-            assert_eq!(args.subject_token_type, ACCESS_TOKEN_TYPE);
-            assert_eq!(args.actor_token_type, JWT_TOKEN_TYPE);
-            assert_eq!(args.audience, vec!["api://chat-mcp"]);
-            assert_eq!(args.resource, vec!["https://chat.example/resource"]);
-            assert_eq!(args.scope.as_deref(), Some("chat.read"));
-            assert_eq!(args.dpop_key_file, Some(PathBuf::from("dpop-private.json")));
-            assert_eq!(args.jwks_file, Some(PathBuf::from("jwks.json")));
-            assert_eq!(args.output, ExchangeOutputFormat::Redacted);
-        }
-        other => panic!("unexpected command: {other:?}"),
-    }
+    assert!(matches!(
+        cli.command,
+        Command::Exchange(ref args)
+            if args.sts_url.as_deref() == Some("http://127.0.0.1:8888/tenant1")
+                && args.subject_token_file == PathBuf::from("subject.txt")
+                && args.actor_token_file == Some(PathBuf::from("actor.jwt"))
+                && args.subject_token_type == ACCESS_TOKEN_TYPE
+                && args.actor_token_type == JWT_TOKEN_TYPE
+                && args.audience == vec!["api://chat-mcp"]
+                && args.resource == vec!["https://chat.example/resource"]
+                && args.scope.as_deref() == Some("chat.read")
+                && args.dpop_key_file == Some(PathBuf::from("dpop-private.json"))
+                && args.jwks_file == Some(PathBuf::from("jwks.json"))
+                && args.output == ExchangeOutputFormat::Redacted
+    ));
+    Ok(())
 }
 
 #[test]
-fn exchange_endpoint_derives_token_path_from_path_bearing_issuer() {
+fn exchange_endpoint_derives_token_path_from_path_bearing_issuer() -> TestResult {
     let args = exchange_args(
         Some("http://127.0.0.1:8888/tenant1/".to_string()),
         None,
@@ -455,23 +454,24 @@ fn exchange_endpoint_derives_token_path_from_path_bearing_issuer() {
     );
 
     assert_eq!(
-        resolve_token_endpoint(&args).expect("endpoint"),
+        resolve_token_endpoint(&args)?,
         "http://127.0.0.1:8888/tenant1/token"
     );
+    Ok(())
 }
 
 #[tokio::test]
-async fn exchange_posts_form_and_prints_verified_redacted_claims() {
+async fn exchange_posts_form_and_prints_verified_redacted_claims() -> TestResult {
     let dir = unique_temp_dir("qumint-sts-cli-exchange-success");
     let subject_file = dir.join("subject.txt");
     let actor_file = dir.join("actor.jwt");
     let dpop_file = dir.join("dpop.jwt");
     let jwks_file = dir.join("jwks.json");
-    fs::write(&subject_file, "subject-token-secret\n").expect("write subject");
-    fs::write(&actor_file, "actor-token-secret\n").expect("write actor");
-    fs::write(&dpop_file, "dpop.proof.secret\n").expect("write dpop");
+    fs::write(&subject_file, "subject-token-secret\n")?;
+    fs::write(&actor_file, "actor-token-secret\n")?;
+    fs::write(&dpop_file, "dpop.proof.secret\n")?;
 
-    let signer = RsaJoseSigner::generate_for_tests("sts-kid").expect("signer");
+    let signer = RsaJoseSigner::generate_for_tests("sts-kid")?;
     write_jwks(&jwks_file, signer.public_jwks().keys);
     let minted_token = signer
         .sign_json_claims(&serde_json::json!({
@@ -485,7 +485,7 @@ async fn exchange_posts_form_and_prints_verified_redacted_claims() {
             "exp": 2_000,
             "jti": "minted-jti-secret"
         }))
-        .expect("sign minted token");
+        ?;
     let (sts_url, captured, handle) = spawn_exchange_server(
         200,
         serde_json::json!({
@@ -504,9 +504,9 @@ async fn exchange_posts_form_and_prints_verified_redacted_claims() {
     args.dpop_proof_file = Some(dpop_file);
     args.jwks_file = Some(jwks_file);
 
-    let output = run(Cli { command: Command::Exchange(Box::new(args)) }).await.expect("exchange");
-    let request = captured.recv_timeout(Duration::from_secs(3)).expect("captured request");
-    handle.join().expect("server joined");
+    let output = run(Cli { command: Command::Exchange(Box::new(args)) }).await?;
+    let request = captured.recv_timeout(Duration::from_secs(3))?;
+    handle.join().map_err(|_| "server joined")?;
 
     assert!(request.request_line.starts_with("POST /token HTTP/1.1"));
     assert!(
@@ -518,7 +518,7 @@ async fn exchange_posts_form_and_prints_verified_redacted_claims() {
     assert!(request.headers.to_ascii_lowercase().contains("dpop: dpop.proof.secret"));
 
     let form = serde_urlencoded::from_bytes::<Vec<(String, String)>>(request.body.as_bytes())
-        .expect("decode form");
+        ?;
     assert_eq!(form_value(&form, "grant_type"), Some(TOKEN_EXCHANGE_GRANT_TYPE));
     assert_eq!(form_value(&form, "subject_token"), Some("subject-token-secret"));
     assert_eq!(form_value(&form, "subject_token_type"), Some(ACCESS_TOKEN_TYPE));
@@ -546,7 +546,8 @@ async fn exchange_posts_form_and_prints_verified_redacted_claims() {
     assert!(!output.contains("minted-jti-secret"));
     assert!(!output.contains("user@example.com"));
     assert!(!output.contains("eyJ"));
-    let _ = fs::remove_dir_all(dir);
+    fs::remove_dir_all(dir)?;
+    Ok(())
 }
 
 #[cfg(feature = "pqc-openssl-unstable")]
