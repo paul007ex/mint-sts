@@ -18,8 +18,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
 fn parser_accepts_explicit_jwks_inspect_command() -> TestResult {
-    let cli = Cli::try_parse_from(["qumint-sts-cli", "jwks", "inspect", "--file", "jwks.json"])
-        ?;
+    let cli = Cli::try_parse_from(["qumint-sts-cli", "jwks", "inspect", "--file", "jwks.json"])?;
 
     assert!(matches!(
         cli.command,
@@ -39,8 +38,7 @@ fn parser_accepts_explicit_key_rotate_command() -> TestResult {
         "--extra-jwks-file",
         "retiring.json",
         "--dry-run",
-    ])
-    ?;
+    ])?;
 
     assert!(matches!(
         cli.command,
@@ -55,8 +53,7 @@ fn parser_accepts_explicit_key_rotate_command() -> TestResult {
 #[test]
 fn parser_accepts_dpop_key_generate_command() -> TestResult {
     let cli =
-        Cli::try_parse_from(["qumint-sts-cli", "dpop", "key", "generate", "--out", "dpop.json"])
-            ?;
+        Cli::try_parse_from(["qumint-sts-cli", "dpop", "key", "generate", "--out", "dpop.json"])?;
 
     assert!(matches!(
         cli.command,
@@ -89,8 +86,7 @@ fn parser_accepts_pqc_key_generate_command() -> TestResult {
         "mldsa-private.json",
         "--public-jwks-out",
         "mldsa-public.jwks.json",
-    ])
-    ?;
+    ])?;
     assert!(matches!(
         cli.command,
         Command::Pqc {
@@ -117,8 +113,7 @@ fn parser_accepts_pqc_key_rotate_command() -> TestResult {
         "--kid",
         "new-ml-key",
         "--dry-run",
-    ])
-    ?;
+    ])?;
     assert!(matches!(
         cli.command,
         Command::Pqc {
@@ -141,8 +136,7 @@ fn parser_accepts_token_verify_command() -> TestResult {
         "token.jwt",
         "--jwks-file",
         "jwks.json",
-    ])
-    ?;
+    ])?;
     assert!(matches!(
         cli.command,
         Command::Token { command: TokenCommand::Verify(ref args) }
@@ -155,9 +149,7 @@ fn parser_accepts_token_verify_command() -> TestResult {
 #[cfg(not(feature = "pqc-openssl-unstable"))]
 #[tokio::test]
 async fn pqc_preflight_reports_not_compiled_without_feature() -> TestResult {
-    let output = run(Cli { command: Command::Pqc { command: PqcCommand::Preflight } })
-        .await
-        ?;
+    let output = run(Cli { command: Command::Pqc { command: PqcCommand::Preflight } }).await?;
     assert!(output.contains("pqc_preflight_status=ok"));
     assert!(output.contains("selected_sts_signing_alg=ML-DSA-65(default)"));
     assert!(output.contains("pqc_openssl_feature_enabled=false"));
@@ -169,9 +161,7 @@ async fn pqc_preflight_reports_not_compiled_without_feature() -> TestResult {
 #[cfg(feature = "pqc-openssl-unstable")]
 #[tokio::test]
 async fn pqc_preflight_reports_openssl_mldsa_readiness() -> TestResult {
-    let output = run(Cli { command: Command::Pqc { command: PqcCommand::Preflight } })
-        .await
-        ?;
+    let output = run(Cli { command: Command::Pqc { command: PqcCommand::Preflight } }).await?;
     assert!(output.contains("pqc_preflight_status=ok"));
     assert!(output.contains("selected_sts_signing_alg=ML-DSA-65(default)"));
     assert!(output.contains("pqc_openssl_feature_enabled=true"));
@@ -304,14 +294,8 @@ async fn pqc_key_rotate_stages_old_public_key_before_replacing_private_key() -> 
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            fs::metadata(&key_file)?.permissions().mode() & 0o777,
-            0o600
-        );
-        assert_eq!(
-            fs::metadata(&overlap_file)?.permissions().mode() & 0o777,
-            0o644
-        );
+        assert_eq!(fs::metadata(&key_file)?.permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::metadata(&overlap_file)?.permissions().mode() & 0o777, 0o644);
     }
 
     let overlap = read_jwks(&overlap_file);
@@ -363,26 +347,22 @@ async fn token_verify_accepts_mldsa_akp_jwks_and_redacts_token() -> TestResult {
     let token_file = dir.join("token.jwt");
     let jwks_file = dir.join("jwks.json");
     let generated =
-        MlDsaJoseSigner::generate_private_jwk(MlDsaAlgorithm::MlDsa65, Some("sts-mldsa-kid"))
-            ?;
+        MlDsaJoseSigner::generate_private_jwk(MlDsaAlgorithm::MlDsa65, Some("sts-mldsa-kid"))?;
     let signer = MlDsaJoseSigner::from_private_jwk_for_backend(
         &sts_jose::BackendSelection::parse("ML-DSA-65"),
         &generated.private_jwk_json,
         "",
-    )
-    ?;
-    let token = signer
-        .sign_json_claims(&serde_json::json!({
-            "iss": "http://127.0.0.1:8888/tenant1",
-            "sub": "user@example.com",
-            "aud": "api://chat-mcp",
-            "scope": "chat.read",
-            "act": {"sub": "chat-mcp"},
-            "iat": 1_000,
-            "exp": 2_000,
-            "jti": "minted-jti-secret"
-        }))
-        ?;
+    )?;
+    let token = signer.sign_json_claims(&serde_json::json!({
+        "iss": "http://127.0.0.1:8888/tenant1",
+        "sub": "user@example.com",
+        "aud": "api://chat-mcp",
+        "scope": "chat.read",
+        "act": {"sub": "chat-mcp"},
+        "iat": 1_000,
+        "exp": 2_000,
+        "jti": "minted-jti-secret"
+    }))?;
     fs::write(&token_file, &token)?;
     write_jwks(&jwks_file, signer.public_jwks().keys);
 
@@ -423,8 +403,7 @@ fn parser_accepts_exchange_command() -> TestResult {
         "dpop-private.json",
         "--jwks-file",
         "jwks.json",
-    ])
-    ?;
+    ])?;
 
     assert!(matches!(
         cli.command,
@@ -453,10 +432,7 @@ fn exchange_endpoint_derives_token_path_from_path_bearing_issuer() -> TestResult
         None,
     );
 
-    assert_eq!(
-        resolve_token_endpoint(&args)?,
-        "http://127.0.0.1:8888/tenant1/token"
-    );
+    assert_eq!(resolve_token_endpoint(&args)?, "http://127.0.0.1:8888/tenant1/token");
     Ok(())
 }
 
@@ -473,19 +449,17 @@ async fn exchange_posts_form_and_prints_verified_redacted_claims() -> TestResult
 
     let signer = RsaJoseSigner::generate_for_tests("sts-kid")?;
     write_jwks(&jwks_file, signer.public_jwks().keys);
-    let minted_token = signer
-        .sign_json_claims(&serde_json::json!({
-            "iss": "http://127.0.0.1:8888/tenant1",
-            "sub": "user@example.com",
-            "aud": "api://chat-mcp",
-            "scope": "chat.read",
-            "act": {"sub": "chat-mcp"},
-            "client_id": "chat-client",
-            "iat": 1_000,
-            "exp": 2_000,
-            "jti": "minted-jti-secret"
-        }))
-        ?;
+    let minted_token = signer.sign_json_claims(&serde_json::json!({
+        "iss": "http://127.0.0.1:8888/tenant1",
+        "sub": "user@example.com",
+        "aud": "api://chat-mcp",
+        "scope": "chat.read",
+        "act": {"sub": "chat-mcp"},
+        "client_id": "chat-client",
+        "iat": 1_000,
+        "exp": 2_000,
+        "jti": "minted-jti-secret"
+    }))?;
     let (sts_url, captured, handle) = spawn_exchange_server(
         200,
         serde_json::json!({
@@ -517,8 +491,7 @@ async fn exchange_posts_form_and_prints_verified_redacted_claims() -> TestResult
     );
     assert!(request.headers.to_ascii_lowercase().contains("dpop: dpop.proof.secret"));
 
-    let form = serde_urlencoded::from_bytes::<Vec<(String, String)>>(request.body.as_bytes())
-        ?;
+    let form = serde_urlencoded::from_bytes::<Vec<(String, String)>>(request.body.as_bytes())?;
     assert_eq!(form_value(&form, "grant_type"), Some(TOKEN_EXCHANGE_GRANT_TYPE));
     assert_eq!(form_value(&form, "subject_token"), Some("subject-token-secret"));
     assert_eq!(form_value(&form, "subject_token_type"), Some(ACCESS_TOKEN_TYPE));
@@ -564,22 +537,19 @@ async fn exchange_verifies_mldsa_akp_jwks_and_redacts_token() -> TestResult {
         sts_jose::MlDsaAlgorithm::MlDsa65,
         [65_u8; 32],
         "sts-mldsa-kid",
-    )
-    ?;
+    )?;
     write_jwks(&jwks_file, signer.public_jwks().keys);
-    let minted_token = signer
-        .sign_json_claims(&serde_json::json!({
-            "iss": "http://127.0.0.1:8888/tenant1",
-            "sub": "user@example.com",
-            "aud": "api://pqc-vpn",
-            "scope": "vpn.connect",
-            "act": {"sub": "pqc-vpn-client"},
-            "client_id": "pqc-vpn-client",
-            "iat": 1_000,
-            "exp": 2_000,
-            "jti": "minted-pqc-jti-secret"
-        }))
-        ?;
+    let minted_token = signer.sign_json_claims(&serde_json::json!({
+        "iss": "http://127.0.0.1:8888/tenant1",
+        "sub": "user@example.com",
+        "aud": "api://pqc-vpn",
+        "scope": "vpn.connect",
+        "act": {"sub": "pqc-vpn-client"},
+        "client_id": "pqc-vpn-client",
+        "iat": 1_000,
+        "exp": 2_000,
+        "jti": "minted-pqc-jti-secret"
+    }))?;
     let (sts_url, _captured, handle) = spawn_exchange_server(
         200,
         serde_json::json!({
@@ -631,28 +601,24 @@ async fn exchange_rejects_wrong_mldsa_akp_jwks_without_printing_token() -> TestR
         sts_jose::MlDsaAlgorithm::MlDsa65,
         [66_u8; 32],
         "sts-mldsa-kid",
-    )
-    ?;
+    )?;
     let wrong_signer = sts_jose::MlDsaJoseSigner::from_seed_for_tests(
         sts_jose::MlDsaAlgorithm::MlDsa65,
         [67_u8; 32],
         "sts-mldsa-kid",
-    )
-    ?;
+    )?;
     write_jwks(&jwks_file, wrong_signer.public_jwks().keys);
-    let minted_token = signer
-        .sign_json_claims(&serde_json::json!({
-            "iss": "http://127.0.0.1:8888/tenant1",
-            "sub": "user@example.com",
-            "aud": "api://pqc-vpn",
-            "scope": "vpn.connect",
-            "act": {"sub": "pqc-vpn-client"},
-            "client_id": "pqc-vpn-client",
-            "iat": 1_000,
-            "exp": 2_000,
-            "jti": "minted-pqc-jti-secret"
-        }))
-        ?;
+    let minted_token = signer.sign_json_claims(&serde_json::json!({
+        "iss": "http://127.0.0.1:8888/tenant1",
+        "sub": "user@example.com",
+        "aud": "api://pqc-vpn",
+        "scope": "vpn.connect",
+        "act": {"sub": "pqc-vpn-client"},
+        "client_id": "pqc-vpn-client",
+        "iat": 1_000,
+        "exp": 2_000,
+        "jti": "minted-pqc-jti-secret"
+    }))?;
     let (sts_url, _captured, handle) = spawn_exchange_server(
         200,
         serde_json::json!({
