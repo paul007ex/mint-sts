@@ -2480,15 +2480,47 @@ async fn contract_impersonation_omits_act_claim() {
     assert!(payload.get("act").is_none(), "impersonation must omit act");
 }
 
+// RFC 8693 §4.4: a `may_act` claim in the subject token names the party the
+// subject authorized to act on its behalf. In impersonation the acting party is
+// the authenticated client, so a client NOT named by `may_act` must be rejected
+// rather than silently allowed.
 #[tokio::test]
-async fn contract_impersonation_ignores_subject_may_act_claim() {
+async fn contract_impersonation_rejects_client_not_authorized_by_may_act() {
     let (mut state, subject_signer, _, client_signer) = test_state();
     state.config.token_exchange_mode = TokenExchangeMode::Impersonation;
     allow_impersonation_anywhere(&mut state, "chat-mcp");
     let now = unix_now();
+    // Subject authorizes only "other-actor"; the requesting client is "chat-mcp".
     let subject_token =
         signed_subject_token_with_may_act(&subject_signer, now, json!({"sub": "other-actor"}));
-    let client_assertion = signed_assertion(&client_signer, now, "client-may-act-ignored");
+    let client_assertion = signed_assertion(&client_signer, now, "client-may-act-denied");
+
+    let response =
+        post_token_form(state, impersonation_form(&subject_token, &client_assertion)).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let response_body = read_json(response).await;
+    assert_eq!(response_body["error"], "invalid_request");
+    assert!(
+        response_body["error_description"]
+            .as_str()
+            .unwrap_or("")
+            .contains("may_act does not authorize this actor")
+    );
+    assert!(response_body.get("access_token").is_none(), "no token must leak on rejection");
+}
+
+// The complementary allow case: when `may_act` names the requesting client, the
+// impersonation exchange succeeds.
+#[tokio::test]
+async fn contract_impersonation_allows_client_authorized_by_may_act() {
+    let (mut state, subject_signer, _, client_signer) = test_state();
+    state.config.token_exchange_mode = TokenExchangeMode::Impersonation;
+    allow_impersonation_anywhere(&mut state, "chat-mcp");
+    let now = unix_now();
+    // Subject authorizes exactly the requesting client "chat-mcp".
+    let subject_token =
+        signed_subject_token_with_may_act(&subject_signer, now, json!({"sub": "chat-mcp"}));
+    let client_assertion = signed_assertion(&client_signer, now, "client-may-act-allowed");
 
     let response =
         post_token_form(state, impersonation_form(&subject_token, &client_assertion)).await;

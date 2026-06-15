@@ -1640,6 +1640,11 @@ fn exchange_impersonation(
             exchange.subject_sub, client_claims.sub
         )));
     }
+    // RFC 8693 §4.4: if the subject token carries a `may_act` claim, it names the
+    // party the subject authorized to act on its behalf. In impersonation the
+    // acting party IS the authenticated client, so the client must satisfy
+    // `may_act` — otherwise the subject's explicit authorization is ignored.
+    gate_may_act(&exchange.subject_claims, &client_claims)?;
     let signing_decision = signing_decision_for_target(&state, &exchange.target)?;
 
     let now = unix_now();
