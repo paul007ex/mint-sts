@@ -6,6 +6,19 @@ public surface may still change.
 
 ## [Unreleased]
 
+### Security / conformance
+
+- **`/revoke` now verifies the token belongs to the authenticated client (#57).**
+  RFC 7009 §2.1: the AS "verifies whether the token was issued to the client making
+  the revocation request." Previously any authenticated client could revoke another
+  client's token; now a cross-client revoke is refused with `invalid_client`.
+
+- **Invalid subject/actor tokens now return `invalid_request`, not `invalid_grant` (#216).**
+  RFC 8693 §2.2.1 requires that an invalid `subject_token`/`actor_token` (bad audience,
+  issuer, lifetime, signature, or claims) produce the `invalid_request` error code.
+  The endpoint previously returned `invalid_grant` for these cases. Behavioral change
+  to the error-code contract for strict RFC 8693 clients.
+
 ### Added (multi-replica safety)
 
 - **Shared revocation deny-list backend** (`STS_REVOCATION_BACKEND=memory|file`,

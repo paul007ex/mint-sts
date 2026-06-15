@@ -365,12 +365,16 @@ fn introspection_form(token: &str, client_assertion: &str) -> String {
 }
 
 fn revocation_form(token: &str, client_assertion: &str) -> String {
+    revocation_form_for_client(token, client_assertion, "chat-mcp")
+}
+
+fn revocation_form_for_client(token: &str, client_assertion: &str, client_id: &str) -> String {
     serde_urlencoded::to_string([
         ("token", token),
         ("token_type_hint", "access_token"),
         ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
         ("client_assertion", client_assertion),
-        ("client_id", "chat-mcp"),
+        ("client_id", client_id),
     ])
     .expect("form")
 }
@@ -1516,6 +1520,88 @@ async fn rfc7009_revocation_makes_introspection_inactive() {
     let inactive_response =
         post_introspect_form(state, introspection_form(&token, &inactive_assertion)).await;
     assert_inactive_only(inactive_response).await;
+}
+
+// #57: RFC 7009 §2.1 — the AS "verifies whether the token was issued to the
+// client making the revocation request. If this validation fails, the request
+// is refused." A client must NOT be able to revoke another client's token. The
+// attacker authenticates correctly AS ITSELF (databricks-mcp) — so it passes
+// client-auth — but the token was issued to chat-mcp, so the revoke must be
+// refused at the ownership check.
+#[tokio::test]
+async fn rfc7009_cross_client_revoke_is_refused() {
+    let sts_signer = signer(10, "sts-kid");
+    let subject_signer = signer(11, "subject-kid");
+    let actor_signer = signer(12, "chat-mcp-actor-key-1");
+    let chat_client = signer(13, "chat-mcp-key-1");
+    let other_client = signer(14, "databricks-mcp-key-1");
+
+    let mut config = RuntimeConfig::from_source(&ConfigSource::from_pairs([
+        ("IDP_ISSUER", "https://issuer.example/oauth2/default"),
+        ("EXPECTED_SUBJECT_AUD", "api://obo"),
+        ("ACTOR_IDS", "chat-mcp"),
+        ("CLIENT_IDS", "chat-mcp,databricks-mcp"),
+        ("OBO_STS_ISSUER", "https://sts.example"),
+        ("STS_SIGNING_ALG", "RS256"),
+        ("STS_PQC_PREFERRED", "false"),
+        ("STS_ALLOW_NON_PQC", "true"),
+        ("STS_INBOUND_PQC_PREFERRED", "false"),
+        ("STS_ALLOW_NON_PQC_INBOUND", "true"),
+        ("STS_INBOUND_ASSERTION_ALGS", "RS256"),
+        (
+            "TARGET_POLICY_JSON",
+            r#"{"api://chat-mcp":{"allowed_scopes":["chat.read","chat.write"],"default_scopes":["chat.read"]}}"#,
+        ),
+    ]))
+    .expect("config");
+    config.require_subject_binding = false;
+
+    // Client JWKS trusts BOTH client keys.
+    let mut client_keys = chat_client.public_jwks().keys;
+    client_keys.extend(other_client.public_jwks().keys);
+    let client_jwks = JwksDocument::new(client_keys);
+
+    let state = HttpState::new(
+        config,
+        sts_signer,
+        subject_signer.public_jwks(),
+        actor_signer.public_jwks(),
+        client_jwks,
+        ReplayPolicy::in_memory(),
+    );
+
+    // Token minted via delegation → client_id = chat-mcp (the actor).
+    let token =
+        minted_delegation_token(state.clone(), &subject_signer, &actor_signer, "actor-xclient")
+            .await;
+    let now = unix_now();
+
+    // databricks-mcp authenticates correctly as itself, then tries to revoke
+    // chat-mcp's token. client_id in the form matches the assertion sub, so
+    // client-auth passes — the ownership check is what must refuse it.
+    let other_assertion = other_client
+        .sign_json_claims(&AssertionWireClaims {
+            iss: "databricks-mcp".to_string(),
+            sub: "databricks-mcp".to_string(),
+            aud: "https://sts.example".to_string(),
+            exp: now + 300,
+            iat: now,
+            jti: "xclient-revoke-1".to_string(),
+        })
+        .expect("assertion");
+
+    let response = post_revoke_form(
+        state.clone(),
+        revocation_form_for_client(&token, &other_assertion, "databricks-mcp"),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(read_json(response).await["error"], "invalid_client");
+
+    // The token must still be ACTIVE — the cross-client revoke had no effect.
+    let chat_assertion = signed_assertion(&chat_client, now, "xclient-introspect-after");
+    let introspect = post_introspect_form(state, introspection_form(&token, &chat_assertion)).await;
+    assert_eq!(read_json(introspect).await["active"], true);
 }
 
 #[tokio::test]
@@ -2760,4 +2846,43 @@ async fn contract_absent_scope_falls_back_to_target_allowed_scopes() {
     // Falls back to the target's allowed grant (chat.read chat.write), intersected
     // with the subject token's scopes (chat.read chat.write) → non-empty.
     assert!(!scope.is_empty(), "minted token must carry the fallback scope");
+}
+
+// #216: RFC 8693 §2.2.1 — "if either the subject_token or actor_token are invalid
+// for any reason … the value of the error parameter MUST be the invalid_request
+// error code." A subject token with the wrong audience (or expired) is "invalid",
+// so the error MUST be invalid_request, not invalid_grant.
+#[tokio::test]
+async fn rfc8693_invalid_subject_token_audience_returns_invalid_request() {
+    let (state, subject_signer, actor_signer, _client_signer) = test_state();
+    let now = unix_now();
+    // subject token signed correctly but with the WRONG audience.
+    let bad_subject = subject_signer
+        .sign_json_claims(&SubjectWireClaims {
+            iss: "https://issuer.example/oauth2/default".to_string(),
+            sub: "alice@example.com".to_string(),
+            aud: "api://not-the-expected-audience".to_string(),
+            scope: "chat.read".to_string(),
+            exp: now + 600,
+            iat: now,
+        })
+        .expect("subject token");
+    let actor_token = signed_assertion(&actor_signer, now, "actor-216-aud");
+
+    let response = post_token_form(state, delegation_form(&bad_subject, &actor_token)).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(read_json(response).await["error"], "invalid_request");
+}
+
+#[tokio::test]
+async fn rfc8693_expired_subject_token_returns_invalid_request() {
+    let (state, subject_signer, actor_signer, _client_signer) = test_state();
+    let now = unix_now();
+    // subject token already expired (exp in the past, beyond leeway).
+    let expired_subject = signed_subject_token_with_exp_delta(&subject_signer, now, -3600);
+    let actor_token = signed_assertion(&actor_signer, now, "actor-216-exp");
+
+    let response = post_token_form(state, delegation_form(&expired_subject, &actor_token)).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(read_json(response).await["error"], "invalid_request");
 }

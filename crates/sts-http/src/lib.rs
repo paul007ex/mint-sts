@@ -1433,6 +1433,16 @@ async fn revoke(
     record_client_assertion_replay(&state, &claims, unix_now())?;
 
     if let Some(token_claims) = verified_sts_access_token(&state, &token, unix_now(), false) {
+        // #57: RFC 7009 §2.1 — the AS "verifies whether the token was issued to
+        // the client making the revocation request. If this validation fails, the
+        // request is refused." Without this, any authenticated client can revoke
+        // another client's token. The authenticated client is `claims.sub`; the
+        // token's owning client is `token_claims.client_id`.
+        if token_claims.client_id != claims.sub {
+            return Err(HttpError::invalid_client(
+                "token was not issued to the authenticated client",
+            ));
+        }
         state.revocations.revoke(
             &token,
             token_claims.exp,
@@ -2295,13 +2305,17 @@ fn map_core_error(err: sts_core::CoreError) -> HttpError {
 }
 
 fn map_subject_verify_error(err: &VerifyError) -> HttpError {
+    // #216: RFC 8693 §2.2.1 — "if either the subject_token or actor_token are
+    // invalid for any reason … the value of the error parameter MUST be the
+    // invalid_request error code." A bad audience/issuer/lifetime/signature on the
+    // subject token is exactly "subject_token invalid", so all of these map to
+    // invalid_request (not invalid_grant, which §2.2.1 does not use here).
     match err.kind {
-        VerifyErrorKind::InvalidAudience => HttpError::invalid_grant(err.message.clone()),
-        VerifyErrorKind::InvalidIssuer => HttpError::invalid_grant(err.message.clone()),
-        VerifyErrorKind::InvalidLifetime => HttpError::invalid_grant(err.message.clone()),
-        VerifyErrorKind::InvalidToken | VerifyErrorKind::InvalidClaims => {
-            HttpError::invalid_grant(err.message.clone())
-        }
+        VerifyErrorKind::InvalidAudience
+        | VerifyErrorKind::InvalidIssuer
+        | VerifyErrorKind::InvalidLifetime
+        | VerifyErrorKind::InvalidToken
+        | VerifyErrorKind::InvalidClaims => HttpError::invalid_request(err.message.clone()),
         _ => HttpError::invalid_request(err.message.clone()),
     }
 }
