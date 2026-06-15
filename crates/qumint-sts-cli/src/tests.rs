@@ -22,7 +22,7 @@ fn parser_accepts_explicit_jwks_inspect_command() -> TestResult {
 
     assert!(matches!(
         cli.command,
-        Command::Jwks { command: JwksCommand::Inspect(ref args) } if args.file == PathBuf::from("jwks.json")
+        Command::Jwks { command: JwksCommand::Inspect(ref args) } if args.file.as_path() == Path::new("jwks.json")
     ));
     Ok(())
 }
@@ -59,7 +59,7 @@ fn parser_accepts_dpop_key_generate_command() -> TestResult {
         cli.command,
         Command::Dpop {
             command: DpopCommand::Key { command: DpopKeyCommand::Generate(ref args) }
-        } if args.out == PathBuf::from("dpop.json")
+        } if args.out.as_path() == Path::new("dpop.json")
     ));
     Ok(())
 }
@@ -93,8 +93,8 @@ fn parser_accepts_pqc_key_generate_command() -> TestResult {
             command: PqcCommand::Key { command: PqcKeyCommand::Generate(ref args) }
         } if args.alg == "ML-DSA-65"
             && args.kid.as_deref() == Some("ml-key")
-            && args.out == PathBuf::from("mldsa-private.json")
-            && args.public_jwks_out == Some(PathBuf::from("mldsa-public.jwks.json"))
+            && args.out.as_path() == Path::new("mldsa-private.json")
+            && args.public_jwks_out.as_deref() == Some(Path::new("mldsa-public.jwks.json"))
     ));
     Ok(())
 }
@@ -118,8 +118,8 @@ fn parser_accepts_pqc_key_rotate_command() -> TestResult {
         cli.command,
         Command::Pqc {
             command: PqcCommand::Key { command: PqcKeyCommand::Rotate(ref args) }
-        } if args.key_file == PathBuf::from("mldsa-private.json")
-            && args.extra_jwks_file == PathBuf::from("mldsa-retiring.jwks.json")
+        } if args.key_file.as_path() == Path::new("mldsa-private.json")
+            && args.extra_jwks_file.as_path() == Path::new("mldsa-retiring.jwks.json")
             && args.kid.as_deref() == Some("new-ml-key")
             && args.dry_run
     ));
@@ -140,8 +140,8 @@ fn parser_accepts_token_verify_command() -> TestResult {
     assert!(matches!(
         cli.command,
         Command::Token { command: TokenCommand::Verify(ref args) }
-            if args.token_file == PathBuf::from("token.jwt")
-                && args.jwks_file == Some(PathBuf::from("jwks.json"))
+            if args.token_file.as_path() == Path::new("token.jwt")
+                && args.jwks_file.as_deref() == Some(Path::new("jwks.json"))
     ));
     Ok(())
 }
@@ -409,8 +409,8 @@ fn parser_accepts_exchange_command() -> TestResult {
         cli.command,
         Command::Exchange(ref args)
             if args.sts_url.as_deref() == Some("http://127.0.0.1:8888/tenant1")
-                && args.subject_token_file == PathBuf::from("subject.txt")
-                && args.actor_token_file == Some(PathBuf::from("actor.jwt"))
+                && args.subject_token_file.as_path() == Path::new("subject.txt")
+                && args.actor_token_file.as_deref() == Some(Path::new("actor.jwt"))
                 && args.subject_token_type == ACCESS_TOKEN_TYPE
                 && args.actor_token_type == JWT_TOKEN_TYPE
                 && args.audience == vec!["api://chat-mcp"]
