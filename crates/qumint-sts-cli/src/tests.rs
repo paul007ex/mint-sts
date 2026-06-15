@@ -552,20 +552,20 @@ async fn exchange_posts_form_and_prints_verified_redacted_claims() -> TestResult
 
 #[cfg(feature = "pqc-openssl-unstable")]
 #[tokio::test]
-async fn exchange_verifies_mldsa_akp_jwks_and_redacts_token() {
+async fn exchange_verifies_mldsa_akp_jwks_and_redacts_token() -> TestResult {
     let dir = unique_temp_dir("qumint-sts-cli-exchange-mldsa-success");
     let subject_file = dir.join("subject.txt");
     let actor_file = dir.join("actor.jwt");
     let jwks_file = dir.join("jwks.json");
-    fs::write(&subject_file, "subject-token-secret\n").expect("write subject");
-    fs::write(&actor_file, "actor-token-secret\n").expect("write actor");
+    fs::write(&subject_file, "subject-token-secret\n")?;
+    fs::write(&actor_file, "actor-token-secret\n")?;
 
     let signer = sts_jose::MlDsaJoseSigner::from_seed_for_tests(
         sts_jose::MlDsaAlgorithm::MlDsa65,
         [65_u8; 32],
         "sts-mldsa-kid",
     )
-    .expect("mldsa signer");
+    ?;
     write_jwks(&jwks_file, signer.public_jwks().keys);
     let minted_token = signer
         .sign_json_claims(&serde_json::json!({
@@ -579,7 +579,7 @@ async fn exchange_verifies_mldsa_akp_jwks_and_redacts_token() {
             "exp": 2_000,
             "jti": "minted-pqc-jti-secret"
         }))
-        .expect("sign minted token");
+        ?;
     let (sts_url, _captured, handle) = spawn_exchange_server(
         200,
         serde_json::json!({
@@ -597,8 +597,8 @@ async fn exchange_verifies_mldsa_akp_jwks_and_redacts_token() {
     args.scope = Some("vpn.connect".to_string());
     args.jwks_file = Some(jwks_file);
 
-    let output = run(Cli { command: Command::Exchange(Box::new(args)) }).await.expect("exchange");
-    handle.join().expect("server joined");
+    let output = run(Cli { command: Command::Exchange(Box::new(args)) }).await?;
+    handle.join().map_err(|_| "server joined")?;
 
     assert!(output.contains("exchange_status=ok"));
     assert!(output.contains("jwt_signature_verified=true"));
@@ -613,31 +613,32 @@ async fn exchange_verifies_mldsa_akp_jwks_and_redacts_token() {
     assert!(!output.contains("minted-pqc-jti-secret"));
     assert!(!output.contains("user@example.com"));
     assert!(!output.contains("eyJ"));
-    let _ = fs::remove_dir_all(dir);
+    fs::remove_dir_all(dir)?;
+    Ok(())
 }
 
 #[cfg(feature = "pqc-openssl-unstable")]
 #[tokio::test]
-async fn exchange_rejects_wrong_mldsa_akp_jwks_without_printing_token() {
+async fn exchange_rejects_wrong_mldsa_akp_jwks_without_printing_token() -> TestResult {
     let dir = unique_temp_dir("qumint-sts-cli-exchange-mldsa-wrong-jwks");
     let subject_file = dir.join("subject.txt");
     let actor_file = dir.join("actor.jwt");
     let jwks_file = dir.join("jwks.json");
-    fs::write(&subject_file, "subject-token-secret\n").expect("write subject");
-    fs::write(&actor_file, "actor-token-secret\n").expect("write actor");
+    fs::write(&subject_file, "subject-token-secret\n")?;
+    fs::write(&actor_file, "actor-token-secret\n")?;
 
     let signer = sts_jose::MlDsaJoseSigner::from_seed_for_tests(
         sts_jose::MlDsaAlgorithm::MlDsa65,
         [66_u8; 32],
         "sts-mldsa-kid",
     )
-    .expect("mldsa signer");
+    ?;
     let wrong_signer = sts_jose::MlDsaJoseSigner::from_seed_for_tests(
         sts_jose::MlDsaAlgorithm::MlDsa65,
         [67_u8; 32],
         "sts-mldsa-kid",
     )
-    .expect("wrong mldsa signer");
+    ?;
     write_jwks(&jwks_file, wrong_signer.public_jwks().keys);
     let minted_token = signer
         .sign_json_claims(&serde_json::json!({
@@ -651,7 +652,7 @@ async fn exchange_rejects_wrong_mldsa_akp_jwks_without_printing_token() {
             "exp": 2_000,
             "jti": "minted-pqc-jti-secret"
         }))
-        .expect("sign minted token");
+        ?;
     let (sts_url, _captured, handle) = spawn_exchange_server(
         200,
         serde_json::json!({
@@ -672,11 +673,12 @@ async fn exchange_rejects_wrong_mldsa_akp_jwks_without_printing_token() {
     let err = run(Cli { command: Command::Exchange(Box::new(args)) })
         .await
         .expect_err("wrong AKP JWKS must fail verification");
-    handle.join().expect("server joined");
+    handle.join().map_err(|_| "server joined")?;
     assert!(err.message.contains("minted token verification failed"));
     assert!(!err.message.contains("eyJ"));
     assert!(!err.message.contains("minted-pqc-jti-secret"));
-    let _ = fs::remove_dir_all(dir);
+    fs::remove_dir_all(dir)?;
+    Ok(())
 }
 
 #[tokio::test]
