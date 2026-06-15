@@ -168,7 +168,8 @@ fn mutate_header_segment(proof: &str, mutate: impl FnOnce(&mut Value)) -> TestRe
     let header = parts.next().ok_or("header")?;
     let payload = parts.next().ok_or("payload")?;
     let signature = parts.next().ok_or("signature")?;
-    let mut header_json: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(header.as_bytes())?)?;
+    let mut header_json: Value =
+        serde_json::from_slice(&URL_SAFE_NO_PAD.decode(header.as_bytes())?)?;
     mutate(&mut header_json);
     Ok(format!(
         "{}.{}.{}",
@@ -187,8 +188,7 @@ fn accepts_valid_es256_proof_and_computes_binding() -> TestResult {
         htu: "https://sts.example/token",
         now: 100,
         clock_skew_leeway: 30,
-    })
-    ?;
+    })?;
     assert_eq!(binding.jti, "proof-1");
     assert_eq!(binding.iat, 100);
     assert_eq!(binding.replay_expires_at, 130);
@@ -316,7 +316,8 @@ fn rejects_method_or_uri_mismatch() -> TestResult {
 
 #[test]
 fn rfc9449_dpop_htu_keeps_path_trailing_slash_significant() -> TestResult {
-    let proof = es256_proof(100, "proof-trailing-slash-path", "POST", "https://sts.example/token/")?;
+    let proof =
+        es256_proof(100, "proof-trailing-slash-path", "POST", "https://sts.example/token/")?;
     let err = match validate_dpop_proof(DpopProofRequest {
         proof: &proof,
         htm: "POST",
