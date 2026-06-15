@@ -7,7 +7,7 @@ members = [
     "crates/sts-replay",
     "crates/sts-config",
     "crates/sts-http",
-    "crates/sts-cli",
+    "crates/qumint-sts-cli",
 ]
 resolver = "2"
 

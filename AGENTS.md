@@ -12,7 +12,7 @@ small, explicit, and layered. The initial crates are:
 - `sts-jose` for JOSE/JWK/JWKS and signing backend selection
 - `sts-config` for env parsing and resolved startup config
 - `sts-http` for `/token`, `/jwks`, discovery, and error mapping
-- `sts-cli` for ops/rotation/canary helpers
+- `qumint-sts-cli` for ops/rotation/canary helpers
 
 Do not mirror the Python tree one-for-one unless the boundary is actually useful in Rust.
 Prefer small crates with explicit ownership and clear dependency direction.

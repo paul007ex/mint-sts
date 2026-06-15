@@ -11,7 +11,7 @@
 ### 1. Start STS
 ```bash
 cd "$(git rev-parse --show-toplevel)"
-cargo run -p sts-cli -- serve
+cargo run -p qumint-sts-cli -- serve
 # Wait for "Listening on http://127.0.0.1:8888"
 ```
 

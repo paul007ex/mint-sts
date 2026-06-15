@@ -13,7 +13,7 @@ Mints narrowed, scoped OBO tokens with `act` delegation claim. PQC-first (ML-DSA
 - `sts-replay` - jti replay state and sender-constraining replay keys
 - `sts-config` - configuration and bootstrap
 - `sts-http` - `/token`, `/introspect`, `/revoke`, `/jwks`, discovery, protected-resource metadata, and error mapping
-- `sts-cli` - rotation, canary, smoke, and ops helpers
+- `qumint-sts-cli` - rotation, canary, smoke, and ops helpers
 
 ## Parity rule
 
@@ -36,11 +36,11 @@ The current Python implementation remains the behavior oracle until the Rust con
 
 ## Runtime bootstrap
 
-`sts-cli` now exposes the Rust HTTP runtime boundary:
+`qumint-sts-cli` now exposes the Rust HTTP runtime boundary:
 
 ```bash
-cargo run -p sts-cli -- bootstrap-check
-cargo run -p sts-cli -- serve
+cargo run -p qumint-sts-cli -- bootstrap-check
+cargo run -p qumint-sts-cli -- serve
 ```
 
 `bootstrap-check` loads runtime config, the STS signing key, IdP/actor/client
@@ -65,14 +65,14 @@ to `ML-DSA-65` as well; RS256 inbound assertion compatibility requires
 For Rust users, run the CLI directly from source:
 
 ```bash
-cargo run -p sts-cli -- --help
+cargo run -p qumint-sts-cli -- --help
 ```
 
 After runtime configuration is present, run startup checks or the server:
 
 ```bash
-cargo run -p sts-cli -- bootstrap-check
-cargo run -p sts-cli -- serve
+cargo run -p qumint-sts-cli -- bootstrap-check
+cargo run -p qumint-sts-cli -- serve
 ```
 
 To build an installable local archive without hosted GitHub Actions:
@@ -80,38 +80,38 @@ To build an installable local archive without hosted GitHub Actions:
 ```bash
 scripts/package_release.sh
 shasum -a 256 -c dist/SHA256SUMS
-for sbom in dist/sts-cli-*.spdx.json; do python3 -m json.tool "$sbom" >/dev/null; done
-tar -tzf dist/sts-cli-*-*.tar.gz
+for sbom in dist/qumint-sts-cli-*.spdx.json; do python3 -m json.tool "$sbom" >/dev/null; done
+tar -tzf dist/qumint-sts-cli-*-*.tar.gz
 ```
 
 Install the binary from the archive:
 
 ```bash
 mkdir -p ~/.local/bin
-tar -xzf dist/sts-cli-*-*.tar.gz -C /tmp
-install -m 0755 /tmp/sts-cli-*-*/sts-cli ~/.local/bin/sts-cli
-sts-cli --help
+tar -xzf dist/qumint-sts-cli-*-*.tar.gz -C /tmp
+install -m 0755 /tmp/qumint-sts-cli-*-*/qumint-sts-cli ~/.local/bin/qumint-sts-cli
+qumint-sts-cli --help
 ```
 
-The local archive contains the `sts-cli` binary plus public README/LICENSE material
+The local archive contains the `qumint-sts-cli` binary plus public README/LICENSE material
 when present. It does not include generated keys, tokens, environment files, or
 runtime policy files. `dist/` is ignored by git.
 
-Tagged releases publish hosted `sts-cli` archives to GitHub Releases after the
+Tagged releases publish hosted `qumint-sts-cli` archives to GitHub Releases after the
 release workflow succeeds. Verify downloaded archives before installing:
 
 ```bash
 release_tag=v0.1.0
 gh release download "$release_tag" \
   --repo paul007ex/qumint-sts \
-  --pattern 'sts-cli-*.tar.gz' \
-  --pattern 'sts-cli-*.spdx.json' \
+  --pattern 'qumint-sts-cli-*.tar.gz' \
+  --pattern 'qumint-sts-cli-*.spdx.json' \
   --pattern SHA256SUMS
 shasum -a 256 -c SHA256SUMS
-gh attestation verify sts-cli-*.tar.gz \
+gh attestation verify qumint-sts-cli-*.tar.gz \
   --repo paul007ex/qumint-sts \
   --cert-identity-regex 'https://github.com/paul007ex/qumint-sts/.github/workflows/release.yml@refs/tags/.*'
-gh attestation verify sts-cli-*.spdx.json \
+gh attestation verify qumint-sts-cli-*.spdx.json \
   --repo paul007ex/qumint-sts \
   --cert-identity-regex 'https://github.com/paul007ex/qumint-sts/.github/workflows/release.yml@refs/tags/.*'
 ```
@@ -214,20 +214,20 @@ as `signing_alg_selected`, `pqc_fallback`, and a sanitized fallback reason.
 Check compiled PQC/OpenSSL readiness without loading deployment keys:
 
 ```bash
-cargo run -p sts-cli -- pqc preflight
+cargo run -p qumint-sts-cli -- pqc preflight
 ```
 
 Generate and inspect a local ML-DSA signing key without printing private
 material:
 
 ```bash
-cargo run -p sts-cli -- \
+cargo run -p qumint-sts-cli -- \
   pqc key generate \
   --alg ML-DSA-65 \
   --out ./secrets/sts_mldsa_private.json \
   --public-jwks-out ./secrets/sts_mldsa_public.jwks.json
 
-cargo run -p sts-cli -- \
+cargo run -p qumint-sts-cli -- \
   pqc key inspect --file ./secrets/sts_mldsa_private.json
 ```
 
@@ -294,23 +294,23 @@ one STS replica on the default in-memory backend.
 
 ## Operator CLI
 
-`sts-cli` also includes offline-safe operator checks:
+`qumint-sts-cli` also includes offline-safe operator checks:
 
 ```bash
-cargo run -p sts-cli -- smoke
-cargo run -p sts-cli -- smoke --allow-network
-cargo run -p sts-cli -- canary check-config
-cargo run -p sts-cli -- jwks inspect --file public_jwks.json
-cargo run -p sts-cli -- key inspect --file public_jwk.json
-cargo run -p sts-cli -- key rotate --dry-run \
+cargo run -p qumint-sts-cli -- smoke
+cargo run -p qumint-sts-cli -- smoke --allow-network
+cargo run -p qumint-sts-cli -- canary check-config
+cargo run -p qumint-sts-cli -- jwks inspect --file public_jwks.json
+cargo run -p qumint-sts-cli -- key inspect --file public_jwk.json
+cargo run -p qumint-sts-cli -- key rotate --dry-run \
   --key-file secrets/obo_sts_private_key.json \
   --extra-jwks-file secrets/obo_sts_retiring_jwks.json
-cargo run -p sts-cli -- key rotate \
+cargo run -p qumint-sts-cli -- key rotate \
   --key-file secrets/obo_sts_private_key.json \
   --extra-jwks-file secrets/obo_sts_retiring_jwks.json
-cargo run -p sts-cli -- dpop key generate \
+cargo run -p qumint-sts-cli -- dpop key generate \
   --out secrets/dpop_holder_private_jwk.json
-cargo run -p sts-cli -- exchange \
+cargo run -p qumint-sts-cli -- exchange \
   --sts-url http://127.0.0.1:8888/tenant1 \
   --subject-token-file user_access_token.txt \
   --actor-token-file chat-mcp.jwt \
@@ -373,7 +373,7 @@ provider-specific future workflow.
 
 ## Release shape
 
-Current releases use GitHub tag source archives, tag-driven hosted `sts-cli`
+Current releases use GitHub tag source archives, tag-driven hosted `qumint-sts-cli`
 archives when `.github/workflows/release.yml` succeeds, plus locally
 reproducible archives from `scripts/package_release.sh`. Workspace crates
 inherit `publish = false`; crates.io publication is intentionally out of scope
@@ -408,8 +408,8 @@ python3 scripts/live_rust_sts_canary.py --require-live
 python3 scripts/live_rust_sts_canary.py --pqc --require-live
 ```
 
-The canary builds or reuses `target/debug/sts-cli`, starts a fresh
-`sts-cli serve` on a random loopback port, fetches public Okta JWKS into a
+The canary builds or reuses `target/debug/qumint-sts-cli`, starts a fresh
+`qumint-sts-cli serve` on a random loopback port, fetches public Okta JWKS into a
 temporary file, generates an ephemeral actor key/JWKS for that process, performs
 Bearer and DPoP token exchange, verifies minted JWTs against the Rust `/jwks`,
 and confirms DPoP replay rejection. When run without `--pqc`, the canary

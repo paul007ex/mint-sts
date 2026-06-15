@@ -539,7 +539,7 @@ def verify_token_with_cli(
         f"jwt_header_alg={expected_alg}",
     ):
         if expected not in output:
-            raise CanaryError(f"sts-cli token verify output missing {expected}")
+            raise CanaryError(f"qumint-sts-cli token verify output missing {expected}")
     log(
         "token_verify_pass",
         label=label,
@@ -566,9 +566,9 @@ def file_sha256_prefix(path: Path) -> str:
 
 
 def build_cli(skip_build: bool, *, pqc: bool) -> Path:
-    binary = REPO / "target/debug/sts-cli"
+    binary = REPO / "target/debug/qumint-sts-cli"
     if not skip_build or not binary.exists():
-        command = ["cargo", "build", "-p", "sts-cli"]
+        command = ["cargo", "build", "-p", "qumint-sts-cli"]
         completed = subprocess.run(
             command,
             cwd=REPO,
@@ -580,12 +580,12 @@ def build_cli(skip_build: bool, *, pqc: bool) -> Path:
         if completed.returncode != 0:
             raise CanaryError(f"cargo build failed rc={completed.returncode}: {redact_string(completed.stderr[-500:])}")
     if not binary.exists():
-        raise CanaryError("target/debug/sts-cli was not produced")
+        raise CanaryError("target/debug/qumint-sts-cli was not produced")
     log("sts_cli_binary_ready", exe=str(binary), exe_sha256_prefix=file_sha256_prefix(binary))
     if pqc:
         preflight = run_cli(binary, ["pqc", "preflight"], timeout=60)
         if "pqc_openssl_feature_enabled=true" not in preflight or f"{PQC_SIGNING_ALG}_sign_verify=ok" not in preflight:
-            raise CanaryError("sts-cli PQC preflight did not prove OpenSSL ML-DSA readiness")
+            raise CanaryError("qumint-sts-cli PQC preflight did not prove OpenSSL ML-DSA readiness")
         log("sts_cli_pqc_preflight_pass", output_sha256_prefix=sha256_prefix(preflight))
     return binary
 
@@ -602,10 +602,10 @@ def run_cli(binary: Path, args: list[str], *, timeout: int = 30) -> str:
     combined = f"{completed.stdout}\n{completed.stderr}"
     if completed.returncode != 0:
         raise CanaryError(
-            f"sts-cli {' '.join(args[:2])} failed rc={completed.returncode}: {redact_string(combined[-500:])}"
+            f"qumint-sts-cli {' '.join(args[:2])} failed rc={completed.returncode}: {redact_string(combined[-500:])}"
         )
     if JWT_RE.search(combined) or BEARER_RE.search(combined):
-        raise CanaryError("sts-cli output contained an unredacted token-looking value")
+        raise CanaryError("qumint-sts-cli output contained an unredacted token-looking value")
     return completed.stdout
 
 
@@ -764,7 +764,7 @@ def wait_ready(process: subprocess.Popen[str], issuer: str) -> dict[str, Any]:
     while time.time() < deadline:
         if process.poll() is not None:
             stderr = process.stderr.read()[-1000:] if process.stderr else ""
-            raise CanaryError(f"sts-cli serve exited early rc={process.returncode}: {redact_string(stderr)}")
+            raise CanaryError(f"qumint-sts-cli serve exited early rc={process.returncode}: {redact_string(stderr)}")
         try:
             status, metadata = http_json("GET", metadata_url)
             if status == 200 and isinstance(metadata, dict):
@@ -1009,7 +1009,7 @@ def run_live(args: argparse.Namespace) -> bool:
             )
             for expected in ("pqc_key_status=generated", f"alg={PQC_SIGNING_ALG}", "private_key_mode=0600"):
                 if expected not in key_output:
-                    raise CanaryError(f"sts-cli PQC key generation output missing {expected}")
+                    raise CanaryError(f"qumint-sts-cli PQC key generation output missing {expected}")
             log(
                 "sts_pqc_key_ready",
                 alg=PQC_SIGNING_ALG,
@@ -1184,7 +1184,7 @@ def run_live(args: argparse.Namespace) -> bool:
                 ["dpop", "key", "generate", "--out", str(cli_dpop_key_file)],
             )
             if "dpop_key_status=generated" not in key_output or "jkt_sha256_prefix=" not in key_output:
-                raise CanaryError("sts-cli dpop key generate did not report safe key status")
+                raise CanaryError("qumint-sts-cli dpop key generate did not report safe key status")
 
             cli_output = run_cli(
                 binary,
@@ -1214,9 +1214,9 @@ def run_live(args: argparse.Namespace) -> bool:
                 "claims.cnf_jkt_sha256_prefix=",
             ):
                 if expected not in cli_output:
-                    raise CanaryError(f"sts-cli DPoP exchange output missing {expected}")
+                    raise CanaryError(f"qumint-sts-cli DPoP exchange output missing {expected}")
             if f"jwt_header_alg={expected_alg}" not in cli_output:
-                raise CanaryError(f"sts-cli DPoP exchange output did not verify {expected_alg}")
+                raise CanaryError(f"qumint-sts-cli DPoP exchange output did not verify {expected_alg}")
             log(
                 "cli_dpop_exchange_pass",
                 output_sha256_prefix=sha256_prefix(cli_output),
@@ -1291,7 +1291,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--target-audience", default="api://chat-mcp")
     parser.add_argument("--target-scope", default="chat.read")
     parser.add_argument("--require-live", action="store_true", help="fail instead of reporting not_configured")
-    parser.add_argument("--skip-build", action="store_true", help="reuse existing target/debug/sts-cli")
+    parser.add_argument("--skip-build", action="store_true", help="reuse existing target/debug/qumint-sts-cli")
     parser.add_argument("--pqc", action="store_true", help="run the live canary with ML-DSA STS signing")
     parser.add_argument(
         "--prove-mcp",

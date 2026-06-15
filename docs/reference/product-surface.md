@@ -14,13 +14,13 @@ the Rust repo has copied every Python document.
 | Authorization server metadata | Shipped: `GET /.well-known/oauth-authorization-server`, including path-aware issuer aliases and truthful token/introspection/revocation endpoint links. No authorization endpoint is shipped. | ledger R-024 through R-031A | Python `sts-delegate` API docs |
 | Protected resource metadata and challenges | Shipped: `GET /.well-known/oauth-protected-resource`, including path-aware resource aliases and enumerable target scopes. Protected-resource style paths such as `/mcp` and `/{resource}/mcp` return RFC 9728 `WWW-Authenticate` challenges with `resource_metadata`; STS/AS endpoints do not. | issues #112/#133; ledger R-023D/R-023E | No direct Python equivalent |
 | JWKS | Shipped: `GET /jwks` publishes public STS signing keys only. | ledger R-032/R-079 | Python `sts-delegate` claims docs |
-| CLI | Shipped: `serve`, `bootstrap-check`, `smoke`, `canary check-config`, JWKS/key inspection, file-backed RSA rotation, DPoP key generation, and redacted `exchange`. | `README.md`; `crates/sts-cli/src/main.rs`; ledger R-129 | Python CLI/docs are historical only |
+| CLI | Shipped: `serve`, `bootstrap-check`, `smoke`, `canary check-config`, JWKS/key inspection, file-backed RSA rotation, DPoP key generation, and redacted `exchange`. | `README.md`; `crates/qumint-sts-cli/src/main.rs`; ledger R-129 | Python CLI/docs are historical only |
 | Delegation | Shipped: subject `sub` is preserved and actor is recorded in `act.sub`. | `crates/sts-core/src/lib.rs`; ledger R-068/R-070 | `claims.md`; `rfc8693-mapping.md` |
 | Impersonation | Shipped as opt-in policy path; minted token omits `act`. | ledger R-069/R-094 through R-101 | `configuration.md`; `rfc8693-mapping.md` |
 | DPoP | Shipped for token-endpoint proof validation and minted `cnf.jkt`; resource-server proof validation is out of scope. | `crates/sts-dpop`; ledger R-107 through R-120 | Python DPoP tests |
 | PQC | Shipped as the default OpenSSL-backed ML-DSA signing path with PQC-preferred target policy, ML-DSA inbound actor/client assertion verification, and no silent downgrade. Not FIPS validated. | README; ledger R-082/R-082A/R-130; issues #72/#73/#74/#78/#131/#135 | Python PQC intent docs |
 | Metrics | Shipped opt-in `/metrics`; disabled by default. | README; ledger R-044 | Python transport docs |
-| Release artifacts | Shipped as source tags, hosted/local `sts-cli` archives, Homebrew tap, and local Docker build. | README; `.github/workflows/release.yml`; `scripts/package_release.sh` | No direct Python equivalent |
+| Release artifacts | Shipped as source tags, hosted/local `qumint-sts-cli` archives, Homebrew tap, and local Docker build. | README; `.github/workflows/release.yml`; `scripts/package_release.sh` | No direct Python equivalent |
 
 ## Claims Vocabulary
 
@@ -75,7 +75,7 @@ the Rust repo has copied every Python document.
 | `reference/errors.md` | Convert into a Rust endpoint error page tied to `sts-http` contract tests. |
 | `reference/api.md` | Convert into Rust crate/API and HTTP API references; keep full Authorization Server routes as non-goals. |
 | `reference/glossary.md` | Convert into a Rust glossary using protocol terms, not Python module names. |
-| `how-to/run-as-a-service.md` | Convert into Rust `sts-cli serve` operations guidance and link to the production runbook. |
+| `how-to/run-as-a-service.md` | Convert into Rust `qumint-sts-cli serve` operations guidance and link to the production runbook. |
 | `how-to/configure-your-idp.md` | Convert into Rust config guidance. Live Okta proof must stay separate from offline fixtures. |
 | `how-to/configure-target-policy.md` | Convert into target policy examples backed by `sts-config` behavior. |
 | `how-to/verify-a-scoped-token.md` | Convert into Rust `/jwks` and CLI verification guidance with redacted tokens. |

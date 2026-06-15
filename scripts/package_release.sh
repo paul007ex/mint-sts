@@ -4,7 +4,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
-package_name="sts-cli"
+package_name="qumint-sts-cli"
 version="$(grep -m1 '^version = ' Cargo.toml | sed -E 's/version = "([^"]+)"/\1/')"
 target_triple="${TARGET_TRIPLE:-$(rustc -vV | awk '/host:/ {print $2}')}"
 archive_base="${package_name}-${version}-${target_triple}"
@@ -26,13 +26,13 @@ mkdir -p "$stage_dir"
 cargo build --release -p "$package_name"
 "$binary" --help >/dev/null
 
-if "$binary" smoke >/tmp/sts-cli-package-smoke.log 2>&1; then
+if "$binary" smoke >/tmp/qumint-sts-cli-package-smoke.log 2>&1; then
   smoke_status="pass"
 else
-  if grep -q "offline smoke requires IDP_JWKS_FILE" /tmp/sts-cli-package-smoke.log; then
+  if grep -q "offline smoke requires IDP_JWKS_FILE" /tmp/qumint-sts-cli-package-smoke.log; then
     smoke_status="skipped: offline smoke requires runtime IDP_JWKS_FILE"
   else
-    cat /tmp/sts-cli-package-smoke.log >&2
+    cat /tmp/qumint-sts-cli-package-smoke.log >&2
     exit 1
   fi
 fi
@@ -44,7 +44,7 @@ if [[ -f LICENSE ]]; then
 fi
 
 cat > "$stage_dir/INSTALL.md" <<EOF
-# sts-cli local archive
+# qumint-sts-cli local archive
 
 Build source: qumint-sts
 Version: $version
@@ -54,12 +54,12 @@ Smoke: $smoke_status
 ## Install
 
 \`\`\`bash
-install -m 0755 sts-cli ~/.local/bin/sts-cli
-sts-cli --help
+install -m 0755 qumint-sts-cli ~/.local/bin/qumint-sts-cli
+qumint-sts-cli --help
 \`\`\`
 
 The server still requires runtime configuration for IdP issuer, actor JWKS,
-target policy, and STS signing key before \`sts-cli serve\` can start.
+target policy, and STS signing key before \`qumint-sts-cli serve\` can start.
 EOF
 
 archive="$dist_dir/$archive_base.tar.gz"
@@ -73,7 +73,7 @@ else
 fi
 
 sbom="$dist_dir/$archive_base.spdx.json"
-python3 scripts/generate_release_sbom.py --archive "$archive" --output "$sbom" >/tmp/sts-cli-package-sbom.log
+python3 scripts/generate_release_sbom.py --archive "$archive" --output "$sbom" >/tmp/qumint-sts-cli-package-sbom.log
 
 (
   cd "$repo_root"

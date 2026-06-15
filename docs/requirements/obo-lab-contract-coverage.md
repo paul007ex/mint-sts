@@ -14,7 +14,7 @@ deterministic Rust tests.
 | `tests/test_sts_gates.py` | STS gate ordering and rejection paths | Covered by ledger rows for signature, audience, actor binding, `may_act`, target, downscope, replay, and late replay burn prevention | Keep as parity reference. |
 | `tests/test_stress.py` | edge cases and regression pressure | Covered in part by RFC empty-form, issuer, DPoP, and replay tests | Mine only current gaps into focused issues; avoid synthetic volume without new assertions. |
 | `tools/jwt_inspect.py` | safe claim inspection | Rust CLI has redacted `exchange`, `jwks inspect`, and `key inspect` | Future CLI enhancement only if users need standalone JWT inspect. |
-| `tools/walk.py` | scripted walkthrough | Rust equivalent is README plus `sts-cli` commands and live canary script | Convert into docs/examples after product docs settle. |
+| `tools/walk.py` | scripted walkthrough | Rust equivalent is README plus `qumint-sts-cli` commands and live canary script | Convert into docs/examples after product docs settle. |
 
 ## Already Covered Rust Contract Areas
 

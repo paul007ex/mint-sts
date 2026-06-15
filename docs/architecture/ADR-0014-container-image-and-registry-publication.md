@@ -12,7 +12,7 @@ The repository already has a `Dockerfile` and a local smoke script, which means 
 
 Current facts:
 
-- the Dockerfile builds `sts-cli`
+- the Dockerfile builds `qumint-sts-cli`
 - the runtime image is non-root
 - the image exposes port `8888`
 - the container expects runtime configuration and secrets to be mounted

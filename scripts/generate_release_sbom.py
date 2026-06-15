@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate an SPDX 2.3 JSON SBOM for a sts-cli release archive."""
+"""Generate an SPDX 2.3 JSON SBOM for a qumint-sts-cli release archive."""
 
 from __future__ import annotations
 

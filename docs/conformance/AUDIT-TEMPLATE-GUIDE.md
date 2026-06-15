@@ -85,7 +85,7 @@ Test Date: 2026-06-13 15:30 UTC
 2. **Start STS:**
    ```bash
    cd "$(git rev-parse --show-toplevel)"
-   cargo run -p sts-cli -- serve
+   cargo run -p qumint-sts-cli -- serve
    ```
 
 3. **For each requirement in the XLSX:**
@@ -217,7 +217,7 @@ Before submitting the audit XLSX to an auditor, verify:
 | Question | Answer |
 |----------|--------|
 | Where do I get subject_token? | From Okta: `curl -X POST $OKTA_TOKEN_ENDPOINT -d "client_id=... grant_type=client_credentials..."` |
-| What if STS is not running? | Start it from the repo root: `cargo run -p sts-cli -- serve` |
+| What if STS is not running? | Start it from the repo root: `cargo run -p qumint-sts-cli -- serve` |
 | What if a test fails? | File an issue with the failure details + RFC section. This audit template captures that. |
 | Can I modify the curl commands? | Only if you document why (e.g., "Using different scopes to test boundary"). Keep RFC section intact. |
 | What version of RFC 8693? | January 2020 (https://www.rfc-editor.org/rfc/rfc8693.txt). Download and compare if needed. |

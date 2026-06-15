@@ -12,7 +12,7 @@ The current operator-friendly release path for QuMint STS is the Rust CLI.
 
 The repository already has:
 
-- `cargo run -p sts-cli -- serve`
+- `cargo run -p qumint-sts-cli -- serve`
 - `scripts/package_release.sh`
 - `docs/operations/release-security.md`
 - hosted release packaging in `.github/workflows/release.yml`
