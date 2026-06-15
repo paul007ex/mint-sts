@@ -36,8 +36,11 @@ fn replay_policy_uses_store_boundary() {
 fn in_memory_store_fails_closed_when_seen_lock_is_poisoned() {
     let store = InMemoryReplayStore::new(8, 4);
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _guard = store.seen.lock().expect("lock");
-        panic!("poison replay store");
+        let _guard = store
+            .seen
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::panic::resume_unwind(Box::new("poison replay store"));
     }));
 
     let err = store.check_and_record("jti-2", 10, 1).unwrap_err();
@@ -50,8 +53,11 @@ fn in_memory_store_fails_closed_when_seen_lock_is_poisoned() {
 fn in_memory_store_fails_closed_when_counter_lock_is_poisoned() {
     let store = InMemoryReplayStore::new(8, 4);
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _guard = store.calls_since_sweep.lock().expect("lock");
-        panic!("poison replay counter");
+        let _guard = store
+            .calls_since_sweep
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::panic::resume_unwind(Box::new("poison replay counter"));
     }));
 
     let err = store.check_and_record("jti-2", 10, 1).unwrap_err();
