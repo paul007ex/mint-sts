@@ -192,9 +192,20 @@ pub fn downscope(
     subject_scopes: Option<&str>,
     subject_scope_bound_required: bool,
 ) -> Result<String, CoreError> {
-    let requested = split_scopes(requested);
     let target_allowed = split_scopes(Some(target_allowed));
-    let mut result = intersect_scopes(&requested, &target_allowed);
+    // RFC 8693 §2.1: the request `scope` is OPTIONAL "as defined in Section 3.3 of
+    // [RFC6749]". RFC 6749 §3.3 (incorporated by reference) requires that, when the
+    // client omits `scope`, the AS process the request using a pre-defined default.
+    // An absent (None) scope therefore defaults to the full target allowlist; a
+    // present-but-empty scope (Some("") / whitespace) is NOT omitted and must still
+    // fail closed below. Branch on the Option so the two cases stay distinct. (#158)
+    let mut result = match requested {
+        None => target_allowed.clone(),
+        Some(value) => {
+            let requested = split_scopes(Some(value));
+            intersect_scopes(&requested, &target_allowed)
+        }
+    };
 
     if let Some(subject) = subject_scopes {
         let subject_scopes = split_scopes(Some(subject));
@@ -380,6 +391,35 @@ mod tests {
     #[test]
     fn downscope_requires_some_scope_to_remain() {
         let err = downscope(Some("chat.write"), "chat.read", None, false).unwrap_err();
+        assert_eq!(err.kind, CoreErrorKind::InvalidScope);
+    }
+
+    #[test]
+    fn downscope_absent_scope_falls_back_to_target_default() {
+        // RFC 8693 §2.1 classifies the request `scope` as OPTIONAL "as defined in
+        // Section 3.3 of [RFC6749]". RFC 6749 §3.3 (incorporated by reference):
+        // when the client omits `scope`, the AS MUST process the request using a
+        // pre-defined default value. An absent (None) scope must therefore fall
+        // back to the target default, not be rejected as invalid_scope. (#158)
+        let out = downscope(None, "chat.read chat.admin", None, false).unwrap();
+        assert_eq!(out, "chat.read chat.admin");
+    }
+
+    #[test]
+    fn downscope_absent_scope_default_still_bounded_by_subject() {
+        // Absent scope defaults to target_allowed, but the subject bound still
+        // narrows it where the subject and target overlap. (#158)
+        let out =
+            downscope(None, "chat.read chat.admin", Some("chat.read profile"), false).unwrap();
+        assert_eq!(out, "chat.read");
+    }
+
+    #[test]
+    fn downscope_present_but_empty_scope_is_still_invalid() {
+        // Distinguish absent (None → default) from present-but-empty
+        // (Some("") / whitespace). An explicitly empty requested scope is not the
+        // same as omitting the parameter and must still fail closed. (#158)
+        let err = downscope(Some("   "), "chat.read chat.admin", None, false).unwrap_err();
         assert_eq!(err.kind, CoreErrorKind::InvalidScope);
     }
 
