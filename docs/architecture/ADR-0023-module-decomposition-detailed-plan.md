@@ -367,3 +367,11 @@ After each: `cargo test --workspace` = 258, clippy clean, CLI builds.
 ## Review Note
 
 The split needs explicit crate ownership, migration order, and acceptance gates. "Split large files" is not enough. Define which logic stays in `sts-core`, `sts-jose`, `sts-http`, and `sts-cli`; require a no-behavior-change first pass; and state the compile/test criteria for each step. Any plan touching `/token`, JWKS, replay, or `may_act` should be sequenced after the low-risk test/module extraction work.
+
+This plan should also be decomposed into multiple ADRs if the harness extraction and crate boundary extraction are not the same change. The lower-risk first step is to move live-proof / test-harness logic out of production crates, keep runtime behavior unchanged, and prove that with tests before committing to any crate split. If the module extraction remains clean, follow with a separate ADR for crate-boundary changes.
+
+Concrete sequencing:
+1. Extract tests and live-proof harnesses out of production code.
+2. Keep `sts-http`, `sts-core`, `sts-jose`, and `sts-cli` behavior unchanged.
+3. Prove the refactor with compile, unit, contract, and live proof checks.
+4. Only then decide whether any crate split is warranted.
