@@ -9,11 +9,16 @@ output "service_name" {
 }
 
 output "readiness_path" {
-  description = "HTTP readiness path."
-  value       = "/.well-known/oauth-authorization-server"
+  description = "HTTP readiness-probe path (#207 /readyz gate)."
+  value       = "/readyz"
+}
+
+output "liveness_path" {
+  description = "HTTP liveness-probe path (#207 /livez)."
+  value       = "/livez"
 }
 
 output "jwks_path" {
-  description = "HTTP JWKS/liveness path."
+  description = "HTTP JWKS publication path."
   value       = "/jwks"
 }
