@@ -6,6 +6,9 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
+use crate::exchange::{resolve_token_endpoint, unix_timestamp_now};
+use crate::keys::{InspectMode, inspect_json};
+
 #[test]
 fn parser_accepts_explicit_jwks_inspect_command() {
     let cli = Cli::try_parse_from(["qumint-sts-cli", "jwks", "inspect", "--file", "jwks.json"])
