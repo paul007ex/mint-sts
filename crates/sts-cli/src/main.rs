@@ -2035,8 +2035,7 @@ mod tests {
 
     #[test]
     fn parser_accepts_pqc_preflight_command() {
-        let cli =
-            Cli::try_parse_from(["qumint", "pqc", "preflight"]).expect("parse pqc preflight");
+        let cli = Cli::try_parse_from(["qumint", "pqc", "preflight"]).expect("parse pqc preflight");
         match cli.command {
             Command::Pqc { command: PqcCommand::Preflight } => {}
             other => panic!("unexpected command: {other:?}"),

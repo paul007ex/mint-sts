@@ -1287,10 +1287,7 @@ mod tests {
             ("STS_REPLAY_DIR", "/var/lib/qumint/replay"),
         ]);
         let backend = parse_replay_backend(&source).expect("backend");
-        assert_eq!(
-            backend,
-            ReplayBackend::File { dir: PathBuf::from("/var/lib/qumint/replay") }
-        );
+        assert_eq!(backend, ReplayBackend::File { dir: PathBuf::from("/var/lib/qumint/replay") });
     }
 
     #[test]

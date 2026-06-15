@@ -466,11 +466,13 @@ pub async fn build_state_from_config(config: RuntimeConfig) -> Result<HttpState,
         &config.actor_jwks_file,
         "actor JWKS",
         config.allow_insecure_actor_jwks,
+        config.actor_jwks_sha256.as_deref(),
     )?;
     let client_jwks = load_public_jwks_file(
         &config.client_jwks_file,
         "client JWKS",
         config.allow_insecure_client_jwks,
+        config.client_jwks_sha256.as_deref(),
     )?;
     let replay = build_replay_policy(&config)?;
     Ok(HttpState::new_with_signer_arc(
@@ -655,6 +657,7 @@ fn load_mock_external_signer(
         public_jwks_file,
         "STS signing public JWKS",
         config.allow_insecure_jwks,
+        None,
     )?;
     let public_jwk =
         public_jwks.keys.iter().find(|key| key.kid == config.our_kid).cloned().ok_or_else(
@@ -730,7 +733,7 @@ fn published_jwks(
     let mut published = signer.public_jwks();
     if let Some(extra_file) = &config.obo_sts_extra_jwks_file {
         let extra =
-            load_public_jwks_file(extra_file, "extra STS JWKS", config.allow_insecure_jwks)?;
+            load_public_jwks_file(extra_file, "extra STS JWKS", config.allow_insecure_jwks, None)?;
         for key in extra.keys {
             if !published.keys.iter().any(|existing| existing.kid == key.kid) {
                 published.keys.push(key);
@@ -742,7 +745,7 @@ fn published_jwks(
 
 async fn load_subject_jwks(config: &RuntimeConfig) -> Result<JwksDocument, BootstrapError> {
     if let Some(file) = &config.idp_jwks_file {
-        return load_public_jwks_file(file, "IdP JWKS", config.allow_insecure_jwks);
+        return load_public_jwks_file(file, "IdP JWKS", config.allow_insecure_jwks, None);
     }
     resolve_idp_jwks(&config.idp_issuer, config.idp_jwks_uri.as_deref())
         .await
@@ -753,8 +756,29 @@ fn load_public_jwks_file(
     path: &Path,
     label: &str,
     allow_insecure_writable: bool,
+    expected_sha256: Option<&str>,
 ) -> Result<JwksDocument, BootstrapError> {
     let raw = read_checked_file(path, label, allow_insecure_writable)?;
+    // #156: enforce the configured integrity pin. Previously ACTOR_JWKS_SHA256 /
+    // CLIENT_JWKS_SHA256 were parsed and stored but NEVER compared — a fail-open
+    // control that advertised tamper-detection while doing nothing. Compute the
+    // SHA-256 of the loaded bytes and fail closed on any mismatch.
+    if let Some(expected) = expected_sha256 {
+        let actual = hex_lower(&Sha256::digest(raw.as_bytes()));
+        // Case-insensitive compare against the configured hex pin. Both sides are
+        // public SHA-256 digests of a public JWKS file (not secret material), so a
+        // plain comparison is appropriate — no constant-time requirement.
+        let expected_norm = expected.trim().to_ascii_lowercase();
+        if actual != expected_norm {
+            return Err(BootstrapError::InvalidJwks {
+                label: label.to_string(),
+                message: format!(
+                    "SHA-256 integrity pin mismatch: file does not match the configured pin \
+                     (expected {expected_norm}, got {actual})"
+                ),
+            });
+        }
+    }
     let value: serde_json::Value =
         serde_json::from_str(&raw).map_err(|err| BootstrapError::InvalidJwks {
             label: label.to_string(),
@@ -2155,12 +2179,19 @@ fn resolve_scope_for_request(
         })?;
     let allowed = join_scopes(&policy.allowed_scopes);
     let default_scope = join_scopes(&policy.default_scopes);
+    // RFC 8693 §2.1: `scope` is OPTIONAL. When the client omits it, the AS issues
+    // for its default scope for the target — it MUST NOT reject. Fallback chain
+    // (#158): explicit request → configured default_scopes → the target's
+    // allowed_scopes (the AS's default grant for that target). Previously, a
+    // target with allowed_scopes but no default_scopes left requested_scope=None,
+    // which downscoped to empty and errored invalid_scope on a spec-legal request.
     let requested_scope = request
         .scope
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .or_else(|| (!default_scope.is_empty()).then_some(default_scope.as_str()));
+        .or_else(|| (!default_scope.is_empty()).then_some(default_scope.as_str()))
+        .or_else(|| (!allowed.is_empty()).then_some(allowed.as_str()));
     downscope(
         requested_scope,
         &allowed,
@@ -2320,7 +2351,13 @@ fn hex_lower(bytes: &[u8]) -> String {
 }
 
 fn unix_now() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+    // Fail CLOSED on a pre-epoch / broken clock (#144): return i64::MAX, not 0,
+    // so a clock error makes everything appear expired (tokens rejected) rather
+    // than making every exp/nbf check pass (fail-open). Mirrors sts_verify::now_unix.
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+        .unwrap_or(i64::MAX)
 }
 
 #[cfg(test)]
@@ -2552,6 +2589,55 @@ mod tests {
         };
         assert!(matches!(err, BootstrapError::InvalidJwks { .. }));
         assert!(err.to_string().contains("private JWK member"));
+    }
+
+    // #156: ACTOR_JWKS_SHA256 / CLIENT_JWKS_SHA256 pins were parsed but never
+    // enforced — a fail-open integrity control. These tests pin the contract:
+    // matching pin loads, wrong pin fails closed, absent pin is a no-op.
+    #[test]
+    fn jwks_pin_matching_sha256_loads() {
+        let dir = temp_bootstrap_dir("jwks-pin-ok");
+        let path = dir.join("actor-jwks.json");
+        let generated = RsaJoseSigner::generate_private_jwk().expect("generated key");
+        let body =
+            serde_json::to_string(&sts_jose::JwksDocument::new(vec![generated.public_jwk.clone()]))
+                .expect("public jwks");
+        write_file(&path, &body);
+        let pin = hex_lower(&Sha256::digest(body.as_bytes()));
+        let doc = load_public_jwks_file(&path, "actor JWKS", false, Some(&pin))
+            .expect("matching pin must load");
+        assert_eq!(doc.keys.len(), 1);
+    }
+
+    #[test]
+    fn jwks_pin_mismatch_fails_closed() {
+        let dir = temp_bootstrap_dir("jwks-pin-bad");
+        let path = dir.join("actor-jwks.json");
+        let generated = RsaJoseSigner::generate_private_jwk().expect("generated key");
+        let body =
+            serde_json::to_string(&sts_jose::JwksDocument::new(vec![generated.public_jwk.clone()]))
+                .expect("public jwks");
+        write_file(&path, &body);
+        // A valid-shape but wrong digest: tampered file must be rejected.
+        let wrong = "0".repeat(64);
+        let err = load_public_jwks_file(&path, "actor JWKS", false, Some(&wrong))
+            .expect_err("wrong pin must fail closed");
+        assert!(matches!(err, BootstrapError::InvalidJwks { .. }));
+        assert!(err.to_string().contains("integrity pin mismatch"));
+    }
+
+    #[test]
+    fn jwks_pin_is_case_insensitive_and_trimmed() {
+        let dir = temp_bootstrap_dir("jwks-pin-case");
+        let path = dir.join("actor-jwks.json");
+        let generated = RsaJoseSigner::generate_private_jwk().expect("generated key");
+        let body =
+            serde_json::to_string(&sts_jose::JwksDocument::new(vec![generated.public_jwk.clone()]))
+                .expect("public jwks");
+        write_file(&path, &body);
+        let pin = format!("  {}  ", hex_lower(&Sha256::digest(body.as_bytes())).to_uppercase());
+        load_public_jwks_file(&path, "actor JWKS", false, Some(&pin))
+            .expect("uppercase/whitespace-padded pin must still match");
     }
 
     #[tokio::test]

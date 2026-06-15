@@ -402,14 +402,27 @@ fn verify_assertion_with_allowed_alg_refs(
         verify_claims_against_jwks_with_allowed_algs::<AssertionClaims>(token, jwks, allowed_algs)
             .map_err(map_jose_error)?;
     let claims = verified.claims;
-    let _expected_issuer = validate_issuer(options.expected_issuer).map_err(map_verify_error)?;
+    // #150 — RFC 7523 §3 issuer handling. The numbered format list requires only
+    // that `iss` be PRESENT and a unique identifier for the issuing entity (item 1),
+    // compared by Simple String Comparison (RFC 3986 §6.2.1); it does NOT require
+    // `iss` to equal any single AS-configured value, and §5 places issuer-trust
+    // establishment explicitly OUT OF SCOPE. For a self-issued client/actor
+    // assertion the issuer IS the client (`iss == sub == client_id`), so checking
+    // `claims.iss == our_issuer` would be wrong and would reject every valid
+    // assertion. Trust is instead bound below by (a) the `iss == sub` invariant,
+    // (b) the key-binding registry (signing kid must belong to the claimed
+    // identity), and (c) the client/actor allowlist at the call site. We still
+    // validate the CONFIGURED issuer value for well-formedness so a misconfigured
+    // deployment fails loudly at verification time rather than silently.
+    let _configured_issuer_is_well_formed =
+        validate_issuer(options.expected_issuer).map_err(map_verify_error)?;
     if claims.iss != claims.sub {
         return Err(VerifyError::new(
             VerifyErrorKind::InvalidClaims,
             "assertion iss and sub must match",
         ));
     }
-    // RFC 7523 Section 3 requires every assertion to identify this authorization
+    // RFC 7523 §3 item 3 requires every assertion to identify this authorization
     // server as an intended audience. Issuer equality is not an audience substitute.
     let aud_ok =
         options.expected_audiences.iter().any(|value| audience_matches(&claims.aud, value));
@@ -474,11 +487,16 @@ fn validate_time_window(
     clock_skew_leeway: i64,
 ) -> Result<(), VerifyError> {
     let now = now_unix();
-    if exp + clock_skew_leeway < now {
+    // #136: exp/nbf are attacker-controlled i64 from the JWT body — use saturating
+    // arithmetic so a crafted near-i64::MAX/MIN value cannot wrap the comparison
+    // (release) or panic (debug). Saturation keeps the comparison fail-closed:
+    // a huge exp saturates high (not expired only if genuinely future), and an
+    // extreme value can never wrap to make an expired token look valid.
+    if exp.saturating_add(clock_skew_leeway) < now {
         return Err(VerifyError::new(VerifyErrorKind::InvalidLifetime, "token has expired"));
     }
     if let Some(nbf) = nbf
-        && nbf - clock_skew_leeway > now
+        && nbf.saturating_sub(clock_skew_leeway) > now
     {
         return Err(VerifyError::new(VerifyErrorKind::InvalidLifetime, "token is not yet valid"));
     }
@@ -490,10 +508,16 @@ fn validate_assertion_lifetime(
     max_ttl: i64,
     clock_skew_leeway: i64,
 ) -> Result<(), VerifyError> {
-    let cap = max_ttl + clock_skew_leeway;
+    // #136 (confirmed exploit): claims.exp/iat are attacker-controlled i64. With
+    // plain subtraction, iat = i64::MIN makes `exp - iat` WRAP to a negative span
+    // → `span > cap` is false → the max_ttl cap is bypassed (release) while the
+    // token is not treated as expired; debug builds panic (DoS). saturating_sub
+    // makes an extreme iat saturate the span HIGH (i64::MAX), so it correctly
+    // exceeds the cap and is rejected. cap also uses saturating_add.
+    let cap = max_ttl.saturating_add(clock_skew_leeway);
     let span = match claims.iat {
-        Some(iat) => claims.exp - iat,
-        _ => claims.exp - now_unix(),
+        Some(iat) => claims.exp.saturating_sub(iat),
+        _ => claims.exp.saturating_sub(now_unix()),
     };
     if span > cap {
         return Err(VerifyError::new(
@@ -531,7 +555,15 @@ fn subject_token_hash(subject_token: &str) -> String {
 
 fn now_unix() -> i64 {
     use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+    // Fail CLOSED on a pre-epoch / broken clock (#144): if the system clock is
+    // before UNIX_EPOCH, `duration_since` errors. Returning 0 would make every
+    // `exp + leeway < now` comparison false → expired tokens validate (fail-open).
+    // Return i64::MAX instead so all time-window checks treat "now" as far in the
+    // future → everything is expired / not-yet-valid → tokens are rejected.
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+        .unwrap_or(i64::MAX)
 }
 
 fn map_jose_error(err: sts_jose::JoseError) -> VerifyError {
@@ -782,5 +814,84 @@ mod tests {
             Err(err) => err,
         };
         assert_eq!(err.kind, VerifyErrorKind::InvalidAudience);
+    }
+
+    // Regression test for #150: per RFC 7523 §3 item 1 the assertion `iss` must
+    // only be PRESENT/unique (compared by Simple String Comparison) — it is NOT
+    // required to equal the AS's configured issuer, and §5 places issuer-trust
+    // out of scope. For a self-issued client/actor assertion `iss == sub ==
+    // client_id`, which is NOT the AS issuer. This test pins that a valid such
+    // assertion verifies even though `claims.iss != options.expected_issuer`, so a
+    // future "wire in expected_issuer" change that broke every client cannot land
+    // silently. Trust is bound by iss==sub + audience + (in prod) the key-binding
+    // registry and the client/actor allowlist — not by issuer equality.
+    #[test]
+    fn rfc7523_assertion_iss_need_not_equal_configured_issuer() {
+        let signer = signer();
+        let issued_at = now_unix();
+        let token = signer
+            .sign_json_claims(&AssertionWireClaims {
+                iss: "chat-mcp".to_string(),
+                sub: "chat-mcp".to_string(),
+                aud: "https://sts.example/token".to_string(),
+                exp: issued_at + 600,
+                iat: issued_at,
+                jti: "jti-iss-not-as".to_string(),
+                sub_tok_hash: subject_token_hash("subject-token"),
+            })
+            .expect("sign");
+        let claims = verify_assertion(
+            &token,
+            &signer.public_jwks(),
+            AssertionVerificationOptions {
+                // Deliberately a DIFFERENT value from claims.iss ("chat-mcp").
+                expected_issuer: "https://sts.example/",
+                expected_audiences: &[
+                    "https://sts.example/".to_string(),
+                    "https://sts.example/token".to_string(),
+                ],
+                clock_skew_leeway: 30,
+                max_ttl: 3600,
+                binding_subject_token: Some("subject-token"),
+                require_subject_binding: true,
+                key_binding_registry: None,
+            },
+        )
+        .expect("RFC 7523 does not require iss == configured AS issuer");
+        assert_eq!(claims.iss, "chat-mcp");
+        assert_ne!(claims.iss, "https://sts.example/");
+    }
+
+    // Regression test for #136: an assertion with iat = i64::MIN must NOT bypass
+    // the max_ttl cap. With plain subtraction `exp - iat` wrapped negative → the
+    // cap check passed (release) / panicked (debug). saturating_sub makes the
+    // span saturate to i64::MAX, so it exceeds the cap and is rejected.
+    #[test]
+    fn assertion_lifetime_rejects_iat_underflow_overflow_attack() {
+        let claims = AssertionClaims {
+            iss: "evil".to_string(),
+            sub: "evil".to_string(),
+            aud: serde_json::Value::String("https://sts.example/token".to_string()),
+            exp: 4_000_000_000,  // a normal, non-expired future exp
+            iat: Some(i64::MIN), // the attack: makes exp - iat wrap without saturation
+            jti: Some("jti-overflow".to_string()),
+            sub_tok_hash: None,
+        };
+        let result = validate_assertion_lifetime(&claims, 3600, 30);
+        assert!(
+            result.is_err(),
+            "iat=i64::MIN must be rejected (max_ttl cap must not be bypassed by overflow)"
+        );
+        assert_eq!(result.unwrap_err().kind, VerifyErrorKind::InvalidLifetime);
+    }
+
+    // Regression test for #136: validate_time_window must not wrap on an extreme exp.
+    #[test]
+    fn time_window_rejects_overflow_exp() {
+        // exp = i64::MAX: saturating_add(leeway) must not wrap; token is genuinely
+        // "future" so it is NOT expired — but the point is it must not PANIC or wrap.
+        assert!(validate_time_window(i64::MAX, None, 30).is_ok());
+        // exp = i64::MIN: clearly expired, must be rejected without underflow panic.
+        assert!(validate_time_window(i64::MIN, None, 30).is_err());
     }
 }

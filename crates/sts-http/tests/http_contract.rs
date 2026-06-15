@@ -2723,3 +2723,41 @@ async fn bug_150_actor_iss_not_in_actor_ids_is_rejected() {
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_client", "must be invalid_client for actor auth failure");
 }
+
+// Regression test for #158 (RFC 8693 §2.1): when the client omits `scope` AND the
+// target has allowed_scopes but no default_scopes, the AS MUST fall back to the
+// target's default grant (its allowed_scopes) — NOT reject with invalid_scope.
+#[tokio::test]
+async fn contract_absent_scope_falls_back_to_target_allowed_scopes() {
+    let (mut state, _, subject_signer, actor_signer, _) = test_state_with_sts_signer();
+    // Remove default_scopes from the target so the only fallback is allowed_scopes.
+    if let Some(policy) = state.config.target_policy.targets.get_mut("api://chat-mcp") {
+        policy.default_scopes.clear();
+    }
+    let now = unix_now();
+    let subject_token = signed_subject_token(&subject_signer, now);
+    let actor_token = signed_assertion(&actor_signer, now, "no-scope-jti");
+
+    // delegation form WITHOUT a scope parameter
+    let body = serde_urlencoded::to_string([
+        ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
+        ("subject_token", subject_token.as_str()),
+        ("subject_token_type", ACCESS_TOKEN_TYPE),
+        ("actor_token", actor_token.as_str()),
+        ("actor_token_type", JWT_TOKEN_TYPE),
+        ("audience", "api://chat-mcp"),
+    ])
+    .expect("form");
+
+    let response = post_token_form(state, body).await;
+    assert_eq!(
+        response.status(),
+        StatusCode::OK,
+        "absent scope with no default_scopes must fall back to allowed_scopes, not invalid_scope (#158)"
+    );
+    let json = read_json(response).await;
+    let scope = json["scope"].as_str().expect("scope in response");
+    // Falls back to the target's allowed grant (chat.read chat.write), intersected
+    // with the subject token's scopes (chat.read chat.write) → non-empty.
+    assert!(!scope.is_empty(), "minted token must carry the fallback scope");
+}

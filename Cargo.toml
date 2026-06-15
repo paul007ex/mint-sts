@@ -30,3 +30,10 @@ undocumented_unsafe_blocks = "deny"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
+
+[profile.release]
+# #136 defense-in-depth: trap integer overflow in release too, so any unguarded
+# arithmetic on attacker-controlled values panics loudly instead of silently
+# wrapping (a wrap could bypass a security comparison). Hot paths use explicit
+# saturating_* arithmetic; this is the backstop.
+overflow-checks = true
