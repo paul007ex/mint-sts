@@ -15,7 +15,7 @@ Mints narrowed, scoped OBO tokens with `act` delegation claim. PQC-first (ML-DSA
 - `sts-http` - `/token`, `/introspect`, `/revoke`, `/jwks`, discovery, protected-resource metadata, and error mapping
 - `sts-cli` - rotation, canary, smoke, and ops helpers
 
-## Migration rule
+## Parity rule
 
 The current Python implementation remains the behavior oracle until the Rust contract tests prove parity. The Rust repo must preserve observable endpoints, claim shapes, and failure classes while keeping the architecture explicit and maintainable.
 

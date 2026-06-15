@@ -24,7 +24,7 @@ This proves to auditors and stakeholders: **We tested RFC 8693 conformance. Here
 - **Date Audited:** When the test was run
 - **RFC Version:** RFC 8693 (January 2020) — the spec being tested
 - **STS Version:** QuMint STS v0.1.0 (or current)
-- **Okta Tenant:** trial-5395738 (your dev tenant)
+- **Okta Tenant:** `<OKTA_ISSUER>` / `<OKTA_CLIENT_ID>` / `<OKTA_CLIENT_SECRET>`
 - **Test Status:** Ready to execute
 
 ### Per-Requirement (Example: Requirement #1)
@@ -41,7 +41,7 @@ RFC Text: "subject_token -- REQUIRED. A security token that represents..."
 #### ✓ POSITIVE TEST (Green Section)
 ```
 Description: Valid subject_token from trusted issuer
-Curl Command: curl -i -X POST http://localhost:8080/token ...
+Curl Command: curl -i -X POST http://localhost:8888/token ...
 Expected: 200 OK, access_token returned
 
 [TESTER FILLS IN YELLOW:]
@@ -52,7 +52,7 @@ Actual Result: {"access_token": "eyJhbGciOiJSUzI1NiIs...", "token_type": "Bearer
 #### ✗ NEGATIVE TEST (Red Section)
 ```
 Description: Missing subject_token parameter
-Curl Command: curl -i -X POST http://localhost:8080/token ...
+Curl Command: curl -i -X POST http://localhost:8888/token ...
 Expected: 400 invalid_request
 
 [TESTER FILLS IN YELLOW:]
@@ -76,16 +76,16 @@ Test Date: 2026-06-13 15:30 UTC
 
 1. **Set up environment:**
    ```bash
-   export OKTA_ISSUER="https://trial-5395738.okta.com/oauth2/aus13u46is3QfakEx698"
-   export OKTA_CLIENT_ID="0oa13u4kntv2ka1al698"
-   export OKTA_CLIENT_SECRET="ZBiWCq-h4fP6QxAOdQyWo4xAVHWZPKtmMQidBybUDzW7fQ_APNFUeot4dq86zXf3"
-   export STS_ENDPOINT="http://localhost:8080/token"
+   export OKTA_ISSUER="<OKTA_ISSUER>"
+   export OKTA_CLIENT_ID="<OKTA_CLIENT_ID>"
+   export OKTA_CLIENT_SECRET="<OKTA_CLIENT_SECRET>"
+   export STS_ENDPOINT="http://localhost:8888/token"
    ```
 
 2. **Start STS:**
    ```bash
-   cd /Users/Shared/claude/BreachSAFE-Quantum-Platform/qumint-sts
-   cargo run --release
+   cd "$(git rev-parse --show-toplevel)"
+   cargo run -p sts-cli -- serve
    ```
 
 3. **For each requirement in the XLSX:**
@@ -120,7 +120,7 @@ Test Date: 2026-06-13 15:30 UTC
 **What it tests:** STS accepts valid subject_token  
 **Curl:**
 ```bash
-curl -i -X POST http://localhost:8080/token \
+curl -i -X POST http://localhost:8888/token \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&\
 subject_token=$SUBJECT_TOKEN&\
@@ -147,7 +147,7 @@ Content-Type: application/json
 **What it tests:** STS rejects missing subject_token  
 **Curl:**
 ```bash
-curl -i -X POST http://localhost:8080/token \
+curl -i -X POST http://localhost:8888/token \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&\
 subject_token_type=urn:ietf:params:oauth:token-type:jwt"
@@ -217,7 +217,7 @@ Before submitting the audit XLSX to an auditor, verify:
 | Question | Answer |
 |----------|--------|
 | Where do I get subject_token? | From Okta: `curl -X POST $OKTA_TOKEN_ENDPOINT -d "client_id=... grant_type=client_credentials..."` |
-| What if STS is not running? | Start it: `cargo run --release` in qumint-sts directory |
+| What if STS is not running? | Start it from the repo root: `cargo run -p sts-cli -- serve` |
 | What if a test fails? | File an issue with the failure details + RFC section. This audit template captures that. |
 | Can I modify the curl commands? | Only if you document why (e.g., "Using different scopes to test boundary"). Keep RFC section intact. |
 | What version of RFC 8693? | January 2020 (https://www.rfc-editor.org/rfc/rfc8693.txt). Download and compare if needed. |

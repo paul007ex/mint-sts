@@ -1,23 +1,23 @@
 # Rust Product Surface
 
 This page inventories the Python `sts-delegate` product reference material against the
-current Rust implementation. It is a planning reference for issue #57, not a claim that
+current Rust implementation. It is a parity reference for issue #57, not a claim that
 the Rust repo has copied every Python document.
 
 ## Current Rust Shape
 
 | Surface | Rust status | Primary evidence | Python oracle source |
 | --- | --- | --- | --- |
-| Token exchange endpoint | Shipped: `POST /token` only. The legacy `/exchange` route is absent. | `crates/sts-http/src/lib.rs`; `crates/sts-http/tests/http_contract.rs`; ledger R-023/R-041 | `sts_delegate/docs/reference/api.md` |
+| Token exchange endpoint | Shipped: `POST /token` only. The legacy `/exchange` route is absent. | `crates/sts-http/src/lib.rs`; `crates/sts-http/tests/http_contract.rs`; ledger R-023/R-041 | Python `sts-delegate` API docs |
 | Introspection | Shipped: authenticated `POST /introspect` for STS-issued access tokens. Inactive responses are minimal. | issues #68; ledger R-023B/R-038A | No direct Python equivalent |
 | Revocation | Shipped: authenticated `POST /revoke` for STS-issued access tokens, enforced by `/introspect`. Unknown tokens return 200. | issues #88; ledger R-023C/R-038B | No direct Python equivalent |
-| Authorization server metadata | Shipped: `GET /.well-known/oauth-authorization-server`, including path-aware issuer aliases and truthful token/introspection/revocation endpoint links. No authorization endpoint is shipped. | ledger R-024 through R-031A | `sts_delegate/docs/reference/api.md` |
+| Authorization server metadata | Shipped: `GET /.well-known/oauth-authorization-server`, including path-aware issuer aliases and truthful token/introspection/revocation endpoint links. No authorization endpoint is shipped. | ledger R-024 through R-031A | Python `sts-delegate` API docs |
 | Protected resource metadata and challenges | Shipped: `GET /.well-known/oauth-protected-resource`, including path-aware resource aliases and enumerable target scopes. Protected-resource style paths such as `/mcp` and `/{resource}/mcp` return RFC 9728 `WWW-Authenticate` challenges with `resource_metadata`; STS/AS endpoints do not. | issues #112/#133; ledger R-023D/R-023E | No direct Python equivalent |
-| JWKS | Shipped: `GET /jwks` publishes public STS signing keys only. | ledger R-032/R-079 | `sts_delegate/docs/reference/claims.md` |
+| JWKS | Shipped: `GET /jwks` publishes public STS signing keys only. | ledger R-032/R-079 | Python `sts-delegate` claims docs |
 | CLI | Shipped: `serve`, `bootstrap-check`, `smoke`, `canary check-config`, JWKS/key inspection, file-backed RSA rotation, DPoP key generation, and redacted `exchange`. | `README.md`; `crates/sts-cli/src/main.rs`; ledger R-129 | Python CLI/docs are historical only |
 | Delegation | Shipped: subject `sub` is preserved and actor is recorded in `act.sub`. | `crates/sts-core/src/lib.rs`; ledger R-068/R-070 | `claims.md`; `rfc8693-mapping.md` |
 | Impersonation | Shipped as opt-in policy path; minted token omits `act`. | ledger R-069/R-094 through R-101 | `configuration.md`; `rfc8693-mapping.md` |
-| DPoP | Shipped for token-endpoint proof validation and minted `cnf.jkt`; resource-server proof validation is out of scope. | `crates/sts-dpop`; ledger R-107 through R-120 | Python `tests/test_dpop.py` |
+| DPoP | Shipped for token-endpoint proof validation and minted `cnf.jkt`; resource-server proof validation is out of scope. | `crates/sts-dpop`; ledger R-107 through R-120 | Python DPoP tests |
 | PQC | Shipped as the default OpenSSL-backed ML-DSA signing path with PQC-preferred target policy, ML-DSA inbound actor/client assertion verification, and no silent downgrade. Not FIPS validated. | README; ledger R-082/R-082A/R-130; issues #72/#73/#74/#78/#131/#135 | Python PQC intent docs |
 | Metrics | Shipped opt-in `/metrics`; disabled by default. | README; ledger R-044 | Python transport docs |
 | Release artifacts | Shipped as source tags, hosted/local `sts-cli` archives, Homebrew tap, and local Docker build. | README; `.github/workflows/release.yml`; `scripts/package_release.sh` | No direct Python equivalent |

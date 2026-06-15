@@ -10,18 +10,18 @@
 
 ### 1. Start STS
 ```bash
-cd /Users/Shared/claude/BreachSAFE-Quantum-Platform/qumint-sts
-cargo run --release
-# Wait for "Listening on http://127.0.0.1:8080"
+cd "$(git rev-parse --show-toplevel)"
+cargo run -p sts-cli -- serve
+# Wait for "Listening on http://127.0.0.1:8888"
 ```
 
 ### 2. Export Okta Config
 ```bash
-export OKTA_ISSUER="https://trial-5395738.okta.com/oauth2/aus13u46is3QfakEx698"
-export OKTA_CLIENT_ID="0oa13u4kntv2ka1al698"
-export OKTA_CLIENT_SECRET="ZBiWCq-h4fP6QxAOdQyWo4xAVHWZPKtmMQidBybUDzW7fQ_APNFUeot4dq86zXf3"
+export OKTA_ISSUER="<OKTA_ISSUER>"
+export OKTA_CLIENT_ID="<OKTA_CLIENT_ID>"
+export OKTA_CLIENT_SECRET="<OKTA_CLIENT_SECRET>"
 export OKTA_TOKEN_ENDPOINT="${OKTA_ISSUER}/v1/token"
-export STS_ENDPOINT="http://localhost:8080/token"
+export STS_ENDPOINT="http://localhost:8888/token"
 ```
 
 ### 3. Get Subject Token
@@ -162,11 +162,11 @@ curl -i -X POST "$STS_ENDPOINT" \
 
 ```bash
 # Setup
-export OKTA_ISSUER="https://trial-5395738.okta.com/oauth2/aus13u46is3QfakEx698"
-export OKTA_CLIENT_ID="0oa13u4kntv2ka1al698"
-export OKTA_CLIENT_SECRET="ZBiWCq-h4fP6QxAOdQyWo4xAVHWZPKtmMQidBybUDzW7fQ_APNFUeot4dq86zXf3"
+export OKTA_ISSUER="<OKTA_ISSUER>"
+export OKTA_CLIENT_ID="<OKTA_CLIENT_ID>"
+export OKTA_CLIENT_SECRET="<OKTA_CLIENT_SECRET>"
 export OKTA_TOKEN_ENDPOINT="${OKTA_ISSUER}/v1/token"
-export STS_ENDPOINT="http://localhost:8080/token"
+export STS_ENDPOINT="http://localhost:8888/token"
 
 # Get subject token
 SUBJECT_TOKEN=$(curl -s -X POST "$OKTA_TOKEN_ENDPOINT" \
