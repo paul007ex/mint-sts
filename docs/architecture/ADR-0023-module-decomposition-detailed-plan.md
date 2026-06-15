@@ -7,6 +7,103 @@
 states the *exact moves*). ADR-0022 covers the gate-safety guarantees that ride
 on top of this structure.
 
+**Revised after codex review (2026-06-15):** codex correctly observed that "split
+large files" is insufficient — the plan must define **crate ownership** (which
+logic belongs in `sts-core` / `sts-jose` / `sts-http` / cli), require a
+**no-behavior-change first pass**, give **compile/test acceptance gates per
+step**, and **sequence anything touching `/token`, JWKS, replay, or `may_act`
+AFTER** the low-risk extraction. §0.5 below is the answer; §2–§4 are the
+mechanics under it.
+
+---
+
+## 0.5 Crate ownership (codex's first demand) — answered with evidence
+
+### Finding: `sts-http` is *declared* transport-only but *holds* domain logic
+`scripts/check_architecture_boundaries.py` already encodes the intended rule:
+`TRANSPORT_ONLY_NORMAL_DEPS = {axum, http, http-body-util, tower}` — i.e.
+`sts-http` is meant to be HTTP plumbing over the domain crates
+(`sts-core`/`sts-jose`/`sts-verify`/`sts-replay`/`sts-dpop`). In reality it
+contains the exchange domain logic. Measured (each fn's body, 2026-06-15):
+
+| Function (in sts-http today) | axum/http transport refs in body | True owner |
+|---|:--:|---|
+| `gate_may_act` | 0 | **domain** (exchange) |
+| `exchange_delegation` | 0 | **domain** (exchange) |
+| `exchange_impersonation` | 0 | **domain** (exchange) |
+| `validate_request_params` | 0 | **domain** (exchange) |
+| `resolve_scope_for_request` | 0 | **domain** (exchange) |
+| `signing_decision_for_target` | 0 | **domain** (exchange) |
+| `verify_actor_token` | 0 | **domain** (delegates to sts-verify) |
+| `validate_actor_identity` | 0 | **domain** (exchange) |
+| `effective_exchange_mode` | 0 | **domain** (exchange) |
+
+All nine are **pure logic with zero transport dependency**; they are coupled to
+the transport layer only through their return type `HttpError`, which wraps
+`http::StatusCode` + `www_authenticate` (an HTTP concern). That coupling is the
+*only* thing keeping them in `sts-http`.
+
+### Decision: introduce a transport-neutral error + a domain home for exchange
+1. **`ExchangeError` (transport-neutral)** lands in `sts-core`: an enum of OAuth
+   error *kinds* (`InvalidRequest`, `InvalidClient`, `InvalidTarget`,
+   `InvalidGrant`, `ServerError`, …) + a description, **no `StatusCode`**. The
+   existing `HttpError` stays in `sts-http` and gains
+   `impl From<ExchangeError> for HttpError` (the kind→status+www-authenticate
+   mapping is the transport boundary — exactly where it belongs).
+2. **Exchange orchestration + gates** move to a domain crate. Two options for
+   review:
+   - **(A) new `sts-exchange` crate** depending on core/jose/verify/replay/dpop —
+     cleanest single-responsibility home; updates `ALLOWED_NORMAL_WORKSPACE_DEPS`.
+   - **(B) fold into `sts-core`** — fewer crates, but `sts-core` then depends on
+     verify/replay/dpop, widening its currently-empty dep set (`sts-core: set()`).
+   **Recommendation: (A) `sts-exchange`.** It keeps `sts-core` a leaf and gives
+   `gate_may_act` + `apply_common_gates` (ADR-0022 L1) a precise, testable home,
+   independent of HTTP. `sts-http` then re-exports nothing of these; it *calls*
+   them.
+
+### Resulting crate ownership map (target)
+| Crate | Owns | Depends on |
+|---|---|---|
+| `sts-core` | shared types, `ExchangeError`, claim structs | (none — stays leaf) |
+| `sts-jose` | compact JWS, RSA/ML-DSA signing, JWKS | sts-core |
+| `sts-verify` | subject/actor token verification | sts-jose |
+| `sts-replay` | replay + revocation stores | (none) |
+| `sts-dpop` | DPoP proof validation | (none) |
+| `sts-config` | env→RuntimeConfig parsing | (none) |
+| **`sts-exchange` (new)** | exchange orchestration, all authz **gates**, scope/target/signing-decision logic | core, jose, verify, replay, dpop, config |
+| `sts-http` | **transport only**: routing, form parse, HttpError mapping, handlers calling sts-exchange | axum/http + sts-exchange + sts-config |
+| `qumint-sts-cli` | CLI dispatch | sts-http, sts-jose, sts-dpop |
+
+This is the architecturally-correct target. **It is also higher-risk** (touches
+`/token`, JWKS, replay, may_act) — so per codex it is sequenced LAST (Phase 4),
+after the behavior-preserving file moves prove the test harness holds.
+
+### Revised phase order (codex's risk-sequencing demand)
+- **Phase 1** (lowest risk): extract inline tests, all 8 crates. No prod code. §2.
+- **Phase 2** (low risk): split `sts-http` *within the crate* by responsibility —
+  files only, no crate moves, no logic change. §3. This makes the domain-vs-
+  transport seam visible as files first.
+- **Phase 3** (low risk): same intra-crate split for cli/jose/config. §4.
+- **Phase 4** (HIGH risk — `/token`, JWKS, replay, may_act): the crate-ownership
+  move — introduce `ExchangeError` in sts-core, create `sts-exchange`, relocate
+  the 9 domain fns + gates, add `From<ExchangeError> for HttpError`. Each fn
+  moved one at a time with a failing-first contract test confirming identical
+  HTTP behavior. Gated behind Phases 1–3.
+
+### Per-step acceptance gates (codex's "compile/test criteria" demand)
+Every PR in every phase must, before merge:
+1. `cargo build --workspace` clean.
+2. `cargo test --workspace` = **258 passing** (the invariant count; Phase-4 PRs
+   that add gate-coverage tests state the new count explicitly and why).
+3. `cargo fmt --check` + `cargo clippy --workspace --all-targets -- -D warnings` clean.
+4. `python3 scripts/check_architecture_boundaries.py` = pass (Phase-4 PRs update
+   the ALLOWED map in the SAME PR that introduces `sts-exchange`, so the gate
+   stays green).
+5. `qumint-sts-cli` smoke build (the 3 public consumers) succeeds.
+6. For Phase-2/3 (pure moves): the diff is verifiably cut/paste — **no logic
+   change**. For Phase-4 (crate move): each fn relocation carries a failing-first
+   test proving HTTP behavior is byte-identical pre/post.
+
 ---
 
 ## 0. Honest ROI statement (read first)
