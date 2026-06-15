@@ -354,39 +354,6 @@ fn unique_temp_path_for(path: &Path) -> PathBuf {
     ))
 }
 
-pub(crate) struct RotationLock {
-    path: PathBuf,
-}
-
-impl RotationLock {
-    pub(crate) fn acquire(key_file: &Path) -> Result<Self, CliError> {
-        let mut lock_name = key_file.as_os_str().to_os_string();
-        lock_name.push(".rotate.lock");
-        let lock_path = PathBuf::from(lock_name);
-        if let Some(parent) = lock_path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
-            fs::create_dir_all(parent).map_err(|err| {
-                CliError::runtime(format!(
-                    "failed to create lock directory {}: {err}",
-                    parent.display()
-                ))
-            })?;
-        }
-        OpenOptions::new().write(true).create_new(true).open(&lock_path).map_err(|err| {
-            CliError::runtime(format!(
-                "failed to acquire rotation lock {}: {err}",
-                lock_path.display()
-            ))
-        })?;
-        Ok(Self { path: lock_path })
-    }
-}
-
-impl Drop for RotationLock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
-    }
-}
-
 pub(crate) fn unix_timestamp_now() -> Result<i64, CliError> {
     let seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
