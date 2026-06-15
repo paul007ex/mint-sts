@@ -1037,6 +1037,16 @@ def run_live(args: argparse.Namespace) -> bool:
                 "STS_TOKEN_EXCHANGE_MODE": "delegation",
                 "REQUIRE_SUBJECT_BINDING": "true",
                 "SUBJECT_SCOPE_BOUND_REQUIRED": "false",
+                # The canary mints RS256 client_assertion + actor tokens (inbound),
+                # but the STS defaults to PQC-preferred inbound assertions
+                # (DEFAULT_INBOUND_PQC_PREFERRED=true → STS_ALLOW_NON_PQC_INBOUND
+                # defaults false), which rejects RS256 with
+                # "JWS algorithm RS256 is not allowed for this verification context".
+                # This applies to BOTH --pqc and non-pqc runs because --pqc only
+                # changes OUTBOUND signing, not the inbound assertion alg. Allow
+                # non-PQC inbound so the RS256 assertions verify.
+                "STS_INBOUND_PQC_PREFERRED": "false",
+                "STS_ALLOW_NON_PQC_INBOUND": "true",
             }
         )
         if args.pqc:
