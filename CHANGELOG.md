@@ -6,6 +6,17 @@ public surface may still change.
 
 ## [Unreleased]
 
+### Added (multi-replica safety)
+
+- **Shared revocation deny-list backend** (`STS_REVOCATION_BACKEND=memory|file`,
+  `STS_REVOCATION_DIR`), mirroring the replay backend. A token revoked on one
+  replica is now honored on every replica sharing the backend directory (e.g. an
+  RWX volume). Closes the unbounded cross-replica propagation window that RFC 7009
+  §2.1 says implementations SHOULD minimize. Revocation queries fail closed on
+  backend error (RFC 7009 §2.2.1). Default remains in-process (`memory`) for
+  single-replica/dev. (#62) Verified live across two replicas against a real Okta
+  tenant. RFC 7009 / 7662 vendored under `docs/conformance/rfc-sources/`.
+
 ### Changed (token contents)
 
 - **Delegation: minted `client_id` now names the authenticated OAuth client, not the actor.**

@@ -6,7 +6,7 @@
 //! error rendering. Token policy, verification, replay, and signing remain in
 //! their owning crates.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt;
 use std::fs;
 use std::net::{IpAddr, SocketAddr};
@@ -30,7 +30,8 @@ use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sts_config::{
-    ClientAuthPolicy, ConfigError, ConfigSource, ReplayBackend, RuntimeConfig, TokenExchangeMode,
+    ClientAuthPolicy, ConfigError, ConfigSource, ReplayBackend, RevocationBackend, RuntimeConfig,
+    TokenExchangeMode,
 };
 use sts_core::{
     ACCESS_TOKEN_TYPE, ActClaim, ExchangeRequest, JWT_TOKEN_TYPE, TOKEN_EXCHANGE_GRANT_TYPE,
@@ -47,8 +48,8 @@ use sts_jose::{
     rsa_public_key_bits_from_jwk, validate_public_jwk, verify_claims_against_jwks_with_header,
 };
 use sts_replay::{
-    FileReplayStore, InMemoryReplayStore, ReplayError, ReplayErrorKind, ReplayPolicy,
-    dpop_replay_key,
+    FileReplayStore, FileRevocationStore, InMemoryReplayStore, InMemoryRevocationStore,
+    ReplayError, ReplayErrorKind, ReplayPolicy, RevocationPolicy, dpop_replay_key,
 };
 use sts_verify::{
     AssertionClaims, AssertionVerificationOptions, SubjectTokenClaims, VerifyError,
@@ -162,7 +163,9 @@ impl HttpState {
             actor_jwks,
             client_jwks,
             replay: Arc::new(replay),
-            revocations: Arc::new(RevocationState::default()),
+            // Default to in-process revocation; build_state_from_config swaps in
+            // the configured (possibly shared/file) backend for production (#62).
+            revocations: Arc::new(RevocationState::new(RevocationPolicy::in_memory())),
             metrics: Arc::new(MetricsState::default()),
         }
     }
@@ -223,36 +226,29 @@ impl HttpState {
     }
 }
 
-#[derive(Default)]
+/// Revocation deny-list boundary (#62). Wraps the shared `RevocationPolicy`
+/// (in-memory or file-backed) so a token revoked on one replica is honored on
+/// every replica that shares the backend directory. The token is hashed to a
+/// stable key before it reaches the store.
 struct RevocationState {
-    revoked: Mutex<BTreeMap<String, i64>>,
+    policy: RevocationPolicy,
 }
 
 impl RevocationState {
+    fn new(policy: RevocationPolicy) -> Self {
+        Self { policy }
+    }
+
     fn revoke(&self, token: &str, exp: i64, now: i64, max_seen: usize) -> Result<(), HttpError> {
-        let mut revoked = self.revoked.lock().map_err(|_| {
+        self.policy.revoke(&revocation_key(token), exp, now, max_seen).map_err(|_| {
             HttpError::service_unavailable("revocation store unavailable, retry shortly")
-        })?;
-        sweep_revoked(&mut revoked, now);
-        let key = revocation_key(token);
-        if !revoked.contains_key(&key) && revoked.len() >= max_seen {
-            return Err(HttpError::service_unavailable("revocation store full, retry shortly"));
-        }
-        revoked.insert(key, exp);
-        Ok(())
+        })
     }
 
     fn is_revoked_or_unavailable(&self, token: &str, now: i64) -> bool {
-        let Ok(mut revoked) = self.revoked.lock() else {
-            return true;
-        };
-        sweep_revoked(&mut revoked, now);
-        revoked.contains_key(&revocation_key(token))
+        // Fail-closed: backend error → treat as revoked.
+        self.policy.is_revoked_or_unavailable(&revocation_key(token), now)
     }
-}
-
-fn sweep_revoked(revoked: &mut BTreeMap<String, i64>, now: i64) {
-    revoked.retain(|_, exp| *exp >= now);
 }
 
 fn revocation_key(token: &str) -> String {
@@ -475,7 +471,8 @@ pub async fn build_state_from_config(config: RuntimeConfig) -> Result<HttpState,
         config.client_jwks_sha256.as_deref(),
     )?;
     let replay = build_replay_policy(&config)?;
-    Ok(HttpState::new_with_signer_arc(
+    let revocation = build_revocation_policy(&config)?;
+    let mut state = HttpState::new_with_signer_arc(
         config,
         signer,
         published_jwks,
@@ -483,7 +480,11 @@ pub async fn build_state_from_config(config: RuntimeConfig) -> Result<HttpState,
         actor_jwks,
         client_jwks,
         replay,
-    ))
+    );
+    // #62: swap the default in-process revocation deny-list for the configured
+    // backend (shared file-backed for multi-replica, else in-memory).
+    state.revocations = Arc::new(RevocationState::new(revocation));
+    Ok(state)
 }
 
 fn build_replay_policy(config: &RuntimeConfig) -> Result<ReplayPolicy, BootstrapError> {
@@ -493,6 +494,15 @@ fn build_replay_policy(config: &RuntimeConfig) -> Result<ReplayPolicy, Bootstrap
         }
         ReplayBackend::File { dir } => {
             Ok(ReplayPolicy::new(FileReplayStore::new(dir, config.max_seen_jti, 256)?))
+        }
+    }
+}
+
+fn build_revocation_policy(config: &RuntimeConfig) -> Result<RevocationPolicy, BootstrapError> {
+    match &config.revocation_backend {
+        RevocationBackend::Memory => Ok(RevocationPolicy::new(InMemoryRevocationStore::new())),
+        RevocationBackend::File { dir } => {
+            Ok(RevocationPolicy::new(FileRevocationStore::new(dir, config.max_seen_jti)?))
         }
     }
 }

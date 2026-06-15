@@ -102,6 +102,14 @@ pub enum ReplayBackend {
     File { dir: PathBuf },
 }
 
+/// Revocation deny-list backend selection (#62). Mirrors `ReplayBackend`: a
+/// shared (file) backend lets a token revoked on one replica be honored on all.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RevocationBackend {
+    Memory,
+    File { dir: PathBuf },
+}
+
 /// Policy rows for a single target audience.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TargetPolicyEntry {
@@ -232,6 +240,7 @@ pub struct RuntimeConfig {
     pub assertion_max_ttl: i64,
     pub max_seen_jti: usize,
     pub replay_backend: ReplayBackend,
+    pub revocation_backend: RevocationBackend,
     pub max_token_len: usize,
     pub require_subject_binding: bool,
     pub subject_scope_bound_required: bool,
@@ -418,6 +427,7 @@ impl RuntimeConfig {
                 None,
             )?,
             replay_backend: parse_replay_backend(source)?,
+            revocation_backend: parse_revocation_backend(source)?,
             max_token_len: parse_env_usize(
                 source,
                 "MAX_TOKEN_LEN",
@@ -629,6 +639,35 @@ fn parse_replay_backend(source: &ConfigSource) -> Result<ReplayBackend, ConfigEr
         other => Err(ConfigError::new(
             ConfigErrorKind::InvalidValue,
             Some("STS_REPLAY_BACKEND".to_string()),
+            format!("must be memory or file; got {other:?}"),
+        )),
+    }
+}
+
+/// Parse `STS_REVOCATION_BACKEND` (#62). Mirrors `parse_replay_backend`: a
+/// `file` backend shares the revocation deny-list across replicas via the
+/// directory named by `STS_REVOCATION_DIR`.
+fn parse_revocation_backend(source: &ConfigSource) -> Result<RevocationBackend, ConfigError> {
+    let raw = source.get("STS_REVOCATION_BACKEND").unwrap_or("memory");
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "" | "memory" | "in_memory" => Ok(RevocationBackend::Memory),
+        "file" => {
+            let raw_dir = source
+                .get("STS_REVOCATION_DIR")
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| {
+                    ConfigError::new(
+                        ConfigErrorKind::MissingEnv,
+                        Some("STS_REVOCATION_DIR".to_string()),
+                        "set STS_REVOCATION_DIR when STS_REVOCATION_BACKEND=file",
+                    )
+                })?;
+            Ok(RevocationBackend::File { dir: PathBuf::from(raw_dir) })
+        }
+        other => Err(ConfigError::new(
+            ConfigErrorKind::InvalidValue,
+            Some("STS_REVOCATION_BACKEND".to_string()),
             format!("must be memory or file; got {other:?}"),
         )),
     }
@@ -1287,7 +1326,10 @@ mod tests {
             ("STS_REPLAY_DIR", "/var/lib/qumint-sts/replay"),
         ]);
         let backend = parse_replay_backend(&source).expect("backend");
-        assert_eq!(backend, ReplayBackend::File { dir: PathBuf::from("/var/lib/qumint-sts/replay") });
+        assert_eq!(
+            backend,
+            ReplayBackend::File { dir: PathBuf::from("/var/lib/qumint-sts/replay") }
+        );
     }
 
     #[test]
