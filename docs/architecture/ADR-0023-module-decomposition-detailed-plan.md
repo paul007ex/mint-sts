@@ -1,0 +1,250 @@
+# ADR-0023: Detailed module-decomposition plan (codex-reviewable)
+
+**Status:** Proposed — DISCUSSION/REVIEW. No code moved by this ADR.
+**Date:** 2026-06-15
+**Deciders:** Paul Volosen (pending), codex review requested
+**Supersedes the structural detail of:** ADR-0021 (which stated the *intent*; this
+states the *exact moves*). ADR-0022 covers the gate-safety guarantees that ride
+on top of this structure.
+
+---
+
+## 0. Honest ROI statement (read first)
+
+This decomposition **does not delete code**. Full audit 2026-06-15 (all 8
+crates, every one single-file today):
+
+| File | Lines | Inline tests | After split, biggest resulting file |
+|---|---:|---:|---:|
+| `crates/sts-http/src/lib.rs` | 3652 | 1238 | ~600 (handlers+exchange spread across ~12 files) |
+| `crates/qumint-sts-cli/src/main.rs` | 3233 | 1259 | ~400 (per-subcommand files) |
+| `crates/sts-jose/src/lib.rs` | 2450 | 666 | ~700 |
+| `crates/sts-config/src/lib.rs` | 1385 | 304 | ~700 |
+| `crates/sts-verify/src/lib.rs` | 993 | 401 | ~592 (Phase-1 only; prod-split deferred) |
+| `crates/sts-dpop/src/lib.rs` | 931 | 408 | ~523 (Phase-1 only) |
+| `crates/sts-replay/src/lib.rs` | 699 | 178 | ~521 (Phase-1 only) |
+| `crates/sts-core/src/lib.rs` | 495 | 164 | ~331 (Phase-1 only) |
+| **Total inline tests to relocate** | | **4,618** | |
+
+**Net line delta ≈ +90** (module declarations, `pub use` re-exports across 8
+crates). The
+justification is **bug-prevention and reviewability**, not size. The only
+genuine code *saving* is ADR-0022 Layer 3 (shared conformance tooling), and only
+at the 2nd consuming repo. If the decision metric is "lines saved," this ADR
+does not pass; if it is "make the #228 class of bug structurally hard," it does.
+
+## 1. Invariants the whole plan MUST preserve
+
+1. **Public API unchanged.** `crates/sts-http/src/lib.rs` today exposes exactly
+   13 `pub` items (enumerated in §3.1). After the split, `lib.rs` becomes a thin
+   root that `pub use`-re-exports all 13 from their new modules. **No caller
+   edits.**
+2. **Only 3 external consumers exist** (verified via `rg 'sts_http::'`):
+   `sts_http::serve_from_env`, `sts_http::bootstrap_check_from_env`,
+   `sts_http::BootstrapError` — all from `qumint-sts-cli`. These three are the
+   regression tripwire; a smoke build of the CLI proves the API held.
+3. **No logic changes inside a move commit.** Renames/moves only. `cargo test
+   --workspace` must produce the identical pass count (currently **258**) after
+   each commit. Any behavior change is a separate PR with a failing-first test.
+4. **Each phase is its own PR**, small enough to review by eye.
+5. A `.git-blame-ignore-revs` entry is added for each pure-move commit so
+   `git blame` ignores the relocation.
+
+## 2. Phase 1 — extract inline tests (mechanical, behavior-preserving)
+
+For each file, replace the trailing `#[cfg(test)] mod tests { … }` with
+`#[cfg(test)] mod tests;` and move the body verbatim to a sibling file.
+
+**Full audit 2026-06-15 — Phase 1 applies to ALL 8 crates** (every crate carries
+inline tests; an earlier draft undercounted the smaller crates):
+
+| Source file | Total L | `#[cfg(test)]` at L | New file | Lines moved |
+|---|---:|---:|---|---:|
+| `sts-http/src/lib.rs` | 3652 | 2414 | `sts-http/src/tests.rs` | 1238 |
+| `qumint-sts-cli/src/main.rs` | 3233 | 1974 | `qumint-sts-cli/src/tests.rs` | 1259 |
+| `sts-jose/src/lib.rs` | 2450 | 1784 | `sts-jose/src/tests.rs` | 666 |
+| `sts-dpop/src/lib.rs` | 931 | 523 | `sts-dpop/src/tests.rs` | 408 |
+| `sts-verify/src/lib.rs` | 993 | 592 | `sts-verify/src/tests.rs` | 401 |
+| `sts-config/src/lib.rs` | 1385 | 1081 | `sts-config/src/tests.rs` | 304 |
+| `sts-replay/src/lib.rs` | 699 | 521 | `sts-replay/src/tests.rs` | 178 |
+| `sts-core/src/lib.rs` | 495 | 331 | `sts-core/src/tests.rs` | 164 |
+| **Total** | | | | **~4,618 lines relocated** |
+
+(`#[cfg(test)]` lines are approximate start markers; the exact `sed` start is the
+line of the trailing `#[cfg(test)]` attribute in each file.)
+
+**Per-file procedure (exact):**
+1. `sed -n '<start>,$p' src/lib.rs > src/tests.rs` then in `tests.rs` delete the
+   outer `#[cfg(test)] mod tests {` wrapper line and its closing brace, so the
+   file is the module *body* (functions become top-level items of `mod tests`).
+2. In `lib.rs`, delete from `<start>` to EOF, append `#[cfg(test)]\nmod tests;`.
+3. Add `use super::*;` at the top of `tests.rs` (the inline block relied on it
+   implicitly).
+4. `cargo test -p <crate>` → identical pass count.
+5. Commit; add the commit SHA to `.git-blame-ignore-revs`.
+
+**Acceptance:** workspace test count stays 258; `cargo fmt --check`,
+`clippy -D warnings`, `check_architecture_boundaries.py` all green.
+
+**Phase-1 PRs:** 8 (one per crate). Risk: near-zero (no prod code touched). Can
+land in any order; smaller crates (sts-core, sts-replay) first to shake out the
+`use super::*;` pattern before the 1200-line moves.
+
+## 3. Phase 2 — decompose `sts-http` prod code by responsibility
+
+### 3.1 The 13 public items to preserve (re-exported from `lib.rs`)
+`HttpState` (L90), `router` (L345), `BootstrapError` (L392),
+`build_state_from_env` (L445), `build_state_from_source` (L450),
+`build_state_from_config` (L456), `serve_from_env` (L533),
+`bootstrap_check_from_env` (L576), `bootstrap_check_from_source` (L582),
+`AuthorizationServerMetadata` (L912), `ProtectedResourceMetadata` (L934),
+`TokenResponse` (L946), `HttpError` (L1010).
+
+### 3.2 Target layout + exact function assignment (every fn from current lib.rs)
+
+```
+crates/sts-http/src/
+├── lib.rs        # module wiring + `pub use` of the 13 items above. ~40 lines.
+├── state.rs      # HttpState L90-232, RevocationState L233-262, revocation_key L254,
+│                 #   MetricsState L263-335, escape_prometheus_label L336,
+│                 #   build_state_from_{env,source,config} L445-489
+├── bootstrap.rs  # BootstrapError L392-443, build_replay_policy L490,
+│                 #   build_revocation_policy L501, validate_inbound_assertion_algorithms L510,
+│                 #   validate_pqc_inbound_assertion_backend L520/525,
+│                 #   serve_from_env L533, shutdown_signal L549,
+│                 #   bootstrap_check_from_{env,source} L576-587,
+│                 #   parse_bind_addr L588, is_loopback_ip L603,
+│                 #   load_signer L610, load_file_signer L621,
+│                 #   load_mock_external_signer L642, verify_external_signer_at_bootstrap L693,
+│                 #   load_pqc_signer L710/727, published_jwks L739,
+│                 #   load_subject_jwks L756, load_public_jwks_file L765,
+│                 #   normalize_public_jwks_value L800, read_checked_file L871,
+│                 #   check_file_mode L881
+├── router.rs     # router L345-391
+├── error.rs      # HttpError L1010-1096, IntoResponse impl L1097-1124,
+│                 #   map_core_error L2303, map_subject_verify_error L2312,
+│                 #   map_replay_error L2328, map_client_assertion_replay_error L2337,
+│                 #   map_dpop_error L2347, map_dpop_replay_error L2351
+├── metadata.rs   # AuthorizationServerMetadata L912, ProtectedResourceMetadata L934,
+│                 #   livez L1128, readyz L1135, jwks L1147, openapi L1151,
+│                 #   metrics L1169, metadata L1178,
+│                 #   protected_resource_challenge L1208, protected_resource_metadata L1231,
+│                 #   method_not_allowed L1248, token_method_not_allowed L1259
+├── forms.rs      # TokenForm L964, OnlineTokenForm L981, TokenForm impl L989,
+│                 #   TokenResponse L946, parse_token_form L1265,
+│                 #   is_recognized_token_form_key L1290, parse_online_token_form L1308,
+│                 #   is_online_token_param L1325, require_form_urlencoded L1332,
+│                 #   reject_authorization_header_client_auth L1344,
+│                 #   assign_token_form_value L1357, assign_online_token_form_value L1382,
+│                 #   non_empty_form_value L1393, required_online_token L1397
+├── handlers/
+│   ├── mod.rs    # re-export
+│   ├── token.rs       # token L1456, token_inner L1467
+│   ├── introspect.rs  # introspect L1409, introspection_response_for_token L1800,
+│   │              #   verified_sts_access_token L1825
+│   └── revoke.rs      # revoke L1424
+├── exchange/
+│   ├── mod.rs    # EffectiveExchangeMode L67, VerifiedExchange L72,
+│   │             #   SigningDecision L82, effective_exchange_mode L1865,
+│   │             #   validate_request_params L1993, validate_client_assertion_type L2064,
+│   │             #   is_supported_input_token_type L2073,
+│   │             #   is_supported_requested_token_type L2077,
+│   │             #   resolve_target_for_request L2145, signing_decision_for_target L2166,
+│   │             #   resolve_scope_for_request L2217, subject_scope_string L2251
+│   ├── delegation.rs    # exchange_delegation L1526, delegation_client_id L1522
+│   ├── impersonation.rs # exchange_impersonation L1611
+│   └── gates.rs   # ALL authz gates: gate_may_act L2121, validate_actor_identity L2105,
+│                 #   verify_actor_token L2081, + new apply_common_gates() (ADR-0022 L1)
+├── client_auth.rs# authenticate_online_client L1737, authenticate_client_if_present L1887,
+│                 #   key_binding_registry L1966, record_client_assertion_replay L1972,
+│                 #   client_assertion_jti L1984
+├── dpop_glue.rs  # validate_dpop_header L1696, record_dpop_replay L1722,
+│                 #   token_type_for_sender L1733
+└── util.rs       # act_claim_from_value L2274, act_claim_from_value_at_depth L2278,
+                  #   join_scopes L2360, public_cache_headers L2364, token_headers L2375,
+                  #   security_headers L2382, new_jti L2388, hex_lower L2394, unix_now L2404
+```
+
+Resulting file sizes (estimated): no file > ~650 lines; `gates.rs` ~120;
+`exchange/` total ~450 spread over 4 files.
+
+### 3.2.1 Completeness audit (all 175 functions accounted for)
+
+`rg '\bfn ' crates/sts-http/src/lib.rs` = **175** total; `rg '^(pub )?(async )?fn '`
+= **93** free functions (the ones named individually in §3.2). The remaining
+**82 are methods inside 14 `impl` blocks** and move *with their type*, not
+independently. Explicit placement of every `impl` block:
+
+| `impl` block (line) | Methods | Moves to | (with type) |
+|---|---:|---|---|
+| `HttpState` L102 | 8 (token_endpoint, jwks_uri, introspection_endpoint, revocation_endpoint, issuer_path, issuer_origin, resource_identifier_for_metadata_path, resource_metadata_url_for_resource_path) | `state.rs` | HttpState |
+| `RevocationState` L237 | 2 (new, revoke) | `state.rs` | RevocationState |
+| `MetricsState` L270 | (constructors/record) | `state.rs` | MetricsState |
+| `TokenForm` L989 | (accessors) | `forms.rs` | TokenForm |
+| `HttpError` L1018 | constructors (invalid_request, invalid_client, invalid_target, server_error, …) | `error.rs` | HttpError |
+| `Display for BootstrapError` L402, `Error` L416, `From<{Config,Jose,Verify,Replay}Error>` L418/424/430/436 | trait impls | `bootstrap.rs` | BootstrapError |
+| `Display for HttpError` L1085, `Error` L1095, `IntoResponse for HttpError` L1097 | trait impls | `error.rs` | HttpError |
+
+So the move unit is **"struct + its `impl` blocks together"**; no method is
+orphaned and the 93+82=175 count is fully reconciled. This applies identically
+to the Phase-3 crates (their method-bearing types move whole).
+
+### 3.2.2 Scope of this audit
+Verified 2026-06-15: **every crate's production code is a single `.rs` file**
+(`lib.rs`, or `main.rs` for the CLI) — there are no pre-existing submodules,
+`include!`, or `build.rs`-generated sources to reconcile. The file list in §0 is
+therefore the complete production-code surface. (Test files under `tests/` —
+`http_contract.rs` 2920, `fuzz_tests.rs` 802, `k8s_manifest_lint.rs` — are out of
+scope for the decomposition; they are already separate and legitimately large.)
+
+### 3.3 The security payoff (why exchange/gates.rs matters)
+Today `exchange_delegation` (L1526) and `exchange_impersonation` (L1611) each
+hand-pick which gates to call. #228 happened because impersonation omitted
+`gate_may_act`. Post-split, `gates.rs` exposes `apply_common_gates(ctx)`; both
+`delegation.rs` and `impersonation.rs` call it. A gate added to `gates.rs` is
+enforced on both paths. A reviewer checks one file to answer "what gates exist."
+
+### 3.4 Phase-2 PR sequencing (each green independently)
+1. `util.rs` + `error.rs` (leaf helpers, no deps on the rest) — smallest, proves the pattern.
+2. `state.rs`, `bootstrap.rs` (the `pub` API items; CLI smoke build is the gate).
+3. `metadata.rs`, `forms.rs`, `router.rs`.
+4. `client_auth.rs`, `dpop_glue.rs`.
+5. `exchange/` (mod + delegation + impersonation + gates) — the security-relevant one, reviewed most carefully.
+6. `handlers/` (token, introspect, revoke).
+
+After each: `cargo test --workspace` = 258, clippy clean, CLI builds.
+
+## 4. Phase 3 — remaining large modules (sketch, detail deferred to own ADRs)
+
+- **`qumint-sts-cli/src/main.rs`** → `main.rs` (clap `Command` L37 + dispatch only)
+  + `commands/{jwks,key,pqc,dpop,token,exchange,serve,smoke,canary,bootstrap_check}.rs`.
+  The 11 arg structs (L79-287) move next to their command. `run_pqc_preflight`
+  L398 → `commands/pqc.rs`. This is the largest Phase-3 item; gets its own ADR
+  with the same fn-level table as §3.2.
+- **`sts-jose/src/lib.rs`** → `rsa.rs`, `mldsa.rs`, `jws.rs`, `jwks.rs`, `lib.rs`
+  (trait + re-export). Split by primitive.
+- **`sts-config/src/lib.rs`** → `lib.rs` + `parse/{signing,inbound,replay,revocation,dpop}.rs`.
+- `sts-verify` (993), `sts-dpop` (931), `sts-replay` (699): **defer**; revisit
+  only past ~1200 lines.
+
+## 5. Risks & mitigations
+
+| Risk | Mitigation |
+|---|---|
+| Public API accidentally changed | §1.1 enumerates all 13; CLI smoke build + `cargo public-api` diff in CI for the phase |
+| `git blame` noise | `.git-blame-ignore-revs` per move commit |
+| Merge conflicts with in-flight work | Land Phase 1 first (test-only); freeze sts-http feature PRs during Phase 2 |
+| Hidden `pub(crate)` coupling surfacing | Compiler catches it; fix is adding `pub(crate) use` in `lib.rs`, no logic change |
+| Reviewer can't verify "no logic change" | Each move PR diff is verifiable as cut/paste; CI test count is the invariant |
+
+## 6. Decision requested from review
+
+1. Approve the §3.2 function→module mapping, or propose regroupings.
+2. Approve Phase ordering (1 → 2 → 3) and the "one PR per module" granularity.
+3. Decide whether `exchange/gates.rs` + `apply_common_gates()` (the ADR-0022
+   Layer-1 security change) lands **inside** Phase 2.5 or as a **separate**
+   security PR after the pure move (recommended: separate, so the move stays
+   behavior-preserving and the gate-consolidation gets its own failing-first
+   test).
+4. Confirm the ROI framing in §0 is acceptable (this is reviewability/safety
+   spend, not code reduction).
