@@ -1490,6 +1490,19 @@ async fn token_inner(
     }
 }
 
+/// Choose the `client_id` claim for a minted delegation token (#179).
+///
+/// RFC 8693 §4.3 / RFC 9068 §2.2: the minted `client_id` carries "the client
+/// identifier of the OAuth 2.0 client that requested the token". When a
+/// `client_assertion` authenticated a client, that client's subject is the
+/// requesting client and MUST be used; otherwise (delegation with only an
+/// actor_token and no separate client authentication) the actor is the closest
+/// available requesting identity and is used as the fallback. The actor is
+/// preserved independently in the `act.sub` claim in both cases.
+fn delegation_client_id(authenticated_client_sub: Option<&str>, actor_sub: &str) -> String {
+    authenticated_client_sub.unwrap_or(actor_sub).to_string()
+}
+
 fn exchange_delegation(
     state: HttpState,
     request: ExchangeRequest,
@@ -1532,6 +1545,12 @@ fn exchange_delegation(
         .into_iter()
         .min()
         .unwrap_or(now + state.config.scoped_token_ttl);
+    // #179: the minted `client_id` must name the OAuth client that requested the
+    // token (see delegation_client_id). The actor is always preserved in `act.sub`.
+    let minted_client_id = delegation_client_id(
+        exchange.client_claims.as_ref().map(|claims| claims.sub.as_str()),
+        &actor_claims.sub,
+    );
     let mut payload = build_scoped_payload(
         state.config.our_issuer.clone(),
         exchange.subject_sub,
@@ -1540,7 +1559,7 @@ fn exchange_delegation(
         now,
         exp,
         new_jti(),
-        actor_claims.sub.clone(),
+        minted_client_id,
         Some(act),
         exchange.dpop_binding.as_ref().map(|binding| binding.jkt.clone()),
     );
@@ -2102,8 +2121,11 @@ fn resolve_target_for_request(
     request: &ExchangeRequest,
     state: &HttpState,
 ) -> Result<String, HttpError> {
+    // #161: RFC 8693 §2.2.2 assigns `invalid_target` to both audience and resource
+    // target-service errors. An empty audience is the same class of empty-target
+    // condition as an empty resource and must use the same code.
     if request.audience.as_deref() == Some("") {
-        return Err(HttpError::invalid_request("audience must not be empty"));
+        return Err(HttpError::invalid_target("audience must not be empty"));
     }
     if request.resource.as_deref() == Some("") {
         return Err(HttpError::invalid_target("resource must not be empty"));
@@ -3554,5 +3576,48 @@ mod tests {
         );
         let body = read_json(response).await;
         assert_eq!(body["error"], "invalid_client");
+    }
+
+    // #161: RFC 8693 §2.2.2 groups `resource` and `audience` as one category of
+    // target-service parameter and assigns the `invalid_target` error code to both.
+    // An explicitly empty `audience` (reachable via a programmatic/JSON ExchangeRequest;
+    // form input maps "" -> None) previously returned `invalid_request`, while an
+    // empty `resource` correctly returned `invalid_target`. Harmonize the two so the
+    // same empty-target condition yields the same OAuth error code.
+    #[tokio::test]
+    async fn rfc8693_empty_audience_returns_invalid_target() {
+        let (state, _subj, _actor, _client) = test_state();
+        let request =
+            ExchangeRequest { audience: Some(String::new()), ..ExchangeRequest::default() };
+        let err = resolve_target_for_request(&request, &state)
+            .expect_err("empty audience must be rejected");
+        assert_eq!(err.error, Some("invalid_target"));
+    }
+
+    #[tokio::test]
+    async fn rfc8693_empty_resource_returns_invalid_target() {
+        // Regression guard: the already-correct empty-resource path stays invalid_target.
+        let (state, _subj, _actor, _client) = test_state();
+        let request =
+            ExchangeRequest { resource: Some(String::new()), ..ExchangeRequest::default() };
+        let err = resolve_target_for_request(&request, &state)
+            .expect_err("empty resource must be rejected");
+        assert_eq!(err.error, Some("invalid_target"));
+    }
+
+    // #179: RFC 8693 §4.3 / RFC 9068 §2.2 — the minted client_id names the OAuth
+    // client that requested the token. When a distinct client authenticated via
+    // client_assertion, the minted client_id is that client (NOT the actor); the
+    // actor is preserved separately in act.sub. With no client authentication, the
+    // actor is the fallback. (Verified live: distinct actor=databricks-mcp /
+    // client=chat-mcp minted client_id=chat-mcp, act.sub=databricks-mcp.)
+    #[test]
+    fn delegation_client_id_prefers_authenticated_client_over_actor() {
+        // distinct client authenticated -> client wins
+        assert_eq!(delegation_client_id(Some("chat-mcp"), "databricks-mcp"), "chat-mcp");
+        // no client authentication -> fall back to the actor
+        assert_eq!(delegation_client_id(None, "databricks-mcp"), "databricks-mcp");
+        // same identity (actor == client) -> unchanged
+        assert_eq!(delegation_client_id(Some("chat-mcp"), "chat-mcp"), "chat-mcp");
     }
 }
