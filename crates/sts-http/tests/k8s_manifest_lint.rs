@@ -1,0 +1,69 @@
+//! Manifest-lint regression guard for issue #210.
+//!
+//! Not an RFC concern (RFC 8414 is silent on Kubernetes probes). This is an
+//! operational-correctness guard: the k8s probes must target the dedicated
+//! health routes added in #207 (`/livez`, `/readyz`), not functional endpoints
+//! like `/jwks` or the discovery document, which return 200 from boot-loaded
+//! state regardless of whether the pod can actually mint tokens.
+//!
+//! String-asserted on purpose: no YAML parser is a workspace dependency, and a
+//! two-path regression does not justify adding one.
+
+use std::fs;
+use std::path::PathBuf;
+
+fn deployment_manifest() -> String {
+    // CARGO_MANIFEST_DIR = <workspace>/crates/sts-http ; climb two parents to root.
+    let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(|p| p.parent())
+        .expect("workspace root above crates/sts-http")
+        .to_path_buf();
+    let manifest = workspace_root.join("deploy/kubernetes/deployment.yaml");
+    fs::read_to_string(&manifest).unwrap_or_else(|e| panic!("read {}: {e}", manifest.display()))
+}
+
+/// Return the first `path:` value appearing under the given probe key, so the
+/// assertion is bound to the right probe (liveness vs readiness).
+fn probe_path(manifest: &str, probe_key: &str) -> String {
+    let start = manifest
+        .find(probe_key)
+        .unwrap_or_else(|| panic!("{probe_key} missing from deployment.yaml"));
+    for line in manifest[start..].lines() {
+        if let Some(rest) = line.trim().strip_prefix("path:") {
+            return rest.trim().to_string();
+        }
+    }
+    panic!("no path: under {probe_key}");
+}
+
+#[test]
+fn readiness_probe_targets_readyz() {
+    assert_eq!(
+        probe_path(&deployment_manifest(), "readinessProbe:"),
+        "/readyz",
+        "readinessProbe must hit the #207 /readyz gate, not a metadata route"
+    );
+}
+
+#[test]
+fn liveness_probe_targets_livez() {
+    assert_eq!(
+        probe_path(&deployment_manifest(), "livenessProbe:"),
+        "/livez",
+        "livenessProbe must hit the #207 /livez route, not /jwks"
+    );
+}
+
+#[test]
+fn no_stale_probe_paths_remain() {
+    let manifest = deployment_manifest();
+    assert!(
+        !manifest.contains("path: /jwks"),
+        "/jwks must not be used as a probe target (returns 200 even when not mintable)"
+    );
+    assert!(
+        !manifest.contains("path: /.well-known/oauth-authorization-server"),
+        "metadata route must not be used as a probe target"
+    );
+}

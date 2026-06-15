@@ -122,7 +122,7 @@ resource "kubernetes_deployment_v1" "this" {
 
           readiness_probe {
             http_get {
-              path = "/.well-known/oauth-authorization-server"
+              path = "/readyz"
               port = "http"
             }
             initial_delay_seconds = 3
@@ -133,7 +133,7 @@ resource "kubernetes_deployment_v1" "this" {
 
           liveness_probe {
             http_get {
-              path = "/jwks"
+              path = "/livez"
               port = "http"
             }
             initial_delay_seconds = 10

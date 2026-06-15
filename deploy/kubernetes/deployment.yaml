@@ -45,7 +45,7 @@ spec:
               readOnly: true
           readinessProbe:
             httpGet:
-              path: /.well-known/oauth-authorization-server
+              path: /readyz
               port: http
             initialDelaySeconds: 3
             periodSeconds: 10
@@ -53,7 +53,7 @@ spec:
             failureThreshold: 3
           livenessProbe:
             httpGet:
-              path: /jwks
+              path: /livez
               port: http
             initialDelaySeconds: 10
             periodSeconds: 30
