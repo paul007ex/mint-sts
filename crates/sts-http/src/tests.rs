@@ -1,3 +1,4 @@
+use super::exchange::{delegation_client_id, resolve_target_for_request};
 use super::*;
 use aws_lc_rs::{
     encoding::{AsDer, Pkcs8V1Der},
