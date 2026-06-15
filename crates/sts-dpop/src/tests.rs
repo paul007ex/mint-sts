@@ -5,25 +5,24 @@ use p256::pkcs8::EncodePrivateKey;
 use rand_core::OsRng;
 use serde_json::json;
 
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
 #[test]
-fn generated_holder_key_signs_valid_token_endpoint_proof() {
-    let generated = DpopHolderKey::generate_private_jwk().expect("generated key");
-    let key = DpopHolderKey::from_private_jwk(&generated.private_jwk_json).expect("load key");
+fn generated_holder_key_signs_valid_token_endpoint_proof() -> TestResult {
+    let generated = DpopHolderKey::generate_private_jwk()?;
+    let key = DpopHolderKey::from_private_jwk(&generated.private_jwk_json)?;
     assert_eq!(key.public_jkt(), generated.public_jkt);
     assert!(generated.private_jwk_json.contains("\"d\""));
     assert!(!generated.private_jwk_json.contains("\"k\""));
 
-    let htu =
-        dpop_htu_for_request_uri("https://sts.example/token?ignored=1#fragment").expect("htu");
+    let htu = dpop_htu_for_request_uri("https://sts.example/token?ignored=1#fragment")?;
     assert_eq!(htu, "https://sts.example/token");
-    let proof = key
-        .sign_proof(DpopProofBuild {
-            htm: "POST".to_string(),
-            htu: htu.clone(),
-            iat: 100,
-            jti: "proof-generated-1".to_string(),
-        })
-        .expect("proof");
+    let proof = key.sign_proof(DpopProofBuild {
+        htm: "POST".to_string(),
+        htu: htu.clone(),
+        iat: 100,
+        jti: "proof-generated-1".to_string(),
+    })?;
 
     let binding = validate_dpop_proof(DpopProofRequest {
         proof: &proof,
@@ -31,31 +30,29 @@ fn generated_holder_key_signs_valid_token_endpoint_proof() {
         htu: &htu,
         now: 100,
         clock_skew_leeway: 5,
-    })
-    .expect("valid proof");
+    })?;
     assert_eq!(binding.jkt, generated.public_jkt);
     assert_eq!(binding.jti, "proof-generated-1");
 
-    let (header, _, _) = compact_parts(&proof).expect("compact proof");
-    let header = decode_json_part(header, "header").expect("header");
+    let (header, _, _) = compact_parts(&proof)?;
+    let header = decode_json_part(header, "header")?;
     assert_eq!(header["typ"], "dpop+jwt");
     assert_eq!(header["alg"], "ES256");
     assert!(header["jwk"].get("d").is_none());
     assert!(header["jwk"].get("k").is_none());
+    Ok(())
 }
 
 #[test]
-fn generated_holder_key_proof_rejects_wrong_method_or_uri() {
-    let generated = DpopHolderKey::generate_private_jwk().expect("generated key");
-    let key = DpopHolderKey::from_private_jwk(&generated.private_jwk_json).expect("load key");
-    let proof = key
-        .sign_proof(DpopProofBuild {
-            htm: "POST".to_string(),
-            htu: "https://sts.example/token".to_string(),
-            iat: 100,
-            jti: "proof-wrong-target".to_string(),
-        })
-        .expect("proof");
+fn generated_holder_key_proof_rejects_wrong_method_or_uri() -> TestResult {
+    let generated = DpopHolderKey::generate_private_jwk()?;
+    let key = DpopHolderKey::from_private_jwk(&generated.private_jwk_json)?;
+    let proof = key.sign_proof(DpopProofBuild {
+        htm: "POST".to_string(),
+        htu: "https://sts.example/token".to_string(),
+        iat: 100,
+        jti: "proof-wrong-target".to_string(),
+    })?;
 
     let wrong_method = validate_dpop_proof(DpopProofRequest {
         proof: &proof,
@@ -76,6 +73,7 @@ fn generated_holder_key_proof_rejects_wrong_method_or_uri() {
     })
     .unwrap_err();
     assert!(wrong_uri.message.contains("htu"));
+    Ok(())
 }
 
 #[test]

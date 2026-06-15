@@ -3,8 +3,10 @@ use reqwest::Client;
 use sts_jose::{JoseSigner, RsaJoseSigner};
 use tokio::net::TcpListener;
 
-fn signer() -> RsaJoseSigner {
-    RsaJoseSigner::generate_for_tests("issuer-key").expect("signer")
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn signer() -> Result<RsaJoseSigner, Box<dyn std::error::Error>> {
+    Ok(RsaJoseSigner::generate_for_tests("issuer-key")?)
 }
 
 fn subject_claims() -> sts_core::MintedClaims {
@@ -44,19 +46,21 @@ struct AssertionWireClaimsWithNbf {
 }
 
 #[test]
-fn validate_issuer_accepts_https_urls() {
-    assert_eq!(validate_issuer("https://issuer.example/").unwrap(), "https://issuer.example");
+fn validate_issuer_accepts_https_urls() -> TestResult {
+    assert_eq!(validate_issuer("https://issuer.example/")?, "https://issuer.example");
+    Ok(())
 }
 
 #[test]
-fn validate_issuer_accepts_loopback_http_urls() {
+fn validate_issuer_accepts_loopback_http_urls() -> TestResult {
     for (raw, expected) in [
         ("http://localhost:8888/", "http://localhost:8888"),
         ("http://127.0.0.1:9000/", "http://127.0.0.1:9000"),
         ("http://[::1]:9000/", "http://[::1]:9000"),
     ] {
-        assert_eq!(validate_issuer(raw).unwrap(), expected);
+        assert_eq!(validate_issuer(raw)?, expected);
     }
+    Ok(())
 }
 
 #[test]
@@ -77,44 +81,42 @@ fn build_anchor_ref_requires_a_jwks_source() {
 }
 
 #[test]
-fn build_anchor_ref_accepts_https_jwks_url() {
+fn build_anchor_ref_accepts_https_jwks_url() -> TestResult {
     let anchor = build_anchor_ref(
         TrustAnchorKind::Idp,
         Some("https://issuer.example/"),
         Some("https://issuer.example/jwks"),
         None,
-    )
-    .unwrap();
+    )?;
     assert_eq!(anchor.kind, TrustAnchorKind::Idp);
     assert_eq!(anchor.jwks_url.as_deref(), Some("https://issuer.example/jwks"));
+    Ok(())
 }
 
 #[test]
-fn build_verification_plan_rejects_collapsed_actor_and_client_anchors() {
+fn build_verification_plan_rejects_collapsed_actor_and_client_anchors() -> TestResult {
     let idp = build_anchor_ref(
         TrustAnchorKind::Idp,
         Some("https://issuer.example/"),
         Some("https://issuer.example/jwks"),
         None,
-    )
-    .unwrap();
+    )?;
     let actor = build_anchor_ref(
         TrustAnchorKind::Actor,
         None,
         Some("https://anchor.example/actor.jwks"),
         None,
-    )
-    .unwrap();
+    )?;
     let client = build_anchor_ref(
         TrustAnchorKind::Client,
         None,
         Some("https://anchor.example/actor.jwks"),
         None,
-    )
-    .unwrap();
+    )?;
 
     let err = build_verification_plan(idp, actor, client).unwrap_err();
     assert_eq!(err.kind, VerifyErrorKind::AnchorCollision);
+    Ok(())
 }
 
 #[test]
@@ -128,7 +130,7 @@ fn key_binding_uses_longest_registered_identity_prefix() {
 }
 
 #[tokio::test]
-async fn discovery_fetches_jwks_uri_from_local_server() {
+async fn discovery_fetches_jwks_uri_from_local_server() -> TestResult {
     let app = axum::Router::new().route(
         "/.well-known/openid-configuration",
         axum::routing::get(|| async {
@@ -138,49 +140,46 @@ async fn discovery_fetches_jwks_uri_from_local_server() {
             })
         }),
     );
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
-    let addr = listener.local_addr().expect("addr");
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
     tokio::spawn(async move {
-        axum::serve(listener, app).await.expect("serve");
+        let _ = axum::serve(listener, app).await;
     });
     let client = Client::new();
-    let doc = discover_document(&client, &format!("http://{}", addr))
-        .await
-        .expect("loopback discovery should be allowed for local development");
+    let doc = discover_document(&client, &format!("http://{}", addr)).await?;
     assert_eq!(doc.jwks_uri, "https://issuer.example/oauth2/default/jwks");
+    Ok(())
 }
 
 #[test]
-fn subject_token_verification_round_trips_against_jwks() {
-    let signer = signer();
-    let token = signer.sign_claims(&subject_claims()).expect("sign");
+fn subject_token_verification_round_trips_against_jwks() -> TestResult {
+    let signer = signer()?;
+    let token = signer.sign_claims(&subject_claims())?;
     let claims = verify_subject_token(
         &token,
         &signer.public_jwks(),
         "https://issuer.example/oauth2/default",
         &[String::from("api://obo")],
         30,
-    )
-    .unwrap();
+    )?;
     assert_eq!(claims.iss, "https://issuer.example/oauth2/default");
     assert_eq!(claims.sub.as_deref(), Some("user@example.com"));
+    Ok(())
 }
 
 #[test]
-fn assertion_verification_requires_subject_binding() {
-    let signer = signer();
+fn assertion_verification_requires_subject_binding() -> TestResult {
+    let signer = signer()?;
     let issued_at = now_unix();
-    let token = signer
-        .sign_json_claims(&AssertionWireClaims {
-            iss: "chat-mcp".to_string(),
-            sub: "chat-mcp".to_string(),
-            aud: "https://sts.example/".to_string(),
-            exp: issued_at + 600,
-            iat: issued_at,
-            jti: "jti-1".to_string(),
-            sub_tok_hash: subject_token_hash("subject-token"),
-        })
-        .expect("sign");
+    let token = signer.sign_json_claims(&AssertionWireClaims {
+        iss: "chat-mcp".to_string(),
+        sub: "chat-mcp".to_string(),
+        aud: "https://sts.example/".to_string(),
+        exp: issued_at + 600,
+        iat: issued_at,
+        jti: "jti-1".to_string(),
+        sub_tok_hash: subject_token_hash("subject-token"),
+    })?;
     let claims = verify_assertion(
         &token,
         &signer.public_jwks(),
@@ -196,27 +195,25 @@ fn assertion_verification_requires_subject_binding() {
             require_subject_binding: true,
             key_binding_registry: None,
         },
-    )
-    .unwrap();
+    )?;
     assert_eq!(claims.sub, "chat-mcp");
     assert!(claims.sub_tok_hash.is_some());
+    Ok(())
 }
 
 #[test]
-fn rfc7523_assertion_audience_is_always_validated() {
-    let signer = signer();
+fn rfc7523_assertion_audience_is_always_validated() -> TestResult {
+    let signer = signer()?;
     let issued_at = now_unix();
-    let token = signer
-        .sign_json_claims(&AssertionWireClaims {
-            iss: "https://sts.example".to_string(),
-            sub: "https://sts.example".to_string(),
-            aud: "https://attacker.example/token".to_string(),
-            exp: issued_at + 600,
-            iat: issued_at,
-            jti: "jti-audience-bypass".to_string(),
-            sub_tok_hash: subject_token_hash("subject-token"),
-        })
-        .expect("sign");
+    let token = signer.sign_json_claims(&AssertionWireClaims {
+        iss: "https://sts.example".to_string(),
+        sub: "https://sts.example".to_string(),
+        aud: "https://attacker.example/token".to_string(),
+        exp: issued_at + 600,
+        iat: issued_at,
+        jti: "jti-audience-bypass".to_string(),
+        sub_tok_hash: subject_token_hash("subject-token"),
+    })?;
 
     let err = match verify_assertion(
         &token,
@@ -234,10 +231,11 @@ fn rfc7523_assertion_audience_is_always_validated() {
             key_binding_registry: None,
         },
     ) {
-        Ok(_) => panic!("assertion with wrong audience was accepted"),
+        Ok(_) => return Err("assertion with wrong audience was accepted".into()),
         Err(err) => err,
     };
     assert_eq!(err.kind, VerifyErrorKind::InvalidAudience);
+    Ok(())
 }
 
 // Regression test for #150: per RFC 7523 §3 item 1 the assertion `iss` must
@@ -250,20 +248,18 @@ fn rfc7523_assertion_audience_is_always_validated() {
 // silently. Trust is bound by iss==sub + audience + (in prod) the key-binding
 // registry and the client/actor allowlist — not by issuer equality.
 #[test]
-fn rfc7523_assertion_iss_need_not_equal_configured_issuer() {
-    let signer = signer();
+fn rfc7523_assertion_iss_need_not_equal_configured_issuer() -> TestResult {
+    let signer = signer()?;
     let issued_at = now_unix();
-    let token = signer
-        .sign_json_claims(&AssertionWireClaims {
-            iss: "chat-mcp".to_string(),
-            sub: "chat-mcp".to_string(),
-            aud: "https://sts.example/token".to_string(),
-            exp: issued_at + 600,
-            iat: issued_at,
-            jti: "jti-iss-not-as".to_string(),
-            sub_tok_hash: subject_token_hash("subject-token"),
-        })
-        .expect("sign");
+    let token = signer.sign_json_claims(&AssertionWireClaims {
+        iss: "chat-mcp".to_string(),
+        sub: "chat-mcp".to_string(),
+        aud: "https://sts.example/token".to_string(),
+        exp: issued_at + 600,
+        iat: issued_at,
+        jti: "jti-iss-not-as".to_string(),
+        sub_tok_hash: subject_token_hash("subject-token"),
+    })?;
     let claims = verify_assertion(
         &token,
         &signer.public_jwks(),
@@ -280,10 +276,10 @@ fn rfc7523_assertion_iss_need_not_equal_configured_issuer() {
             require_subject_binding: true,
             key_binding_registry: None,
         },
-    )
-    .expect("RFC 7523 does not require iss == configured AS issuer");
+    )?;
     assert_eq!(claims.iss, "chat-mcp");
     assert_ne!(claims.iss, "https://sts.example/");
+    Ok(())
 }
 
 // Regression test for #136: an assertion with iat = i64::MIN must NOT bypass
@@ -318,22 +314,20 @@ fn assertion_lifetime_rejects_iat_underflow_overflow_attack() {
 // (AssertionClaims had no nbf field; the verify path passed None). This drives
 // the real verify_assertion path end to end.
 #[test]
-fn rfc7523_assertion_with_future_nbf_is_rejected() {
-    let signer = signer();
+fn rfc7523_assertion_with_future_nbf_is_rejected() -> TestResult {
+    let signer = signer()?;
     let issued_at = now_unix();
-    let token = signer
-        .sign_json_claims(&AssertionWireClaimsWithNbf {
-            iss: "chat-mcp".to_string(),
-            sub: "chat-mcp".to_string(),
-            aud: "https://sts.example/token".to_string(),
-            exp: issued_at + 600,
-            // not valid for another hour — well beyond clock_skew_leeway (30s)
-            nbf: issued_at + 3600,
-            iat: issued_at,
-            jti: "jti-future-nbf".to_string(),
-            sub_tok_hash: subject_token_hash("subject-token"),
-        })
-        .expect("sign");
+    let token = signer.sign_json_claims(&AssertionWireClaimsWithNbf {
+        iss: "chat-mcp".to_string(),
+        sub: "chat-mcp".to_string(),
+        aud: "https://sts.example/token".to_string(),
+        exp: issued_at + 600,
+        // not valid for another hour — well beyond clock_skew_leeway (30s)
+        nbf: issued_at + 3600,
+        iat: issued_at,
+        jti: "jti-future-nbf".to_string(),
+        sub_tok_hash: subject_token_hash("subject-token"),
+    })?;
     let result = verify_assertion(
         &token,
         &signer.public_jwks(),
@@ -349,26 +343,25 @@ fn rfc7523_assertion_with_future_nbf_is_rejected() {
     );
     let err = result.expect_err("assertion with a future nbf must not be accepted");
     assert_eq!(err.kind, VerifyErrorKind::InvalidLifetime);
+    Ok(())
 }
 
 // Regression guard for #175: a past `nbf` (already valid) must still pass, so the
 // fix only rejects not-yet-valid assertions and does not break normal ones.
 #[test]
-fn rfc7523_assertion_with_past_nbf_is_accepted() {
-    let signer = signer();
+fn rfc7523_assertion_with_past_nbf_is_accepted() -> TestResult {
+    let signer = signer()?;
     let issued_at = now_unix();
-    let token = signer
-        .sign_json_claims(&AssertionWireClaimsWithNbf {
-            iss: "chat-mcp".to_string(),
-            sub: "chat-mcp".to_string(),
-            aud: "https://sts.example/token".to_string(),
-            exp: issued_at + 600,
-            nbf: issued_at - 60, // already valid
-            iat: issued_at,
-            jti: "jti-past-nbf".to_string(),
-            sub_tok_hash: subject_token_hash("subject-token"),
-        })
-        .expect("sign");
+    let token = signer.sign_json_claims(&AssertionWireClaimsWithNbf {
+        iss: "chat-mcp".to_string(),
+        sub: "chat-mcp".to_string(),
+        aud: "https://sts.example/token".to_string(),
+        exp: issued_at + 600,
+        nbf: issued_at - 60, // already valid
+        iat: issued_at,
+        jti: "jti-past-nbf".to_string(),
+        sub_tok_hash: subject_token_hash("subject-token"),
+    })?;
     verify_assertion(
         &token,
         &signer.public_jwks(),
@@ -381,8 +374,8 @@ fn rfc7523_assertion_with_past_nbf_is_accepted() {
             require_subject_binding: true,
             key_binding_registry: None,
         },
-    )
-    .expect("assertion with a past nbf is already valid and must be accepted");
+    )?;
+    Ok(())
 }
 
 // Regression test for #136: validate_time_window must not wrap on an extreme exp.

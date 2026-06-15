@@ -1,6 +1,8 @@
 use super::*;
 use crate::policy::{load_target_policy_from_source, parse_impersonation_policy};
 
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
 #[test]
 fn missing_issuer_is_rejected() {
     let source = ConfigSource::from_pairs([
@@ -12,14 +14,15 @@ fn missing_issuer_is_rejected() {
 }
 
 #[test]
-fn target_policy_defaults_to_empty() {
+fn target_policy_defaults_to_empty() -> TestResult {
     let source = ConfigSource::from_pairs([
         ("IDP_ISSUER", "https://issuer.example"),
         ("EXPECTED_SUBJECT_AUD", "api://obo"),
         ("ACTOR_IDS", "chat-mcp"),
     ]);
-    let policy = load_target_policy_from_source(&source).expect("policy");
+    let policy = load_target_policy_from_source(&source)?;
     assert!(policy.targets.is_empty());
+    Ok(())
 }
 
 #[test]
@@ -38,17 +41,18 @@ fn target_policy_rejects_scalar_scopes() {
 }
 
 #[test]
-fn target_policy_parses_pqc_signing_capabilities() {
+fn target_policy_parses_pqc_signing_capabilities() -> TestResult {
     let source = ConfigSource::from_pairs([(
         "TARGET_POLICY_JSON",
         r#"{"api://pqc-vpn":{"scopes":["vpn.connect"],"accepted_token_signing_algs":["ML-DSA-65","RS256"],"pqc_required":true}}"#,
     )]);
-    let policy = load_target_policy_from_source(&source).expect("policy");
-    let entry = policy.get("api://pqc-vpn").expect("target");
+    let policy = load_target_policy_from_source(&source)?;
+    let entry = policy.get("api://pqc-vpn").ok_or("target missing")?;
     assert!(entry.allowed_scopes.contains("vpn.connect"));
     assert!(entry.accepted_token_signing_algs.contains("ML-DSA-65"));
     assert!(entry.accepted_token_signing_algs.contains("RS256"));
     assert!(entry.pqc_required);
+    Ok(())
 }
 
 #[test]
@@ -62,29 +66,31 @@ fn target_policy_rejects_invalid_pqc_signing_capabilities() {
 }
 
 #[test]
-fn impersonation_policy_parses_targets_and_subjects() {
+fn impersonation_policy_parses_targets_and_subjects() -> TestResult {
     let source = ConfigSource::from_pairs([(
         "IMPERSONATION_POLICY_JSON",
         r#"{"chat-mcp":{"targets":["api://tool"],"subjects":["alice@example.com"]}}"#,
     )]);
-    let policy = parse_impersonation_policy(&source).expect("policy");
-    let entry = policy.clients.get("chat-mcp").expect("entry");
+    let policy = parse_impersonation_policy(&source)?;
+    let entry = policy.clients.get("chat-mcp").ok_or("entry missing")?;
     assert!(entry.targets.allows("api://tool"));
     assert!(!entry.targets.allows("api://other"));
     assert!(entry.subjects.allows("alice@example.com"));
     assert!(!entry.subjects.allows("bob@example.com"));
+    Ok(())
 }
 
 #[test]
-fn impersonation_policy_parses_star_subjects() {
+fn impersonation_policy_parses_star_subjects() -> TestResult {
     let source = ConfigSource::from_pairs([(
         "IMPERSONATION_POLICY_JSON",
         r#"{"chat-mcp":{"targets":["api://tool"],"subjects":"*"}}"#,
     )]);
-    let policy = parse_impersonation_policy(&source).expect("policy");
-    let entry = policy.clients.get("chat-mcp").expect("entry");
+    let policy = parse_impersonation_policy(&source)?;
+    let entry = policy.clients.get("chat-mcp").ok_or("entry missing")?;
     assert!(entry.targets.allows("api://tool"));
     assert!(entry.subjects.allows("anyone@example.com"));
+    Ok(())
 }
 
 #[test]
@@ -95,7 +101,7 @@ fn impersonation_policy_rejects_invalid_entry_type() {
 }
 
 #[test]
-fn runtime_config_loads_a_minimal_valid_env() {
+fn runtime_config_loads_a_minimal_valid_env() -> TestResult {
     let source = ConfigSource::from_pairs([
         ("IDP_ISSUER", "https://issuer.example/oauth2/default"),
         ("EXPECTED_SUBJECT_AUD", "api://obo"),
@@ -105,7 +111,7 @@ fn runtime_config_loads_a_minimal_valid_env() {
             r#"{"api://chat-mcp":{"allowed_scopes":["chat.read"],"default_scopes":["chat.read"]}}"#,
         ),
     ]);
-    let cfg = RuntimeConfig::from_source(&source).expect("config");
+    let cfg = RuntimeConfig::from_source(&source)?;
     assert_eq!(cfg.idp_issuer, "https://issuer.example/oauth2/default");
     assert!(cfg.expected_subject_aud.contains("api://obo"));
     assert_eq!(cfg.actor_id, "chat-mcp");
@@ -123,10 +129,11 @@ fn runtime_config_loads_a_minimal_valid_env() {
     assert!(cfg.sts_signing_public_jwks_file.is_none());
     assert!(cfg.mock_external_signer_key_file.is_none());
     assert_eq!(cfg.replay_backend, ReplayBackend::Memory);
+    Ok(())
 }
 
 #[test]
-fn runtime_config_allows_explicit_classical_compatibility_override() {
+fn runtime_config_allows_explicit_classical_compatibility_override() -> TestResult {
     let source = ConfigSource::from_pairs([
         ("IDP_ISSUER", "https://issuer.example/oauth2/default"),
         ("EXPECTED_SUBJECT_AUD", "api://obo"),
@@ -138,17 +145,18 @@ fn runtime_config_allows_explicit_classical_compatibility_override() {
         ("STS_ALLOW_NON_PQC_INBOUND", "true"),
         ("STS_INBOUND_ASSERTION_ALGS", "RS256"),
     ]);
-    let cfg = RuntimeConfig::from_source(&source).expect("config");
+    let cfg = RuntimeConfig::from_source(&source)?;
     assert_eq!(cfg.sts_signing_alg, "RS256");
     assert!(!cfg.pqc_preferred);
     assert!(cfg.allow_non_pqc);
     assert!(!cfg.inbound_pqc_preferred);
     assert!(cfg.allow_non_pqc_inbound);
     assert_eq!(cfg.inbound_assertion_algs, vec!["RS256"]);
+    Ok(())
 }
 
 #[test]
-fn runtime_config_pqc_preferred_defaults_to_no_non_pqc_downgrade() {
+fn runtime_config_pqc_preferred_defaults_to_no_non_pqc_downgrade() -> TestResult {
     let source = ConfigSource::from_pairs([
         ("IDP_ISSUER", "https://issuer.example/oauth2/default"),
         ("EXPECTED_SUBJECT_AUD", "api://obo"),
@@ -156,14 +164,15 @@ fn runtime_config_pqc_preferred_defaults_to_no_non_pqc_downgrade() {
         ("STS_PQC_PREFERRED", "true"),
         ("STS_PQC_PREFERRED_ALGS", "ML-DSA-87,ML-DSA-65"),
     ]);
-    let cfg = RuntimeConfig::from_source(&source).expect("config");
+    let cfg = RuntimeConfig::from_source(&source)?;
     assert!(cfg.pqc_preferred);
     assert!(!cfg.allow_non_pqc);
     assert_eq!(cfg.pqc_preferred_algs, vec!["ML-DSA-87", "ML-DSA-65"]);
+    Ok(())
 }
 
 #[test]
-fn runtime_config_can_explicitly_allow_non_pqc_fallback() {
+fn runtime_config_can_explicitly_allow_non_pqc_fallback() -> TestResult {
     let source = ConfigSource::from_pairs([
         ("IDP_ISSUER", "https://issuer.example/oauth2/default"),
         ("EXPECTED_SUBJECT_AUD", "api://obo"),
@@ -171,13 +180,14 @@ fn runtime_config_can_explicitly_allow_non_pqc_fallback() {
         ("STS_PQC_PREFERRED", "true"),
         ("STS_ALLOW_NON_PQC", "true"),
     ]);
-    let cfg = RuntimeConfig::from_source(&source).expect("config");
+    let cfg = RuntimeConfig::from_source(&source)?;
     assert!(cfg.pqc_preferred);
     assert!(cfg.allow_non_pqc);
+    Ok(())
 }
 
 #[test]
-fn runtime_config_parses_pqc_inbound_assertion_policy() {
+fn runtime_config_parses_pqc_inbound_assertion_policy() -> TestResult {
     let source = ConfigSource::from_pairs([
         ("IDP_ISSUER", "https://issuer.example/oauth2/default"),
         ("EXPECTED_SUBJECT_AUD", "api://obo"),
@@ -185,10 +195,11 @@ fn runtime_config_parses_pqc_inbound_assertion_policy() {
         ("STS_ALLOW_NON_PQC_INBOUND", "true"),
         ("STS_INBOUND_ASSERTION_ALGS", "ML-DSA-65,RS256,ML-DSA-65"),
     ]);
-    let cfg = RuntimeConfig::from_source(&source).expect("config");
+    let cfg = RuntimeConfig::from_source(&source)?;
     assert!(cfg.inbound_pqc_preferred);
     assert!(cfg.allow_non_pqc_inbound);
     assert_eq!(cfg.inbound_assertion_algs, vec!["ML-DSA-65", "RS256"]);
+    Ok(())
 }
 
 #[test]
@@ -206,7 +217,7 @@ fn runtime_config_rejects_rs256_inbound_without_explicit_compatibility() {
 }
 
 #[test]
-fn runtime_config_parses_external_signing_metadata() {
+fn runtime_config_parses_external_signing_metadata() -> TestResult {
     let source = ConfigSource::from_pairs([
         ("IDP_ISSUER", "https://issuer.example/oauth2/default"),
         ("EXPECTED_SUBJECT_AUD", "api://obo"),
@@ -216,7 +227,7 @@ fn runtime_config_parses_external_signing_metadata() {
         ("STS_SIGNING_PUBLIC_JWKS_FILE", "/run/sts/signing-public.json"),
         ("STS_MOCK_EXTERNAL_SIGNER_KEY_FILE", "/run/sts/mock-private.json"),
     ]);
-    let cfg = RuntimeConfig::from_source(&source).expect("config");
+    let cfg = RuntimeConfig::from_source(&source)?;
     assert_eq!(cfg.sts_signing_provider, "mock-external");
     assert_eq!(cfg.our_kid, "external-kid-1");
     assert_eq!(
@@ -227,6 +238,7 @@ fn runtime_config_parses_external_signing_metadata() {
         cfg.mock_external_signer_key_file,
         Some(PathBuf::from("/run/sts/mock-private.json"))
     );
+    Ok(())
 }
 
 #[test]
@@ -238,17 +250,18 @@ fn replay_backend_file_requires_directory() {
 }
 
 #[test]
-fn replay_backend_file_parses_directory() {
+fn replay_backend_file_parses_directory() -> TestResult {
     let source = ConfigSource::from_pairs([
         ("STS_REPLAY_BACKEND", "file"),
         ("STS_REPLAY_DIR", "/var/lib/qumint-sts/replay"),
     ]);
-    let backend = parse_replay_backend(&source).expect("backend");
+    let backend = parse_replay_backend(&source)?;
     assert_eq!(backend, ReplayBackend::File { dir: PathBuf::from("/var/lib/qumint-sts/replay") });
+    Ok(())
 }
 
 #[test]
-fn runtime_config_parses_replay_backend_from_full_config() {
+fn runtime_config_parses_replay_backend_from_full_config() -> TestResult {
     let source = ConfigSource::from_pairs([
         ("IDP_ISSUER", "https://issuer.example/oauth2/default"),
         ("EXPECTED_SUBJECT_AUD", "api://obo"),
@@ -256,11 +269,12 @@ fn runtime_config_parses_replay_backend_from_full_config() {
         ("STS_REPLAY_BACKEND", "file"),
         ("STS_REPLAY_DIR", "/var/lib/qumint-sts/replay"),
     ]);
-    let cfg = RuntimeConfig::from_source(&source).expect("config");
+    let cfg = RuntimeConfig::from_source(&source)?;
     assert_eq!(
         cfg.replay_backend,
         ReplayBackend::File { dir: PathBuf::from("/var/lib/qumint-sts/replay") }
     );
+    Ok(())
 }
 
 fn minimal_source_with_sts_issuer(issuer: &str) -> ConfigSource {
@@ -284,15 +298,15 @@ fn runtime_config_rejects_unsafe_sts_issuer_components() {
 }
 
 #[test]
-fn runtime_config_canonicalizes_https_and_loopback_http_sts_issuers() {
+fn runtime_config_canonicalizes_https_and_loopback_http_sts_issuers() -> TestResult {
     for (raw, expected) in [
         ("https://sts.example/", "https://sts.example"),
         ("http://localhost:8888/", "http://localhost:8888"),
         ("http://127.0.0.1:9000/", "http://127.0.0.1:9000"),
         ("http://[::1]:9000/", "http://[::1]:9000"),
     ] {
-        let cfg = RuntimeConfig::from_source(&minimal_source_with_sts_issuer(raw))
-            .expect("safe issuer must load");
+        let cfg = RuntimeConfig::from_source(&minimal_source_with_sts_issuer(raw))?;
         assert_eq!(cfg.our_issuer, expected);
     }
+    Ok(())
 }
