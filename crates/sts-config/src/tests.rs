@@ -1,4 +1,5 @@
 use super::*;
+use crate::policy::{load_target_policy_from_source, parse_impersonation_policy};
 
 #[test]
 fn missing_issuer_is_rejected() {
