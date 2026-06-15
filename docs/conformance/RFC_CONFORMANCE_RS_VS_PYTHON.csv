@@ -1,4 +1,4 @@
-RFC,Section,Requirement,qumint Status,sts-delegate Status,RS Evidence (File:Line),Python Evidence (File:Line),Gap Analysis
+RFC,Section,Requirement,qumint-sts Status,sts-delegate Status,RS Evidence (File:Line),Python Evidence (File:Line),Gap Analysis
 8693,Token Exchange,Subject token validation,Implemented,Implemented,crates/sts-verify/src/lib.rs:100-200,sts_delegate/application/service.py:100-150,✅ SAME
 8693,Audience binding,Token MUST include aud claim matching audience,"Partial (parsed, not in token)","Partial (parsed, not in token)",crates/sts-http/src/lib.rs:1040-1060,sts_delegate/service.py:200-250,✅ SAME
 8693,Delegation mode,Token MUST have sub + act claims,Implemented,Implemented,crates/sts-core/src/lib.rs:150-200,sts_delegate/domain/payload.py:50-100,✅ SAME

@@ -24,10 +24,10 @@ const JWT_TOKEN_TYPE: &str = "urn:ietf:params:oauth:token-type:jwt";
 const CLIENT_ASSERTION_TYPE: &str = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
 const DEFAULT_STS_SIGNING_ALG: &str = "ML-DSA-65";
 
-/// Operator/runtime CLI for `qumint`.
+/// Operator/runtime CLI for `qumint-sts`.
 #[derive(Debug, Parser)]
-#[command(name = "qumint")]
-#[command(about = "Operate and validate the QuMint runtime")]
+#[command(name = "qumint-sts")]
+#[command(about = "Operate and validate the QuMint STS runtime")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -436,9 +436,9 @@ fn run_pqc_preflight() -> Result<String, CliError> {
                 .map_err(|err| sanitize_oauth_text(&err.to_string()))?;
                 let token = signer
                     .sign_json_claims(&serde_json::json!({
-                        "iss": "urn:qumint:pqc-preflight",
+                        "iss": "urn:qumint-sts:pqc-preflight",
                         "sub": "preflight",
-                        "aud": "urn:qumint:pqc-preflight",
+                        "aud": "urn:qumint-sts:pqc-preflight",
                         "iat": 1,
                         "exp": 2
                     }))
@@ -1983,7 +1983,7 @@ mod tests {
 
     #[test]
     fn parser_accepts_explicit_jwks_inspect_command() {
-        let cli = Cli::try_parse_from(["qumint", "jwks", "inspect", "--file", "jwks.json"])
+        let cli = Cli::try_parse_from(["qumint-sts", "jwks", "inspect", "--file", "jwks.json"])
             .expect("parse jwks inspect");
 
         match cli.command {
@@ -1997,7 +1997,7 @@ mod tests {
     #[test]
     fn parser_accepts_explicit_key_rotate_command() {
         let cli = Cli::try_parse_from([
-            "qumint",
+            "qumint-sts",
             "key",
             "rotate",
             "--key-file",
@@ -2020,7 +2020,7 @@ mod tests {
 
     #[test]
     fn parser_accepts_dpop_key_generate_command() {
-        let cli = Cli::try_parse_from(["qumint", "dpop", "key", "generate", "--out", "dpop.json"])
+        let cli = Cli::try_parse_from(["qumint-sts", "dpop", "key", "generate", "--out", "dpop.json"])
             .expect("parse dpop key generate");
 
         match cli.command {
@@ -2035,7 +2035,7 @@ mod tests {
 
     #[test]
     fn parser_accepts_pqc_preflight_command() {
-        let cli = Cli::try_parse_from(["qumint", "pqc", "preflight"]).expect("parse pqc preflight");
+        let cli = Cli::try_parse_from(["qumint-sts", "pqc", "preflight"]).expect("parse pqc preflight");
         match cli.command {
             Command::Pqc { command: PqcCommand::Preflight } => {}
             other => panic!("unexpected command: {other:?}"),
@@ -2045,7 +2045,7 @@ mod tests {
     #[test]
     fn parser_accepts_pqc_key_generate_command() {
         let cli = Cli::try_parse_from([
-            "qumint",
+            "qumint-sts",
             "pqc",
             "key",
             "generate",
@@ -2075,7 +2075,7 @@ mod tests {
     #[test]
     fn parser_accepts_pqc_key_rotate_command() {
         let cli = Cli::try_parse_from([
-            "qumint",
+            "qumint-sts",
             "pqc",
             "key",
             "rotate",
@@ -2102,7 +2102,7 @@ mod tests {
     #[test]
     fn parser_accepts_token_verify_command() {
         let cli = Cli::try_parse_from([
-            "qumint",
+            "qumint-sts",
             "token",
             "verify",
             "--token-file",
@@ -2372,7 +2372,7 @@ mod tests {
     #[test]
     fn parser_accepts_exchange_command() {
         let cli = Cli::try_parse_from([
-            "qumint",
+            "qumint-sts",
             "exchange",
             "--sts-url",
             "http://127.0.0.1:8888/tenant1",

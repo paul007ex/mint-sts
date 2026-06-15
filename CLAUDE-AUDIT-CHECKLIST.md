@@ -1,6 +1,6 @@
-# CLAUDE-AUDIT-CHECKLIST.md — qumint
+# CLAUDE-AUDIT-CHECKLIST.md — qumint-sts
 
-**Repository:** qumint (Rust OAuth 2.1 STS, RFC 8693 token exchange)  
+**Repository:** qumint-sts (Rust OAuth 2.1 STS, RFC 8693 token exchange)  
 **Last Updated:** 2026-06-13  
 **Maintainer:** Paul Volosen
 

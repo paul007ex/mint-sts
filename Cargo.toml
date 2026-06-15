@@ -13,13 +13,13 @@ resolver = "2"
 
 [workspace.package]
 authors = ["Paul Volosen <paulvolosen@gmail.com>"]
-description = "QuMint — post-quantum OAuth 2.1 Security Token Service (RFC 8693 token exchange)"
+description = "QuMint STS — post-quantum OAuth 2.1 Security Token Service (RFC 8693 token exchange)"
 edition = "2024"
 license = "LicenseRef-Elastic-2.0"
 license-file = "LICENSE"
 publish = false
 readme = "README.md"
-repository = "https://github.com/paul007ex/qumint"
+repository = "https://github.com/paul007ex/qumint-sts"
 version = "0.1.0"
 
 [workspace.lints.clippy]

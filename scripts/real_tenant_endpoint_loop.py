@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run redacted real-tenant endpoint checks for qumint coordination."""
+"""Run redacted real-tenant endpoint checks for qumint-sts coordination."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ SECRET_QUERY_RE = re.compile(
 BEARER_RE = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+")
 JWT_RE = re.compile(r"\b[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\b")
 MCP_TOOL_PROBES = {
-    "chat-mcp": ("say", {"message": "hello from qumint canary"}),
+    "chat-mcp": ("say", {"message": "hello from qumint-sts canary"}),
     "databricks-mcp": ("run_sql_query", {"sql": "SELECT 1"}),
     "servicenow-mcp": ("list_incidents", {}),
 }
@@ -422,7 +422,7 @@ def check_mcp(
                 {
                     "protocolVersion": "2025-06-18",
                     "capabilities": {},
-                    "clientInfo": {"name": "qumint-canary", "version": "0"},
+                    "clientInfo": {"name": "qumint-sts-canary", "version": "0"},
                 },
             )
             tools_status = mcp_rpc(url, authorization, "tools/list")

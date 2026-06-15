@@ -1,4 +1,4 @@
-RFC,Title,Total Requirements,qumint Status,sts-delegate Status,Applies To Both?
+RFC,Title,Total Requirements,qumint-sts Status,sts-delegate Status,Applies To Both?
 RFC 7009,Token Revocation,12,See detailed report,See detailed report,Yes
 RFC 7523,JWT Bearer Client Authentication,25,See detailed report,See detailed report,Yes
 RFC 8414,Authorization Server Metadata,18,See detailed report,See detailed report,Yes

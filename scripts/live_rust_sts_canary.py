@@ -46,7 +46,7 @@ MCP_TARGET_SPECS = {
     "servicenow-mcp": ("api://servicenow-mcp", "servicenow.read"),
 }
 MCP_TOOL_PROBES = {
-    "chat-mcp": ("say", {"message": "hello from qumint PQC canary"}),
+    "chat-mcp": ("say", {"message": "hello from qumint-sts PQC canary"}),
     "databricks-mcp": ("run_sql_query", {"sql": "SELECT 1"}),
     "servicenow-mcp": ("list_incidents", {}),
 }

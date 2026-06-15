@@ -32,7 +32,7 @@ Current checksums and SBOMs:
 ```bash
 release_tag=v0.1.0
 gh release download "$release_tag" \
-  --repo paul007ex/qumint \
+  --repo paul007ex/qumint-sts \
   --pattern 'sts-cli-*.tar.gz' \
   --pattern 'sts-cli-*.spdx.json' \
   --pattern SHA256SUMS
@@ -44,11 +44,11 @@ Hosted artifact attestations:
 
 ```bash
 gh attestation verify sts-cli-*.tar.gz \
-  --repo paul007ex/qumint \
-  --cert-identity-regex 'https://github.com/paul007ex/qumint/.github/workflows/release.yml@refs/tags/.*'
+  --repo paul007ex/qumint-sts \
+  --cert-identity-regex 'https://github.com/paul007ex/qumint-sts/.github/workflows/release.yml@refs/tags/.*'
 gh attestation verify sts-cli-*.spdx.json \
-  --repo paul007ex/qumint \
-  --cert-identity-regex 'https://github.com/paul007ex/qumint/.github/workflows/release.yml@refs/tags/.*'
+  --repo paul007ex/qumint-sts \
+  --cert-identity-regex 'https://github.com/paul007ex/qumint-sts/.github/workflows/release.yml@refs/tags/.*'
 ```
 
 Local archives cannot prove hosted workflow identity. Use the checksum and SBOM for

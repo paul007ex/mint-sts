@@ -1,6 +1,6 @@
 # RFC 8693 Audit — Tester Quick Start
 
-**Goal:** Run real curl tests against Okta + QuMint, capture results in XLSX  
+**Goal:** Run real curl tests against Okta + QuMint STS, capture results in XLSX  
 **Time:** ~30 minutes  
 **Skill:** Bash + curl (no coding required)
 
@@ -10,7 +10,7 @@
 
 ### 1. Start STS
 ```bash
-cd /Users/Shared/claude/qumint
+cd /Users/Shared/claude/BreachSAFE-Quantum-Platform/qumint-sts
 cargo run --release
 # Wait for "Listening on http://127.0.0.1:8080"
 ```

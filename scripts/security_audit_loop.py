@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the qumint secure Rust audit loop."""
+"""Run the qumint-sts secure Rust audit loop."""
 
 from __future__ import annotations
 

@@ -4,7 +4,7 @@ output "namespace" {
 }
 
 output "service_name" {
-  description = "ClusterIP service name for qumint."
+  description = "ClusterIP service name for qumint-sts."
   value       = kubernetes_service_v1.this.metadata[0].name
 }
 

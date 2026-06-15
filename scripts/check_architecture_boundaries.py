@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the qumint crate dependency boundary."""
+"""Check the qumint-sts crate dependency boundary."""
 
 from __future__ import annotations
 

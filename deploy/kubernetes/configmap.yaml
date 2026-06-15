@@ -1,14 +1,14 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: qumint-config
-  namespace: qumint
+  name: qumint-sts-config
+  namespace: qumint-sts
   labels:
-    app.kubernetes.io/name: qumint
+    app.kubernetes.io/name: qumint-sts
 data:
   IDP_ISSUER: "https://idp.invalid/"
   EXPECTED_SUBJECT_AUD: "api://chat-mcp"
-  OBO_STS_ISSUER: "https://qumint.invalid"
+  OBO_STS_ISSUER: "https://qumint-sts.invalid"
   ACTOR_IDS: "chat-mcp"
   STS_TOKEN_EXCHANGE_MODE: "delegation"
   STS_HTTP_ADDR: "0.0.0.0:8888"

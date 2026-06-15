@@ -1,6 +1,6 @@
 # RFC Conformance Audit — Index
 
-**QuMint** — RFC 8693/9449/7523 Compliance  
+**QuMint STS** — RFC 8693/9449/7523 Compliance  
 **Date:** 2026-06-13  
 **Status:** ✅ Complete
 
@@ -36,7 +36,7 @@ Each XLSX follows the same format:
 | **§** | RFC section |
 | **Requirement** | What the RFC requires (exact language) |
 | **Party (RFC)** | Who must implement (per RFC 6749/8693/9449/7523 normative text) |
-| **Scope** | `IN` = QuMint (audited); `OUT` = Client/Resource Server (not audited) |
+| **Scope** | `IN` = QuMint STS (audited); `OUT` = Client/Resource Server (not audited) |
 | **Status** | ✅ Implemented / ⚠️ Partial (gap found) / ❌ Not Implemented / N/A (out of scope) |
 | **Evidence (File:Line)** | Where in the code it's enforced |
 | **Test/Validation** | How to test / curl example / test result |
@@ -48,7 +48,7 @@ Each XLSX follows the same format:
 ### Authorization Server (STS)
 **RFC 6749 §1.1:** "The authorization server is the server issuing access tokens."  
 **RFC 8693 §1:** "Authorization servers acting in the role of an STS."  
-**= QuMint (us)**
+**= QuMint STS (us)**
 
 ### Client
 **RFC 6749 §1.2:** "An application making protected resource requests."  

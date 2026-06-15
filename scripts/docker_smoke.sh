@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-image="${1:-qumint:local}"
+image="${1:-qumint-sts:local}"
 
 docker run --rm "$image" --help >/dev/null
 

@@ -1,19 +1,19 @@
 variable "namespace" {
-  description = "Kubernetes namespace for qumint."
+  description = "Kubernetes namespace for qumint-sts."
   type        = string
-  default     = "qumint"
+  default     = "qumint-sts"
 }
 
 variable "name" {
   description = "Base Kubernetes resource name."
   type        = string
-  default     = "qumint"
+  default     = "qumint-sts"
 }
 
 variable "image" {
   description = "Container image for sts-cli serve."
   type        = string
-  default     = "qumint:local"
+  default     = "qumint-sts:local"
 }
 
 variable "replicas" {
@@ -98,5 +98,5 @@ variable "ingress_host" {
 variable "ingress_tls_secret_name" {
   description = "TLS secret for ingress_host."
   type        = string
-  default     = "qumint-tls"
+  default     = "qumint-sts-tls"
 }

@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! JOSE/JWK/JWKS, signing, and backend-selection crate for `qumint`.
+//! JOSE/JWK/JWKS, signing, and backend-selection crate for `qumint-sts`.
 //!
 //! This crate owns the signing surface and fail-closed backend selection. The
 //! default backend is RFC 9964 ML-DSA-65 when the default PQC feature is built.

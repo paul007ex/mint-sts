@@ -1,13 +1,13 @@
 # Kubernetes Reference Deployment
 
 This reference deployment is for issue #42. It is a starting point for running
-`qumint serve`; it is not a production hardening or high-availability claim.
+`qumint-sts serve`; it is not a production hardening or high-availability claim.
 
 The manifests keep runtime configuration and key material outside the image:
 
-- non-secret runtime values are supplied by `qumint-config`;
+- non-secret runtime values are supplied by `qumint-sts-config`;
 - private signing key and trust-anchor JWKS files are mounted from
-  `qumint-secrets`;
+  `qumint-sts-secrets`;
 - the container binds on `0.0.0.0:8888` inside the Pod, so the deployment sets
   `ALLOW_INSECURE_HTTP_BIND=true`; external traffic must terminate TLS before it
   reaches the Service;
@@ -31,7 +31,7 @@ kubectl apply -f deploy/kubernetes/configmap.yaml
 Create the secret from local files. Do not commit the rendered secret:
 
 ```bash
-kubectl -n qumint create secret generic qumint-secrets \
+kubectl -n qumint-sts create secret generic qumint-sts-secrets \
   --from-file=obo_sts_private_key.json=secrets/obo_sts_private_key.json \
   --from-file=actor_jwks.json=secrets/actor_jwks.json \
   --from-file=client_jwks.json=secrets/client_jwks.json \
@@ -46,7 +46,7 @@ If live IdP JWKS retrieval is intended instead of `IDP_JWKS_FILE`, remove the
 ```bash
 kubectl apply --dry-run=client -f deploy/kubernetes/
 kubectl apply -f deploy/kubernetes/
-kubectl -n qumint rollout status deployment/qumint
+kubectl -n qumint-sts rollout status deployment/qumint-sts
 ```
 
 ## Terraform Reference
@@ -64,7 +64,7 @@ terraform -chdir=deploy/terraform/kubernetes validate
 ## Smoke
 
 ```bash
-kubectl -n qumint port-forward service/qumint 8888:8888
+kubectl -n qumint-sts port-forward service/qumint-sts 8888:8888
 curl -fsS http://127.0.0.1:8888/.well-known/oauth-authorization-server
 curl -fsS http://127.0.0.1:8888/jwks
 ```

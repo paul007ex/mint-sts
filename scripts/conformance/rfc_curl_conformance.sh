@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# RFC / OIDC conformance pack for sts-delegate-rs — one curl test per requirement,
+# RFC / OIDC conformance pack for qumint-sts — one curl test per requirement,
 # run against a live server, classified pass/fail. Maps to docs/requirements ledger R-IDs.
 set -u
 STS="${STS:-http://127.0.0.1:18888}"
@@ -28,7 +28,7 @@ check() {
   RESULTS="$RESULTS|$id|$rfc|$verdict|$desc|"
 }
 
-echo "================ sts-delegate-rs RFC/OIDC conformance (live: $STS) ================"
+echo "================ qumint-sts RFC/OIDC conformance (live: $STS) ================"
 
 # --- Discovery / metadata (RFC 8414) ---
 check R-026 "8414" "Metadata issuer equals configured STS issuer" "\"issuer\":\"$STS\"" \

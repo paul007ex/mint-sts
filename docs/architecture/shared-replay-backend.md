@@ -12,7 +12,7 @@ later without changing the `ReplayStore` ownership boundary.
 ```text
 STS_REPLAY_BACKEND=memory
 STS_REPLAY_BACKEND=file
-STS_REPLAY_DIR=/var/lib/qumint/replay
+STS_REPLAY_DIR=/var/lib/qumint-sts/replay
 ```
 
 `memory` remains the local/single-replica default. `file` uses a shared POSIX

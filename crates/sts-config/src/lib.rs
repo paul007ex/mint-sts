@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Runtime configuration and target-policy loading for `QuMint`.
+//! Runtime configuration and target-policy loading for `QuMint STS`.
 //!
 //! This crate owns env parsing and deployment-owned authorization data loading.
 //! It is intentionally side-effect free at import time; callers opt into loading
@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use url::{Host, Url};
 
 const DEFAULT_ISSUER: &str = "http://localhost:8888/";
-const DEFAULT_KID: &str = "qumint-key-1";
+const DEFAULT_KID: &str = "qumint-sts-key-1";
 const DEFAULT_SECRETS_DIR: &str = "./secrets";
 const DEFAULT_HTTP_ADDR: &str = "127.0.0.1:8888";
 const DEFAULT_CLOCK_SKEW_LEEWAY: i64 = 30;
@@ -1284,10 +1284,10 @@ mod tests {
     fn replay_backend_file_parses_directory() {
         let source = ConfigSource::from_pairs([
             ("STS_REPLAY_BACKEND", "file"),
-            ("STS_REPLAY_DIR", "/var/lib/qumint/replay"),
+            ("STS_REPLAY_DIR", "/var/lib/qumint-sts/replay"),
         ]);
         let backend = parse_replay_backend(&source).expect("backend");
-        assert_eq!(backend, ReplayBackend::File { dir: PathBuf::from("/var/lib/qumint/replay") });
+        assert_eq!(backend, ReplayBackend::File { dir: PathBuf::from("/var/lib/qumint-sts/replay") });
     }
 
     #[test]
@@ -1297,12 +1297,12 @@ mod tests {
             ("EXPECTED_SUBJECT_AUD", "api://obo"),
             ("ACTOR_IDS", "chat-mcp"),
             ("STS_REPLAY_BACKEND", "file"),
-            ("STS_REPLAY_DIR", "/var/lib/qumint/replay"),
+            ("STS_REPLAY_DIR", "/var/lib/qumint-sts/replay"),
         ]);
         let cfg = RuntimeConfig::from_source(&source).expect("config");
         assert_eq!(
             cfg.replay_backend,
-            ReplayBackend::File { dir: PathBuf::from("/var/lib/qumint/replay") }
+            ReplayBackend::File { dir: PathBuf::from("/var/lib/qumint-sts/replay") }
         );
     }
 

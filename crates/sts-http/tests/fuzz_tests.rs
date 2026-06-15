@@ -1,4 +1,4 @@
-//! Comprehensive fuzzing and property-based testing against qumint.
+//! Comprehensive fuzzing and property-based testing against qumint-sts.
 //!
 //! This test suite focuses on edge cases, malformed inputs, and resource exhaustion
 //! to identify crash conditions and error handling gaps.

@@ -46,7 +46,7 @@ fi
 cat > "$stage_dir/INSTALL.md" <<EOF
 # sts-cli local archive
 
-Build source: qumint
+Build source: qumint-sts
 Version: $version
 Target: $target_triple
 Smoke: $smoke_status

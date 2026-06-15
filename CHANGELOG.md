@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to QuMint are documented here. Format loosely follows
+All notable changes to QuMint STS are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); this project is pre-1.0 and the
 public surface may still change.
 

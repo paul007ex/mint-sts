@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! HTTP surface for `qumint`.
+//! HTTP surface for `qumint-sts`.
 //!
 //! This crate owns route names, response headers, form parsing, and OAuth-shaped
 //! error rendering. Token policy, verification, replay, and signing remain in
@@ -1144,7 +1144,7 @@ async fn openapi() -> impl IntoResponse {
             serde_json::json!({
                 "openapi": "3.1.0",
                 "info": {
-                    "title": "qumint",
+                    "title": "qumint-sts",
                     "version": env!("CARGO_PKG_VERSION")
                 },
                 "paths": {}

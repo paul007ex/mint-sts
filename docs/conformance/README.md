@@ -1,4 +1,4 @@
-# RFC Conformance Audit — QuMint
+# RFC Conformance Audit — QuMint STS
 
 This directory contains comprehensive RFC-first conformance documentation for the QuMint STS implementation.
 
@@ -8,12 +8,12 @@ This directory contains comprehensive RFC-first conformance documentation for th
 - **`rfc-8693-9449-7523-conformance.xlsx`** — Master conformance matrix
   - 36+ RFC requirements mapped to code evidence
   - Each row shows: RFC section, requirement, **exact RFC party** (who must implement), scope (IN/OUT), status, file:line, test shape
-  - Scope column: `IN` = QuMint must implement; `OUT` = Client or Resource Server (not audited)
+  - Scope column: `IN` = QuMint STS must implement; `OUT` = Client or Resource Server (not audited)
   - **NEW:** Party column uses RFC 6749/8693/9449 exact normative language
 
 ### Definitions (Markdown)
 - **`RFC-6749-PARTY-DEFINITIONS.md`** — Normative party roles from OAuth 2.0 and extensions
-  - **Authorization Server (STS)** = QuMint = WE ARE THIS
+  - **Authorization Server (STS)** = QuMint STS = WE ARE THIS
   - **Client** = Agent/Gateway calling /token (caller)
   - **Resource Server (Relying Party)** = Your API endpoint
   - **Subject (Resource Owner)** = User (paulvo@example.com)
@@ -40,7 +40,7 @@ This directory contains comprehensive RFC-first conformance documentation for th
 2. Read **`RFC-6749-PARTY-DEFINITIONS.md`** to understand who is responsible for each requirement
 3. Filter by:
    - `Status` = "Partial" or "Not Impl" (gaps)
-   - `Scope` = "IN" (QuMint must do this)
+   - `Scope` = "IN" (QuMint STS must do this)
 4. Check code evidence (file:line) against actual source
 
 ### For Filing Bugs

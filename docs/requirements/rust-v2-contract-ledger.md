@@ -1,4 +1,4 @@
-# QuMint v2 Contract Requirements Ledger
+# QuMint STS v2 Contract Requirements Ledger
 
 Generated: 2026-06-12
 

@@ -8,7 +8,7 @@
 
 ## Context
 
-QuMint's protocol correctness is well covered: RFC conformance matrices exist for
+QuMint STS's protocol correctness is well covered: RFC conformance matrices exist for
 RFC 8693 / 9449 / 7523 / 9068 / 8414 / 8725, supply-chain provenance is strong
 (SPDX SBOM per artifact, sigstore build-provenance attestation, `cargo
 audit`/`deny`/`vet`/`geiger`, pinned tool versions), and the codebase is
@@ -19,7 +19,7 @@ protocol correctness and that block enterprise / regulated adoption:
 
 1. **Compliance frameworks are absent.** There is no Cloud Security Alliance
    (CSA) posture, no NIST control mapping, no FIPS-validated crypto module
-   boundary, and no SOC 2 readiness artifact. QuMint uses FIPS-204 (ML-DSA) and
+   boundary, and no SOC 2 readiness artifact. QuMint STS uses FIPS-204 (ML-DSA) and
    FIPS-203 (ML-KEM) *algorithms* but not a CMVP-*validated* module.
 2. **Distribution is incomplete and partly mis-tracked.** Distribution issues
    #35 (GHCR), #36 (Homebrew), #37 (crates.io) were closed as COMPLETED, but the
@@ -40,7 +40,7 @@ honest about the difference between *aspiration*, *approved-algorithm*, and
 ### Compliance (in priority order)
 
 1. **CSA CAIQ v4 self-assessment** (#195) — cheapest first signal; self-attested,
-   submission-ready for STAR Level 1. Many CAIQ domains are N/A because QuMint is
+   submission-ready for STAR Level 1. Many CAIQ domains are N/A because QuMint STS is
    an STS, not a full SaaS.
 2. **NIST SP 800-53 control mapping in OSCAL** (#196) — foundation for FedRAMP /
    agency sales. Controls may only be claimed for *implemented* features;
@@ -55,7 +55,7 @@ honest about the difference between *aspiration*, *approved-algorithm*, and
 ### Distribution (all channels)
 
 - **GHCR** — push signed, multi-arch images in release CI.
-- **Homebrew** — ship/verify the `paul007ex/qumint` tap formula referenced by README.
+- **Homebrew** — ship/verify the `paul007ex/qumint-sts` tap formula referenced by README.
 - **crates.io** — publish the public crates (revisit `publish = false`).
 - **PyPI** — PyO3 + maturin bindings (#166).
 - First action is reconciliation (#199): re-open or correct #35/#36/#37 so the
