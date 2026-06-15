@@ -136,8 +136,7 @@ fn exchange_delegation(
         }
     })?;
     let actor_claims = verify_actor_token(&state, actor_token, &request.subject_token)?;
-    validate_actor_identity(&state, &actor_claims)?;
-    gate_may_act(&exchange.subject_claims, &actor_claims)?;
+    apply_common_gates(&state, &exchange, &actor_claims, EffectiveExchangeMode::Delegation)?;
     let signing_decision = signing_decision_for_target(&state, &exchange.target)?;
 
     let now = unix_now();
@@ -217,6 +216,7 @@ fn exchange_impersonation(
     }
     let client_claims = exchange
         .client_claims
+        .as_ref()
         .ok_or_else(|| HttpError::invalid_client("impersonation requires client_assertion"))?;
     let Some(policy_entry) = state.config.impersonation_policy.clients.get(&client_claims.sub)
     else {
@@ -237,15 +237,11 @@ fn exchange_impersonation(
             exchange.subject_sub, client_claims.sub
         )));
     }
-    // RFC 8693 §4.4: if the subject token carries a `may_act` claim, it names the
-    // party the subject authorized to act on its behalf. In impersonation the
-    // acting party IS the authenticated client, so the client must satisfy
-    // `may_act` — otherwise the subject's explicit authorization is ignored.
-    gate_may_act(&exchange.subject_claims, &client_claims)?;
+    apply_common_gates(&state, &exchange, client_claims, EffectiveExchangeMode::Impersonation)?;
     let signing_decision = signing_decision_for_target(&state, &exchange.target)?;
 
     let now = unix_now();
-    record_client_assertion_replay(&state, &client_claims, now)?;
+    record_client_assertion_replay(&state, client_claims, now)?;
     if let Some(binding) = &exchange.dpop_binding {
         record_dpop_replay(&state, binding, now)?;
     }
@@ -712,6 +708,23 @@ fn validate_actor_identity(
     if actor_claims.iss != actor_claims.sub {
         return Err(HttpError::invalid_client("actor_token iss and sub must match"));
     }
+    Ok(())
+}
+
+/// Apply exchange-wide authorization gates shared by delegation and impersonation.
+///
+/// This keeps path-specific policy checks in the route handlers while making the
+/// RFC 8693 subject-authorized-actor check run through one helper on both paths.
+fn apply_common_gates(
+    state: &HttpState,
+    exchange: &VerifiedExchange,
+    acting_party: &AssertionClaims,
+    mode: EffectiveExchangeMode,
+) -> Result<(), HttpError> {
+    if mode == EffectiveExchangeMode::Delegation {
+        validate_actor_identity(state, acting_party)?;
+    }
+    gate_may_act(&exchange.subject_claims, acting_party)?;
     Ok(())
 }
 
