@@ -148,6 +148,11 @@ pub struct AssertionClaims {
     pub sub: String,
     pub aud: serde_json::Value,
     pub exp: i64,
+    /// RFC 7523 §3 item 5: optional, but once present the token MUST NOT be
+    /// accepted before this instant. Honored in the verify path (#175) to match
+    /// the subject-token path, which already enforces `nbf`.
+    #[serde(default)]
+    pub nbf: Option<i64>,
     pub iat: Option<i64>,
     pub jti: Option<String>,
     #[serde(default)]
@@ -440,7 +445,10 @@ fn verify_assertion_with_allowed_alg_refs(
             "assertion signing key does not belong to the claimed identity",
         ));
     }
-    validate_time_window(claims.exp, None, options.clock_skew_leeway)?;
+    // #175: honor a present `nbf` (RFC 7523 §3 item 5 — MUST NOT accept before it),
+    // matching the subject-token path. Absent `nbf` (the common case) stays None and
+    // imposes no not-before constraint, so existing assertions are unaffected.
+    validate_time_window(claims.exp, claims.nbf, options.clock_skew_leeway)?;
     validate_assertion_lifetime(&claims, options.max_ttl, options.clock_skew_leeway)?;
     if options.require_subject_binding {
         let presented = claims.sub_tok_hash.as_deref().unwrap_or("");
@@ -611,6 +619,18 @@ mod tests {
         sub: String,
         aud: String,
         exp: i64,
+        iat: i64,
+        jti: String,
+        sub_tok_hash: String,
+    }
+
+    #[derive(serde::Serialize)]
+    struct AssertionWireClaimsWithNbf {
+        iss: String,
+        sub: String,
+        aud: String,
+        exp: i64,
+        nbf: i64,
         iat: i64,
         jti: String,
         sub_tok_hash: String,
@@ -872,7 +892,8 @@ mod tests {
             iss: "evil".to_string(),
             sub: "evil".to_string(),
             aud: serde_json::Value::String("https://sts.example/token".to_string()),
-            exp: 4_000_000_000,  // a normal, non-expired future exp
+            exp: 4_000_000_000, // a normal, non-expired future exp
+            nbf: None,
             iat: Some(i64::MIN), // the attack: makes exp - iat wrap without saturation
             jti: Some("jti-overflow".to_string()),
             sub_tok_hash: None,
@@ -883,6 +904,81 @@ mod tests {
             "iat=i64::MIN must be rejected (max_ttl cap must not be bypassed by overflow)"
         );
         assert_eq!(result.unwrap_err().kind, VerifyErrorKind::InvalidLifetime);
+    }
+
+    // Regression test for #175: a client/actor assertion carrying a future `nbf`
+    // must be rejected. RFC 7523 §3 item 5 (rfc7523.txt:331-333): the JWT MAY carry
+    // an `nbf`, but once present it identifies "the time before which the token MUST
+    // NOT be accepted for processing". Subject tokens already honor `nbf`
+    // (verify_subject_token passes claims.nbf); assertions previously dropped it
+    // (AssertionClaims had no nbf field; the verify path passed None). This drives
+    // the real verify_assertion path end to end.
+    #[test]
+    fn rfc7523_assertion_with_future_nbf_is_rejected() {
+        let signer = signer();
+        let issued_at = now_unix();
+        let token = signer
+            .sign_json_claims(&AssertionWireClaimsWithNbf {
+                iss: "chat-mcp".to_string(),
+                sub: "chat-mcp".to_string(),
+                aud: "https://sts.example/token".to_string(),
+                exp: issued_at + 600,
+                // not valid for another hour — well beyond clock_skew_leeway (30s)
+                nbf: issued_at + 3600,
+                iat: issued_at,
+                jti: "jti-future-nbf".to_string(),
+                sub_tok_hash: subject_token_hash("subject-token"),
+            })
+            .expect("sign");
+        let result = verify_assertion(
+            &token,
+            &signer.public_jwks(),
+            AssertionVerificationOptions {
+                expected_issuer: "https://sts.example/",
+                expected_audiences: &["https://sts.example/token".to_string()],
+                clock_skew_leeway: 30,
+                max_ttl: 7200,
+                binding_subject_token: Some("subject-token"),
+                require_subject_binding: true,
+                key_binding_registry: None,
+            },
+        );
+        let err = result.expect_err("assertion with a future nbf must not be accepted");
+        assert_eq!(err.kind, VerifyErrorKind::InvalidLifetime);
+    }
+
+    // Regression guard for #175: a past `nbf` (already valid) must still pass, so the
+    // fix only rejects not-yet-valid assertions and does not break normal ones.
+    #[test]
+    fn rfc7523_assertion_with_past_nbf_is_accepted() {
+        let signer = signer();
+        let issued_at = now_unix();
+        let token = signer
+            .sign_json_claims(&AssertionWireClaimsWithNbf {
+                iss: "chat-mcp".to_string(),
+                sub: "chat-mcp".to_string(),
+                aud: "https://sts.example/token".to_string(),
+                exp: issued_at + 600,
+                nbf: issued_at - 60, // already valid
+                iat: issued_at,
+                jti: "jti-past-nbf".to_string(),
+                sub_tok_hash: subject_token_hash("subject-token"),
+            })
+            .expect("sign");
+        verify_assertion(
+            &token,
+            &signer.public_jwks(),
+            AssertionVerificationOptions {
+                expected_issuer: "https://sts.example/",
+                expected_audiences: &["https://sts.example/token".to_string()],
+                clock_skew_leeway: 30,
+                max_ttl: 7200,
+                binding_subject_token: Some("subject-token"),
+                require_subject_binding: true,
+                key_binding_registry: None,
+            },
+        )
+        .expect("assertion with a past nbf is already valid and must be accepted");
     }
 
     // Regression test for #136: validate_time_window must not wrap on an extreme exp.
