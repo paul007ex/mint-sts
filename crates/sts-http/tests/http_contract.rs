@@ -629,7 +629,7 @@ async fn contract_target_pqc_required_rejects_rs256_even_when_fallback_is_allowe
 }
 
 #[tokio::test]
-async fn contract_token_rejects_wrong_content_type_and_duplicate_form_params() {
+async fn contract_token_rejects_wrong_content_type_and_duplicate_form_params() -> TestResult {
     let (state, _, _, _) = test_state();
 
     let response = post_token_raw(state.clone(), "{}", Some("application/json"), &[]).await;
@@ -641,8 +641,7 @@ async fn contract_token_rejects_wrong_content_type_and_duplicate_form_params() {
     let duplicate_grant = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
-    ])
-    .expect("form");
+    ])?;
     let response = post_token_form(state.clone(), duplicate_grant).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await;
@@ -655,24 +654,23 @@ async fn contract_token_rejects_wrong_content_type_and_duplicate_form_params() {
         ("subject_token_type", ACCESS_TOKEN_TYPE),
         ("audience", "api://one"),
         ("audience", "api://two"),
-    ])
-    .expect("form");
+    ])?;
     let response = post_token_form(state, duplicate_audience).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_target");
     assert!(body["error_description"].as_str().unwrap_or("").contains("multiple audience"));
+    Ok(())
 }
 
 #[tokio::test]
-async fn token_method_not_allowed_is_hardened() {
+async fn token_method_not_allowed_is_hardened() -> TestResult {
     let (state, _, _, _) = test_state();
 
     for method in [Method::GET, Method::PUT] {
         let response = router(state.clone())
-            .oneshot(Request::builder().method(method).uri("/token").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
+            .oneshot(Request::builder().method(method).uri("/token").body(Body::empty())?)
+            .await?;
 
         assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
         assert_eq!(
@@ -692,20 +690,22 @@ async fn token_method_not_allowed_is_hardened() {
             Some("nosniff")
         );
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc_oauth21_empty_grant_type_is_missing_not_unsupported() {
+async fn rfc_oauth21_empty_grant_type_is_missing_not_unsupported() -> TestResult {
     let (state, _, _, _) = test_state();
-    let body = serde_urlencoded::to_string([("grant_type", "")]).expect("form");
+    let body = serde_urlencoded::to_string([("grant_type", "")])?;
     let response = post_token_form(state, body).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_request");
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc_oauth21_empty_requested_token_type_defaults_to_access_token() {
+async fn rfc_oauth21_empty_requested_token_type_defaults_to_access_token() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let subject_token = signed_subject_token(&subject_signer, now);
@@ -719,17 +719,17 @@ async fn rfc_oauth21_empty_requested_token_type_defaults_to_access_token() {
         ("audience", "api://chat-mcp"),
         ("scope", "chat.read"),
         ("requested_token_type", ""),
-    ])
-    .expect("form");
+    ])?;
 
     let response = post_token_form(state, body).await;
     assert_eq!(response.status(), StatusCode::OK);
     let body = read_json(response).await;
     assert_eq!(body["issued_token_type"], ACCESS_TOKEN_TYPE);
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc_oauth21_empty_audience_is_omitted_when_resource_is_present() {
+async fn rfc_oauth21_empty_audience_is_omitted_when_resource_is_present() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let subject_token = signed_subject_token(&subject_signer, now);
@@ -743,17 +743,17 @@ async fn rfc_oauth21_empty_audience_is_omitted_when_resource_is_present() {
         ("audience", ""),
         ("resource", "api://chat-mcp"),
         ("scope", "chat.read"),
-    ])
-    .expect("form");
+    ])?;
 
     let response = post_token_form(state, body).await;
     assert_eq!(response.status(), StatusCode::OK);
     let body = read_json(response).await;
     assert_eq!(body["scope"], "chat.read");
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc_oauth21_empty_resource_is_omitted_when_audience_is_present() {
+async fn rfc_oauth21_empty_resource_is_omitted_when_audience_is_present() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let subject_token = signed_subject_token(&subject_signer, now);
@@ -767,17 +767,17 @@ async fn rfc_oauth21_empty_resource_is_omitted_when_audience_is_present() {
         ("audience", "api://chat-mcp"),
         ("resource", ""),
         ("scope", "chat.read"),
-    ])
-    .expect("form");
+    ])?;
 
     let response = post_token_form(state, body).await;
     assert_eq!(response.status(), StatusCode::OK);
     let body = read_json(response).await;
     assert_eq!(body["scope"], "chat.read");
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc_oauth21_empty_client_auth_fields_are_omitted_for_actor_delegation() {
+async fn rfc_oauth21_empty_client_auth_fields_are_omitted_for_actor_delegation() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
 
@@ -793,18 +793,18 @@ async fn rfc_oauth21_empty_client_auth_fields_are_omitted_for_actor_delegation()
             ("audience", "api://chat-mcp"),
             ("scope", "chat.read"),
             (field, ""),
-        ])
-        .expect("form");
+        ])?;
 
         let response = post_token_form(state.clone(), body).await;
         assert_eq!(response.status(), StatusCode::OK, "empty {field} should be omitted");
         let body = read_json(response).await;
         assert_eq!(body["token_type"], "Bearer", "{field}");
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc_oauth21_empty_actor_token_fields_keep_both_mode_fail_closed() {
+async fn rfc_oauth21_empty_actor_token_fields_keep_both_mode_fail_closed() -> TestResult {
     let (mut state, subject_signer, actor_signer, client_signer) = test_state();
     state.config.token_exchange_mode = TokenExchangeMode::Both;
     allow_impersonation_anywhere(&mut state, "chat-mcp");
@@ -820,8 +820,7 @@ async fn rfc_oauth21_empty_actor_token_fields_keep_both_mode_fail_closed() {
         ("actor_token_type", ""),
         ("audience", "api://chat-mcp"),
         ("scope", "chat.read"),
-    ])
-    .expect("form");
+    ])?;
     let response = post_token_form(state.clone(), empty_actor_type).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await;
@@ -837,8 +836,7 @@ async fn rfc_oauth21_empty_actor_token_fields_keep_both_mode_fail_closed() {
         ("actor_token", ""),
         ("audience", "api://chat-mcp"),
         ("scope", "chat.read"),
-    ])
-    .expect("form");
+    ])?;
     let response = post_token_form(state.clone(), empty_actor_only).await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     let body = read_json(response).await;
@@ -857,8 +855,7 @@ async fn rfc_oauth21_empty_actor_token_fields_keep_both_mode_fail_closed() {
         ("client_assertion", client_assertion.as_str()),
         ("client_id", "chat-mcp"),
         ("actor_token", ""),
-    ])
-    .expect("form");
+    ])?;
     let response = post_token_form(state.clone(), empty_actor_with_client).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await;
@@ -875,25 +872,24 @@ async fn rfc_oauth21_empty_actor_token_fields_keep_both_mode_fail_closed() {
         ("actor_token_type", JWT_TOKEN_TYPE),
         ("audience", "api://chat-mcp"),
         ("scope", "chat.read"),
-    ])
-    .expect("form");
+    ])?;
     let response = post_token_form(state, malformed_actor).await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_client");
     assert!(body.get("access_token").is_none());
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_authorization_header_client_auth_is_rejected() {
+async fn contract_authorization_header_client_auth_is_rejected() -> TestResult {
     let (state, _, _, _) = test_state();
     let body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
         ("subject_token", "bad-subject"),
         ("subject_token_type", ACCESS_TOKEN_TYPE),
         ("audience", "api://chat-mcp"),
-    ])
-    .expect("form");
+    ])?;
     let response = post_token_raw(
         state.clone(),
         body,
@@ -918,8 +914,7 @@ async fn contract_authorization_header_client_auth_is_rejected() {
         ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
         ("client_assertion", "bad-assertion"),
         ("client_id", "chat-mcp"),
-    ])
-    .expect("form");
+    ])?;
     let response = post_token_raw(
         state,
         mixed,
@@ -934,10 +929,11 @@ async fn contract_authorization_header_client_auth_is_rejected() {
     );
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_client");
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_unknown_extension_params_are_ignored() {
+async fn contract_unknown_extension_params_are_ignored() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let subject_token = signed_subject_token(&subject_signer, now);
@@ -951,8 +947,7 @@ async fn contract_unknown_extension_params_are_ignored() {
         ("audience", "api://chat-mcp"),
         ("scope", "chat.read"),
         ("unknown_extension", "ignored"),
-    ])
-    .expect("form");
+    ])?;
 
     let response = post_token_form(state, body).await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -960,10 +955,11 @@ async fn contract_unknown_extension_params_are_ignored() {
     assert_eq!(body["issued_token_type"], ACCESS_TOKEN_TYPE);
     assert_eq!(body["token_type"], "Bearer");
     assert_eq!(body["scope"], "chat.read");
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc_oauth21_duplicate_unknown_parameters_are_ignored() {
+async fn rfc_oauth21_duplicate_unknown_parameters_are_ignored() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let subject_token = signed_subject_token(&subject_signer, now);
@@ -978,8 +974,7 @@ async fn rfc_oauth21_duplicate_unknown_parameters_are_ignored() {
         ("scope", "chat.read"),
         ("unknown_extension", "ignored"),
         ("unknown_extension", "still-ignored"),
-    ])
-    .expect("form");
+    ])?;
 
     let response = post_token_form(state, body).await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -987,10 +982,11 @@ async fn rfc_oauth21_duplicate_unknown_parameters_are_ignored() {
     assert_eq!(body["issued_token_type"], ACCESS_TOKEN_TYPE);
     assert_eq!(body["token_type"], "Bearer");
     assert_eq!(body["scope"], "chat.read");
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_actor_token_type_without_actor_token_is_rejected() {
+async fn contract_actor_token_type_without_actor_token_is_rejected() -> TestResult {
     let (state, _, _, _) = test_state();
     let body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
@@ -998,14 +994,14 @@ async fn contract_actor_token_type_without_actor_token_is_rejected() {
         ("subject_token_type", ACCESS_TOKEN_TYPE),
         ("actor_token_type", JWT_TOKEN_TYPE),
         ("audience", "api://chat-mcp"),
-    ])
-    .expect("form");
+    ])?;
 
     let response = post_token_form(state, body).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_request");
     assert_eq!(body["error_description"], "actor_token_type present without actor_token");
+    Ok(())
 }
 
 #[tokio::test]
