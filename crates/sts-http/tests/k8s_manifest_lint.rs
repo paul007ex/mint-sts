@@ -12,52 +12,56 @@
 use std::fs;
 use std::path::PathBuf;
 
-fn deployment_manifest() -> String {
+fn deployment_manifest() -> Result<String, Box<dyn std::error::Error>> {
     // CARGO_MANIFEST_DIR = <workspace>/crates/sts-http ; climb two parents to root.
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .and_then(|p| p.parent())
-        .expect("workspace root above crates/sts-http")
+        .ok_or("workspace root above crates/sts-http")?
         .to_path_buf();
     let manifest = workspace_root.join("deploy/kubernetes/deployment.yaml");
-    fs::read_to_string(&manifest).unwrap_or_else(|e| panic!("read {}: {e}", manifest.display()))
+    Ok(fs::read_to_string(&manifest)?)
 }
 
 /// Return the first `path:` value appearing under the given probe key, so the
 /// assertion is bound to the right probe (liveness vs readiness).
-fn probe_path(manifest: &str, probe_key: &str) -> String {
+fn probe_path(manifest: &str, probe_key: &str) -> Result<String, Box<dyn std::error::Error>> {
     let start = manifest
         .find(probe_key)
-        .unwrap_or_else(|| panic!("{probe_key} missing from deployment.yaml"));
+        .ok_or_else(|| format!("{probe_key} missing from deployment.yaml"))?;
     for line in manifest[start..].lines() {
         if let Some(rest) = line.trim().strip_prefix("path:") {
-            return rest.trim().to_string();
+            return Ok(rest.trim().to_string());
         }
     }
-    panic!("no path: under {probe_key}");
+    Err(format!("no path: under {probe_key}").into())
 }
 
 #[test]
-fn readiness_probe_targets_readyz() {
+fn readiness_probe_targets_readyz() -> Result<(), Box<dyn std::error::Error>> {
+    let manifest = deployment_manifest()?;
     assert_eq!(
-        probe_path(&deployment_manifest(), "readinessProbe:"),
+        probe_path(&manifest, "readinessProbe:")?,
         "/readyz",
         "readinessProbe must hit the #207 /readyz gate, not a metadata route"
     );
+    Ok(())
 }
 
 #[test]
-fn liveness_probe_targets_livez() {
+fn liveness_probe_targets_livez() -> Result<(), Box<dyn std::error::Error>> {
+    let manifest = deployment_manifest()?;
     assert_eq!(
-        probe_path(&deployment_manifest(), "livenessProbe:"),
+        probe_path(&manifest, "livenessProbe:")?,
         "/livez",
         "livenessProbe must hit the #207 /livez route, not /jwks"
     );
+    Ok(())
 }
 
 #[test]
-fn no_stale_probe_paths_remain() {
-    let manifest = deployment_manifest();
+fn no_stale_probe_paths_remain() -> Result<(), Box<dyn std::error::Error>> {
+    let manifest = deployment_manifest()?;
     assert!(
         !manifest.contains("path: /jwks"),
         "/jwks must not be used as a probe target (returns 200 even when not mintable)"
@@ -66,4 +70,5 @@ fn no_stale_probe_paths_remain() {
         !manifest.contains("path: /.well-known/oauth-authorization-server"),
         "metadata route must not be used as a probe target"
     );
+    Ok(())
 }
