@@ -1034,22 +1034,22 @@ fn assert_expires_in_matches_payload_lifetime(response_body: &Value, payload: &V
     assert_eq!(expires_in, (exp - iat).max(0), "expires_in must match the minted token lifetime");
 }
 
-fn dpop_proof(now: i64, jti: &str, htm: &str, htu: &str) -> String {
-    let signing_key = SigningKey::from_slice(&[7_u8; 32]).expect("p256 key");
+fn dpop_proof(now: i64, jti: &str, htm: &str, htu: &str) -> TestResult<String> {
+    let signing_key = SigningKey::from_slice(&[7_u8; 32])?;
     let verifying_key = signing_key.verifying_key();
     let point = verifying_key.to_encoded_point(false);
     let jwk = json!({
         "kty": "EC",
         "crv": "P-256",
-        "x": URL_SAFE_NO_PAD.encode(point.x().expect("x coordinate")),
-        "y": URL_SAFE_NO_PAD.encode(point.y().expect("y coordinate")),
+        "x": URL_SAFE_NO_PAD.encode(point.x().ok_or("x coordinate")?),
+        "y": URL_SAFE_NO_PAD.encode(point.y().ok_or("y coordinate")?),
         "alg": "ES256",
     });
     let mut header = Header::new(Algorithm::ES256);
     header.typ = Some("dpop+jwt".to_string());
-    header.jwk = Some(serde_json::from_value(jwk).expect("jwk"));
-    let der = signing_key.to_pkcs8_der().expect("pkcs8 der");
-    encode(
+    header.jwk = Some(serde_json::from_value(jwk)?);
+    let der = signing_key.to_pkcs8_der()?;
+    Ok(encode(
         &header,
         &DpopProofClaims {
             jti: jti.to_string(),
@@ -1058,8 +1058,7 @@ fn dpop_proof(now: i64, jti: &str, htm: &str, htu: &str) -> String {
             iat: now,
         },
         &EncodingKey::from_ec_der(der.as_bytes()),
-    )
-    .expect("dpop proof")
+    )?)
 }
 
 #[tokio::test]
@@ -1787,12 +1786,12 @@ async fn contract_metadata_is_public_and_get_only() -> TestResult {
 }
 
 #[tokio::test]
-async fn contract_dpop_delegation_binds_token_and_returns_dpop_type() {
+async fn contract_dpop_delegation_binds_token_and_returns_dpop_type() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let subject_token = signed_subject_token(&subject_signer, now);
     let actor_token = signed_assertion(&actor_signer, now, "actor-dpop-contract-1");
-    let proof = dpop_proof(now, "dpop-contract-1", "POST", "https://sts.example/token?ignored=1");
+    let proof = dpop_proof(now, "dpop-contract-1", "POST", "https://sts.example/token?ignored=1")?;
     let body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
         ("subject_token", subject_token.as_str()),
@@ -1801,8 +1800,7 @@ async fn contract_dpop_delegation_binds_token_and_returns_dpop_type() {
         ("actor_token_type", JWT_TOKEN_TYPE),
         ("audience", "api://chat-mcp"),
         ("scope", "chat.read"),
-    ])
-    .expect("form");
+    ])?;
 
     let response = post_token_form_with_dpop_values(state, body, &[&proof]).await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -1812,10 +1810,11 @@ async fn contract_dpop_delegation_binds_token_and_returns_dpop_type() {
     let payload = jwt_segment(token, 1);
     assert!(payload["cnf"]["jkt"].as_str().is_some_and(|value| !value.is_empty()));
     assert!(payload.get("cnf_jkt").is_none());
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_dpop_method_and_path_mismatch_are_invalid_dpop_proof() {
+async fn contract_dpop_method_and_path_mismatch_are_invalid_dpop_proof() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let cases = [
@@ -1826,7 +1825,7 @@ async fn contract_dpop_method_and_path_mismatch_are_invalid_dpop_proof() {
     for (proof_jti, htm, htu, expected_description) in cases {
         let subject_token = signed_subject_token(&subject_signer, now);
         let actor_token = signed_assertion(&actor_signer, now, proof_jti);
-        let proof = dpop_proof(now, proof_jti, htm, htu);
+        let proof = dpop_proof(now, proof_jti, htm, htu)?;
         let response = post_token_form_with_dpop_values(
             state.clone(),
             delegation_form(&subject_token, &actor_token),
@@ -1842,13 +1841,14 @@ async fn contract_dpop_method_and_path_mismatch_are_invalid_dpop_proof() {
         );
         assert!(body.get("access_token").is_none(), "{proof_jti}");
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_dpop_replay_reuses_holder_key_and_jti_fail_closed() {
+async fn contract_dpop_replay_reuses_holder_key_and_jti_fail_closed() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
-    let proof = dpop_proof(now, "dpop-contract-replay", "POST", "https://sts.example/token");
+    let proof = dpop_proof(now, "dpop-contract-replay", "POST", "https://sts.example/token")?;
 
     for actor_jti in ["actor-dpop-replay-1", "actor-dpop-replay-2"] {
         let subject_token = signed_subject_token(&subject_signer, now);
@@ -1861,8 +1861,7 @@ async fn contract_dpop_replay_reuses_holder_key_and_jti_fail_closed() {
             ("actor_token_type", JWT_TOKEN_TYPE),
             ("audience", "api://chat-mcp"),
             ("scope", "chat.read"),
-        ])
-        .expect("form");
+        ])?;
         let response = post_token_form_with_dpop_values(state.clone(), body, &[&proof]).await;
         if actor_jti.ends_with("-1") {
             assert_eq!(response.status(), StatusCode::OK);
@@ -1873,6 +1872,7 @@ async fn contract_dpop_replay_reuses_holder_key_and_jti_fail_closed() {
             assert!(body["error_description"].as_str().unwrap_or("").contains("replay"));
         }
     }
+    Ok(())
 }
 
 #[tokio::test]
@@ -1909,7 +1909,7 @@ async fn contract_actor_replay_is_shared_across_file_backed_replicas() {
 }
 
 #[tokio::test]
-async fn contract_dpop_replay_is_shared_across_file_backed_replicas() {
+async fn contract_dpop_replay_is_shared_across_file_backed_replicas() -> TestResult {
     let (mut replica1, subject_signer, actor_signer, _) = test_state();
     let mut replica2 = replica1.clone();
     let dir = unique_test_dir("dpop-shared-replay");
@@ -1918,7 +1918,7 @@ async fn contract_dpop_replay_is_shared_across_file_backed_replicas() {
     replica2.replay =
         Arc::new(ReplayPolicy::new(FileReplayStore::new(&dir, 64, 1).expect("replica2 replay")));
     let now = unix_now();
-    let proof = dpop_proof(now, "dpop-shared-replay", "POST", "https://sts.example/token");
+    let proof = dpop_proof(now, "dpop-shared-replay", "POST", "https://sts.example/token")?;
 
     for (state, actor_jti, expected) in [
         (replica1, "actor-dpop-shared-1", StatusCode::OK),
@@ -1934,8 +1934,7 @@ async fn contract_dpop_replay_is_shared_across_file_backed_replicas() {
             ("actor_token_type", JWT_TOKEN_TYPE),
             ("audience", "api://chat-mcp"),
             ("scope", "chat.read"),
-        ])
-        .expect("form");
+        ])?;
         let response = post_token_form_with_dpop_values(state, body, &[&proof]).await;
         assert_eq!(response.status(), expected);
         if expected == StatusCode::BAD_REQUEST {
@@ -1945,10 +1944,11 @@ async fn contract_dpop_replay_is_shared_across_file_backed_replicas() {
         }
     }
     let _ = std::fs::remove_dir_all(dir);
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_dpop_duplicate_or_malformed_header_is_invalid_dpop_proof() {
+async fn contract_dpop_duplicate_or_malformed_header_is_invalid_dpop_proof() -> TestResult {
     let (state, _, _, _) = test_state();
     let body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
@@ -1957,9 +1957,8 @@ async fn contract_dpop_duplicate_or_malformed_header_is_invalid_dpop_proof() {
         ("actor_token", "bad-actor"),
         ("actor_token_type", JWT_TOKEN_TYPE),
         ("audience", "api://chat-mcp"),
-    ])
-    .expect("form");
-    let proof = dpop_proof(unix_now(), "dpop-duplicate", "POST", "https://sts.example/token");
+    ])?;
+    let proof = dpop_proof(unix_now(), "dpop-duplicate", "POST", "https://sts.example/token")?;
     let response =
         post_token_form_with_dpop_values(state.clone(), body.clone(), &[&proof, &proof]).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
@@ -1970,6 +1969,7 @@ async fn contract_dpop_duplicate_or_malformed_header_is_invalid_dpop_proof() {
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body_json = read_json(response).await;
     assert_eq!(body_json["error"], "invalid_dpop_proof");
+    Ok(())
 }
 
 fn unique_test_dir(label: &str) -> std::path::PathBuf {
@@ -2587,7 +2587,7 @@ async fn contract_both_mode_dispatches_by_actor_token_presence() {
 }
 
 #[tokio::test]
-async fn contract_dpop_impersonation_binds_token_without_act_claim() {
+async fn contract_dpop_impersonation_binds_token_without_act_claim() -> TestResult {
     let (mut state, subject_signer, _, client_signer) = test_state();
     state.config.token_exchange_mode = TokenExchangeMode::Impersonation;
     allow_impersonation_anywhere(&mut state, "chat-mcp");
@@ -2595,7 +2595,7 @@ async fn contract_dpop_impersonation_binds_token_without_act_claim() {
     let subject_token = signed_subject_token(&subject_signer, now);
     let client_assertion = signed_assertion(&client_signer, now, "client-dpop-contract-1");
     let proof =
-        dpop_proof(now, "dpop-impersonation-contract-1", "POST", "https://sts.example/token");
+        dpop_proof(now, "dpop-impersonation-contract-1", "POST", "https://sts.example/token")?;
     let body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
         ("subject_token", subject_token.as_str()),
@@ -2605,8 +2605,7 @@ async fn contract_dpop_impersonation_binds_token_without_act_claim() {
         ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
         ("client_assertion", client_assertion.as_str()),
         ("client_id", "chat-mcp"),
-    ])
-    .expect("form");
+    ])?;
 
     let response = post_token_form_with_dpop_values(state, body, &[&proof]).await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -2618,6 +2617,7 @@ async fn contract_dpop_impersonation_binds_token_without_act_claim() {
     assert_eq!(payload["client_id"], "chat-mcp");
     assert!(payload.get("act").is_none(), "impersonation must omit act");
     assert!(payload["cnf"]["jkt"].as_str().is_some_and(|value| !value.is_empty()));
+    Ok(())
 }
 
 #[tokio::test]
