@@ -1352,7 +1352,7 @@ async fn rfc7662_introspection_active_impersonation_token_omits_act() {
 }
 
 #[tokio::test]
-async fn rfc7662_introspection_rejects_missing_or_bad_client_auth() {
+async fn rfc7662_introspection_rejects_missing_or_bad_client_auth() -> TestResult {
     let (state, _, _, client_signer) = test_state();
     let no_auth = post_introspect_form(state.clone(), "token=opaque".to_string()).await;
     assert_eq!(no_auth.status(), StatusCode::UNAUTHORIZED);
@@ -1366,8 +1366,7 @@ async fn rfc7662_introspection_rejects_missing_or_bad_client_auth() {
             ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
             ("client_assertion", "not-a-jwt"),
             ("client_id", "chat-mcp"),
-        ])
-        .expect("form"),
+        ])?,
     )
     .await;
     assert_eq!(bad_auth.status(), StatusCode::UNAUTHORIZED);
@@ -1382,13 +1381,13 @@ async fn rfc7662_introspection_rejects_missing_or_bad_client_auth() {
             ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
             ("client_assertion", client_assertion.as_str()),
             ("client_id", "chat-mcp"),
-        ])
-        .expect("form"),
+        ])?,
     )
     .await;
     assert_eq!(missing_token.status(), StatusCode::BAD_REQUEST);
     let missing_token_body = read_json(missing_token).await;
     assert_eq!(missing_token_body["error"], "invalid_request");
+    Ok(())
 }
 
 #[tokio::test]
@@ -1448,7 +1447,7 @@ async fn rfc7662_introspection_inactive_cases_are_minimal() {
 }
 
 #[tokio::test]
-async fn rfc7662_introspection_ignores_hint_and_unknown_params_safely() {
+async fn rfc7662_introspection_ignores_hint_and_unknown_params_safely() -> TestResult {
     let (state, subject_signer, actor_signer, client_signer) = test_state();
     let token = minted_delegation_token(
         state.clone(),
@@ -1466,13 +1465,13 @@ async fn rfc7662_introspection_ignores_hint_and_unknown_params_safely() {
         ("client_assertion", client_assertion.as_str()),
         ("client_id", "chat-mcp"),
         ("unknown_parameter", "ignored"),
-    ])
-    .expect("form");
+    ])?;
 
     let response = post_introspect_form(state, body).await;
     assert_eq!(response.status(), StatusCode::OK);
     let body = read_json(response).await;
     assert_eq!(body["active"], true);
+    Ok(())
 }
 
 #[tokio::test]
@@ -1597,7 +1596,7 @@ async fn rfc7009_cross_client_revoke_is_refused() {
 }
 
 #[tokio::test]
-async fn rfc7009_revocation_unknown_malformed_and_repeated_are_successful() {
+async fn rfc7009_revocation_unknown_malformed_and_repeated_are_successful() -> TestResult {
     let (state, subject_signer, actor_signer, client_signer) = test_state();
     let token =
         minted_delegation_token(state.clone(), &subject_signer, &actor_signer, "actor-revoke-2")
@@ -1619,15 +1618,15 @@ async fn rfc7009_revocation_unknown_malformed_and_repeated_are_successful() {
             ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
             ("client_assertion", client_assertion.as_str()),
             ("client_id", "chat-mcp"),
-        ])
-        .expect("form");
+        ])?;
         let response = post_revoke_form(state.clone(), body).await;
         assert_eq!(response.status(), StatusCode::OK, "{name}");
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc7009_revocation_request_validation_and_client_auth() {
+async fn rfc7009_revocation_request_validation_and_client_auth() -> TestResult {
     let (state, _, _, client_signer) = test_state();
     let no_auth = post_revoke_form(state.clone(), "token=opaque".to_string()).await;
     assert_eq!(no_auth.status(), StatusCode::UNAUTHORIZED);
@@ -1641,8 +1640,7 @@ async fn rfc7009_revocation_request_validation_and_client_auth() {
             ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
             ("client_assertion", "not-a-jwt"),
             ("client_id", "chat-mcp"),
-        ])
-        .expect("form"),
+        ])?,
     )
     .await;
     assert_eq!(bad_auth.status(), StatusCode::UNAUTHORIZED);
@@ -1657,8 +1655,7 @@ async fn rfc7009_revocation_request_validation_and_client_auth() {
             ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
             ("client_assertion", client_assertion.as_str()),
             ("client_id", "chat-mcp"),
-        ])
-        .expect("form"),
+        ])?,
     )
     .await;
     assert_eq!(missing_token.status(), StatusCode::BAD_REQUEST);
@@ -1670,6 +1667,7 @@ async fn rfc7009_revocation_request_validation_and_client_auth() {
     assert_eq!(wrong_content_type.status(), StatusCode::BAD_REQUEST);
     let wrong_content_type_body = read_json(wrong_content_type).await;
     assert_eq!(wrong_content_type_body["error"], "invalid_request");
+    Ok(())
 }
 
 #[tokio::test]
@@ -2757,9 +2755,9 @@ async fn contract_unexpected_signing_failure_is_clean_server_error() {
 }
 
 #[tokio::test]
-async fn contract_token_errors_are_oauth_json_and_no_store() {
+async fn contract_token_errors_are_oauth_json_and_no_store() -> TestResult {
     let (state, _, _, _) = test_state();
-    let body = serde_urlencoded::to_string([("grant_type", "bad")]).expect("form");
+    let body = serde_urlencoded::to_string([("grant_type", "bad")])?;
     let response = post_token_form(state, body).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     assert_eq!(
@@ -2773,6 +2771,7 @@ async fn contract_token_errors_are_oauth_json_and_no_store() {
     let body = read_json(response).await;
     assert_eq!(body["error"], "unsupported_grant_type");
     assert!(body["error_description"].as_str().unwrap_or("").contains(TOKEN_EXCHANGE_GRANT_TYPE));
+    Ok(())
 }
 
 // Regression test for bug #150: actor assertion with iss/sub NOT in ACTOR_IDS must be rejected.
@@ -2780,23 +2779,21 @@ async fn contract_token_errors_are_oauth_json_and_no_store() {
 // Before the fix, `_expected_issuer` discards the issuer check result and only `iss == sub` is
 // verified (which passes for self-issued assertions), allowing any key in the JWKS file to act.
 #[tokio::test]
-async fn bug_150_actor_iss_not_in_actor_ids_is_rejected() {
+async fn bug_150_actor_iss_not_in_actor_ids_is_rejected() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let subject_token = signed_subject_token(&subject_signer, now);
 
     // Actor assertion signed with the registered key, but claiming iss/sub = "evil-actor"
     // (not in ACTOR_IDS which is "chat-mcp"). Should be rejected as invalid_client.
-    let evil_actor_assertion = actor_signer
-        .sign_json_claims(&AssertionWireClaims {
-            iss: "evil-actor".to_string(),
-            sub: "evil-actor".to_string(),
-            aud: "https://sts.example".to_string(),
-            exp: now + 300,
-            iat: now,
-            jti: "bug-150-evil-jti".to_string(),
-        })
-        .expect("evil assertion");
+    let evil_actor_assertion = actor_signer.sign_json_claims(&AssertionWireClaims {
+        iss: "evil-actor".to_string(),
+        sub: "evil-actor".to_string(),
+        aud: "https://sts.example".to_string(),
+        exp: now + 300,
+        iat: now,
+        jti: "bug-150-evil-jti".to_string(),
+    })?;
 
     let body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
@@ -2806,8 +2803,7 @@ async fn bug_150_actor_iss_not_in_actor_ids_is_rejected() {
         ("actor_token_type", JWT_TOKEN_TYPE),
         ("audience", "api://chat-mcp"),
         ("scope", "chat.read"),
-    ])
-    .expect("form");
+    ])?;
 
     let response = post_token_form(state, body).await;
     // Must be 401 invalid_client — actor not in allowed ACTOR_IDS
@@ -2818,13 +2814,14 @@ async fn bug_150_actor_iss_not_in_actor_ids_is_rejected() {
     );
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_client", "must be invalid_client for actor auth failure");
+    Ok(())
 }
 
 // Regression test for #158 (RFC 8693 §2.1): when the client omits `scope` AND the
 // target has allowed_scopes but no default_scopes, the AS MUST fall back to the
 // target's default grant (its allowed_scopes) — NOT reject with invalid_scope.
 #[tokio::test]
-async fn contract_absent_scope_falls_back_to_target_allowed_scopes() {
+async fn contract_absent_scope_falls_back_to_target_allowed_scopes() -> TestResult {
     let (mut state, _, subject_signer, actor_signer, _) = test_state_with_sts_signer();
     // Remove default_scopes from the target so the only fallback is allowed_scopes.
     if let Some(policy) = state.config.target_policy.targets.get_mut("api://chat-mcp") {
@@ -2842,8 +2839,7 @@ async fn contract_absent_scope_falls_back_to_target_allowed_scopes() {
         ("actor_token", actor_token.as_str()),
         ("actor_token_type", JWT_TOKEN_TYPE),
         ("audience", "api://chat-mcp"),
-    ])
-    .expect("form");
+    ])?;
 
     let response = post_token_form(state, body).await;
     assert_eq!(
@@ -2856,6 +2852,7 @@ async fn contract_absent_scope_falls_back_to_target_allowed_scopes() {
     // Falls back to the target's allowed grant (chat.read chat.write), intersected
     // with the subject token's scopes (chat.read chat.write) → non-empty.
     assert!(!scope.is_empty(), "minted token must carry the fallback scope");
+    Ok(())
 }
 
 // #216: RFC 8693 §2.2.1 — "if either the subject_token or actor_token are invalid
