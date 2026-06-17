@@ -148,11 +148,13 @@ fn es256_proof_with_header_and_claims(
 ) -> TestResult<String> {
     let verifying_key = signing_key.verifying_key();
     let point = verifying_key.to_encoded_point(false);
+    let x = point.x().ok_or("missing x coordinate")?;
+    let y = point.y().ok_or("missing y coordinate")?;
     let jwk = json!({
         "kty": "EC",
         "crv": "P-256",
-        "x": URL_SAFE_NO_PAD.encode(point.x().expect("x coordinate")),
-        "y": URL_SAFE_NO_PAD.encode(point.y().expect("y coordinate")),
+        "x": URL_SAFE_NO_PAD.encode(x),
+        "y": URL_SAFE_NO_PAD.encode(y),
         "alg": "ES256",
     });
     let mut header = Header::new(Algorithm::ES256);
