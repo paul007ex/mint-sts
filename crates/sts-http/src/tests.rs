@@ -18,6 +18,8 @@ use sts_config::{
 use sts_jose::RsaJoseSigner;
 use tower::ServiceExt;
 
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
 #[derive(Debug, Clone, Serialize)]
 struct SubjectWireClaims {
     iss: String,
@@ -200,31 +202,33 @@ async fn bootstrap_builds_complete_state_from_safe_files() {
 }
 
 #[tokio::test]
-async fn bootstrap_rejects_missing_signing_key_before_serving() {
+async fn bootstrap_rejects_missing_signing_key_before_serving() -> TestResult {
     let dir = temp_bootstrap_dir("missing-key");
     let source = bootstrap_source(&dir);
     fs::remove_file(dir.join("sts-private.pem")).expect("remove key");
-    let err = match build_state_from_source(&source).await {
-        Ok(_) => panic!("missing key should fail bootstrap"),
-        Err(err) => err,
-    };
+    let err = build_state_from_source(&source)
+        .await
+        .err()
+        .ok_or_else(|| std::io::Error::other("missing key should fail bootstrap"))?;
     assert!(matches!(err, BootstrapError::Io { .. }));
+    Ok(())
 }
 
 #[tokio::test]
-async fn bootstrap_rejects_private_material_in_public_jwks() {
+async fn bootstrap_rejects_private_material_in_public_jwks() -> TestResult {
     let dir = temp_bootstrap_dir("private-jwks");
     let source = bootstrap_source(&dir);
     write_file(
         &dir.join("actor-jwks.json"),
         &format!(r#"{{"keys":[{}]}}"#, invalid_private_jwk_json("chat-mcp-key-1")),
     );
-    let err = match build_state_from_source(&source).await {
-        Ok(_) => panic!("private public JWKS should fail bootstrap"),
-        Err(err) => err,
-    };
+    let err = build_state_from_source(&source)
+        .await
+        .err()
+        .ok_or_else(|| std::io::Error::other("private public JWKS should fail bootstrap"))?;
     assert!(matches!(err, BootstrapError::InvalidJwks { .. }));
     assert!(err.to_string().contains("private JWK member"));
+    Ok(())
 }
 
 // #156: ACTOR_JWKS_SHA256 / CLIENT_JWKS_SHA256 pins were parsed but never
@@ -313,7 +317,7 @@ async fn bootstrap_loads_mock_external_signer_without_file_key_fallback() {
 }
 
 #[tokio::test]
-async fn bootstrap_rejects_mock_external_public_key_mismatch_without_fallback() {
+async fn bootstrap_rejects_mock_external_public_key_mismatch_without_fallback() -> TestResult {
     let dir = temp_bootstrap_dir("mock-external-mismatch");
     let base = bootstrap_source(&dir);
     let public_key = RsaJoseSigner::generate_private_jwk().expect("public key");
@@ -340,27 +344,29 @@ async fn bootstrap_rejects_mock_external_public_key_mismatch_without_fallback() 
         "STS_MOCK_EXTERNAL_SIGNER_KEY_FILE".to_string(),
         mock_key_file.display().to_string(),
     ));
-    let err = match build_state_from_source(&ConfigSource::from_pairs(pairs)).await {
-        Ok(_) => panic!("mismatched external public key must fail bootstrap"),
-        Err(err) => err,
-    };
+    let err =
+        build_state_from_source(&ConfigSource::from_pairs(pairs)).await.err().ok_or_else(|| {
+            std::io::Error::other("mismatched external public key must fail bootstrap")
+        })?;
     assert!(matches!(err, BootstrapError::Jose(_)));
     assert!(err.to_string().contains("verification") || err.to_string().contains("signature"));
+    Ok(())
 }
 
 #[tokio::test]
-async fn bootstrap_rejects_unknown_signing_provider() {
+async fn bootstrap_rejects_unknown_signing_provider() -> TestResult {
     let dir = temp_bootstrap_dir("unknown-signing-provider");
     let base = bootstrap_source(&dir);
     let mut pairs = bootstrap_pairs_without_signing_key(&base);
     pairs.push(("OBO_STS_KEY_FILE".to_string(), dir.join("sts-private.pem").display().to_string()));
     pairs.push(("STS_SIGNING_PROVIDER".to_string(), "aws-kms".to_string()));
-    let err = match build_state_from_source(&ConfigSource::from_pairs(pairs)).await {
-        Ok(_) => panic!("unsupported provider must fail closed"),
-        Err(err) => err,
-    };
+    let err = build_state_from_source(&ConfigSource::from_pairs(pairs))
+        .await
+        .err()
+        .ok_or_else(|| std::io::Error::other("unsupported provider must fail closed"))?;
     assert!(matches!(err, BootstrapError::Jose(_)));
     assert!(err.to_string().contains("unsupported STS signing provider"));
+    Ok(())
 }
 
 #[cfg(not(feature = "pqc-openssl-unstable"))]
@@ -379,12 +385,13 @@ async fn bootstrap_rejects_default_pqc_inbound_when_backend_unavailable() {
             r#"{"api://chat-mcp":{"allowed_scopes":["chat.read"],"default_scopes":["chat.read"]}}"#,
         ),
     ]);
-    let err = match build_state_from_source(&source).await {
-        Ok(_) => panic!("missing ML-DSA backend must fail closed at bootstrap"),
-        Err(err) => err,
-    };
+    let err = build_state_from_source(&source)
+        .await
+        .err()
+        .ok_or_else(|| std::io::Error::other("writable key should fail bootstrap"))?;
     assert!(matches!(err, BootstrapError::Jose(_)));
     assert!(err.to_string().contains("PQC inbound assertion verification backend"));
+    Ok(())
 }
 
 #[cfg(feature = "pqc-openssl-unstable")]
@@ -664,19 +671,20 @@ async fn bootstrap_defaults_to_mldsa_signer() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn bootstrap_rejects_group_writable_signing_key_without_opt_in() {
+async fn bootstrap_rejects_group_writable_signing_key_without_opt_in() -> TestResult {
     use std::os::unix::fs::PermissionsExt;
 
     let dir = temp_bootstrap_dir("writable-key");
     let source = bootstrap_source(&dir);
     fs::set_permissions(dir.join("sts-private.pem"), fs::Permissions::from_mode(0o620))
         .expect("chmod");
-    let err = match build_state_from_source(&source).await {
-        Ok(_) => panic!("writable key should fail bootstrap"),
-        Err(err) => err,
-    };
+    let err = build_state_from_source(&source)
+        .await
+        .err()
+        .ok_or_else(|| std::io::Error::other("writable key should fail bootstrap"))?;
     assert!(matches!(err, BootstrapError::Io { .. }));
     assert!(err.to_string().contains("group/world-writable"));
+    Ok(())
 }
 
 #[tokio::test]
