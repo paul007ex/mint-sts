@@ -252,11 +252,10 @@ async fn post_token_form(state: HttpState, body: String) -> Response<Body> {
     post_token_form_with_dpop_values(state, body, &[]).await
 }
 
-async fn get_path(state: HttpState, uri: &str) -> Response<Body> {
-    router(state)
-        .oneshot(Request::builder().method(Method::GET).uri(uri).body(Body::empty()).unwrap())
-        .await
-        .unwrap()
+async fn get_path(state: HttpState, uri: &str) -> TestResult<Response<Body>> {
+    Ok(router(state)
+        .oneshot(Request::builder().method(Method::GET).uri(uri).body(Body::empty())?)
+        .await?)
 }
 
 async fn request_path(
@@ -468,10 +467,10 @@ async fn assert_inactive_only(response: Response<Body>) {
 }
 
 #[tokio::test]
-async fn contract_openapi_json_is_curated_and_docs_are_absent_by_default() {
+async fn contract_openapi_json_is_curated_and_docs_are_absent_by_default() -> TestResult {
     let (state, _, _, _) = test_state();
 
-    let response = get_path(state.clone(), "/openapi.json").await;
+    let response = get_path(state.clone(), "/openapi.json").await?;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         response.headers().get(CONTENT_TYPE).and_then(|value| value.to_str().ok()),
@@ -490,18 +489,19 @@ async fn contract_openapi_json_is_curated_and_docs_are_absent_by_default() {
     assert!(!paths.contains_key("/exchange"));
     assert!(!paths.contains_key("/metrics"));
 
-    assert_eq!(get_path(state.clone(), "/docs").await.status(), StatusCode::NOT_FOUND);
-    assert_eq!(get_path(state, "/redoc").await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(get_path(state.clone(), "/docs").await?.status(), StatusCode::NOT_FOUND);
+    assert_eq!(get_path(state, "/redoc").await?.status(), StatusCode::NOT_FOUND);
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_metrics_are_opt_in_and_expose_expected_names() {
+async fn contract_metrics_are_opt_in_and_expose_expected_names() -> TestResult {
     let (mut state, _, _, _) = test_state();
 
-    assert_eq!(get_path(state.clone(), "/metrics").await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(get_path(state.clone(), "/metrics").await?.status(), StatusCode::NOT_FOUND);
 
     state.config.enable_metrics = true;
-    let response = get_path(state, "/metrics").await;
+    let response = get_path(state, "/metrics").await?;
     assert_eq!(response.status(), StatusCode::OK);
     assert!(
         response
@@ -516,10 +516,11 @@ async fn contract_metrics_are_opt_in_and_expose_expected_names() {
     assert!(body.contains("sts_exchanges_total"));
     assert!(body.contains("sts_denials_total"));
     assert!(body.contains("sts_replay_cache_size"));
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_metrics_record_token_success_and_denial_without_changing_errors() {
+async fn contract_metrics_record_token_success_and_denial_without_changing_errors() -> TestResult {
     let (mut state, subject_signer, actor_signer, _) = test_state();
     state.config.enable_metrics = true;
     let now = unix_now();
@@ -535,13 +536,14 @@ async fn contract_metrics_record_token_success_and_denial_without_changing_error
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_request");
 
-    let response = get_path(state, "/metrics").await;
+    let response = get_path(state, "/metrics").await?;
     assert_eq!(response.status(), StatusCode::OK);
     let body = response.into_body().collect().await.expect("body").to_bytes();
     let body = std::str::from_utf8(&body).expect("utf8 metrics");
     assert!(body.contains("sts_exchanges_total{result=\"minted\"} 1"));
     assert!(body.contains("sts_exchanges_total{result=\"denied\"} 1"));
     assert!(body.contains("sts_denials_total{error=\"invalid_request\"} 1"));
+    Ok(())
 }
 
 fn set_chat_target_signing_policy(
@@ -582,7 +584,7 @@ async fn contract_pqc_preferred_without_fallback_rejects_rs256_without_consuming
 }
 
 #[tokio::test]
-async fn contract_pqc_preferred_explicit_fallback_mints_rs256_with_safe_evidence() {
+async fn contract_pqc_preferred_explicit_fallback_mints_rs256_with_safe_evidence() -> TestResult {
     let (mut state, subject_signer, actor_signer, _) = test_state();
     state.config.enable_metrics = true;
     state.config.pqc_preferred = true;
@@ -602,13 +604,14 @@ async fn contract_pqc_preferred_explicit_fallback_mints_rs256_with_safe_evidence
     let token = body["access_token"].as_str().expect("access token");
     assert_eq!(jwt_segment(token, 0)["alg"], "RS256");
 
-    let metrics = get_path(state, "/metrics").await;
+    let metrics = get_path(state, "/metrics").await?;
     assert_eq!(metrics.status(), StatusCode::OK);
     let metrics_body = metrics.into_body().collect().await.expect("body").to_bytes();
     let metrics_body = std::str::from_utf8(&metrics_body).expect("utf8 metrics");
     assert!(
         metrics_body.contains("sts_token_signing_alg_total{alg=\"RS256\",pqc_fallback=\"true\"} 1")
     );
+    Ok(())
 }
 
 #[tokio::test]
@@ -1227,7 +1230,7 @@ async fn rfc9728_resource_challenge_covers_missing_malformed_and_invalid_bearer(
 }
 
 #[tokio::test]
-async fn rfc9728_path_bearing_resource_challenge_uses_exact_metadata_url() {
+async fn rfc9728_path_bearing_resource_challenge_uses_exact_metadata_url() -> TestResult {
     let (state, _, _, _) = test_state();
     let response = request_path(
         state.clone(),
@@ -1247,14 +1250,15 @@ async fn rfc9728_path_bearing_resource_challenge_uses_exact_metadata_url() {
     assert!(!body.to_string().contains("invalid-resource-token"));
 
     let metadata =
-        read_json(get_path(state, "/.well-known/oauth-protected-resource/databricks/mcp").await)
+        read_json(get_path(state, "/.well-known/oauth-protected-resource/databricks/mcp").await?)
             .await;
     assert_eq!(metadata["resource"], "https://sts.example/databricks/mcp");
     assert_eq!(metadata["authorization_servers"], json!(["https://sts.example"]));
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc9728_path_bearing_issuer_resource_challenge_uses_exact_metadata_url() {
+async fn rfc9728_path_bearing_issuer_resource_challenge_uses_exact_metadata_url() -> TestResult {
     let state = path_bearing_state();
     let response = request_path(state.clone(), Method::GET, "/tenant1/databricks/mcp", &[]).await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
@@ -1266,15 +1270,16 @@ async fn rfc9728_path_bearing_issuer_resource_challenge_uses_exact_metadata_url(
     );
 
     let metadata = read_json(
-        get_path(state, "/.well-known/oauth-protected-resource/tenant1/databricks/mcp").await,
+        get_path(state, "/.well-known/oauth-protected-resource/tenant1/databricks/mcp").await?,
     )
     .await;
     assert_eq!(metadata["resource"], "https://sts.example/tenant1/databricks/mcp");
     assert_eq!(metadata["authorization_servers"], json!(["https://sts.example/tenant1"]));
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc9728_resource_challenge_is_not_added_to_sts_as_endpoints() {
+async fn rfc9728_resource_challenge_is_not_added_to_sts_as_endpoints() -> TestResult {
     let (state, _, _, _) = test_state();
 
     let token_response =
@@ -1288,11 +1293,12 @@ async fn rfc9728_resource_challenge_is_not_added_to_sts_as_endpoints() {
     let revoke_response = post_form_to_uri(state.clone(), "/revoke", "token=x".to_string()).await;
     assert_no_resource_metadata_challenge(&revoke_response);
 
-    let jwks_response = get_path(state.clone(), "/jwks").await;
+    let jwks_response = get_path(state.clone(), "/jwks").await?;
     assert_no_resource_metadata_challenge(&jwks_response);
 
-    let metadata_response = get_path(state, "/.well-known/oauth-authorization-server").await;
+    let metadata_response = get_path(state, "/.well-known/oauth-authorization-server").await?;
     assert_no_resource_metadata_challenge(&metadata_response);
+    Ok(())
 }
 
 #[tokio::test]
