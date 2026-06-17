@@ -19,122 +19,28 @@ use aws_lc_rs::{
     signature::{KeyPair as AwsKeyPair, RSA_PKCS1_SHA256, RsaKeyPair, RsaPublicKeyComponents},
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use jsonwebtoken::{
-    Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode,
-    errors::{Error as JwtError, ErrorKind as JwtErrorKind},
-};
-#[cfg(feature = "pqc-openssl-unstable")]
-use openssl::pkey::{KeyType, PKey, Private, Public};
-#[cfg(feature = "pqc-openssl-unstable")]
-use openssl::sign::{Signer as OpenSslSigner, Verifier as OpenSslVerifier};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
+use openssl::pkey::{PKey, Private, Public};
+use openssl::sign::Signer as OpenSslSigner;
+use serde::{Deserialize, Serialize};
 use simple_asn1::{ASN1Block, BigInt, BigUint};
 use sts_core::MintedClaims;
 
-pub const DEFAULT_STS_SIGNING_ALG: &str = "ML-DSA-65";
-
-/// The signing backend requested by policy/config.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BackendSelection {
-    Classical,
-    RequestedPqc(String),
-}
-
-impl BackendSelection {
-    pub fn parse(value: &str) -> Self {
-        let trimmed = value.trim();
-        match trimmed.to_ascii_lowercase().as_str() {
-            "" => Self::RequestedPqc(DEFAULT_STS_SIGNING_ALG.to_string()),
-            "classical" | "rs256" => Self::Classical,
-            other if other.starts_with("ml-dsa") || other.starts_with("pqc") => {
-                Self::RequestedPqc(trimmed.to_string())
-            }
-            other => Self::RequestedPqc(other.to_string()),
-        }
-    }
-}
-
-/// Fail-closed selection error categories.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum JoseErrorKind {
-    InvalidKey,
-    UnsupportedAlgorithm,
-    InvalidClaims,
-    VerificationFailed,
-    InvalidCompactJws,
-}
-
-impl fmt::Display for JoseErrorKind {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let code = match self {
-            Self::InvalidKey => "invalid_key",
-            Self::UnsupportedAlgorithm => "unsupported_algorithm",
-            Self::InvalidClaims => "invalid_claims",
-            Self::VerificationFailed => "verification_failed",
-            Self::InvalidCompactJws => "invalid_compact_jws",
-        };
-        f.write_str(code)
-    }
-}
-
-/// Stable JOSE-layer error with a narrow boundary.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct JoseError {
-    pub kind: JoseErrorKind,
-    pub message: String,
-}
-
-impl JoseError {
-    pub fn new(kind: JoseErrorKind, message: impl Into<String>) -> Self {
-        Self { kind, message: message.into() }
-    }
-}
-
-impl fmt::Display for JoseError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {}", self.kind, self.message)
-    }
-}
-
-impl std::error::Error for JoseError {}
-
-/// A public JWK representing the active signing key.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PublicJwk {
-    pub kty: String,
-    pub kid: String,
-    #[serde(default = "default_jwk_use")]
-    #[serde(rename = "use")]
-    pub use_: String,
-    #[serde(default = "default_jwk_alg")]
-    pub alg: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub n: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub e: Option<String>,
-    #[serde(default, rename = "pub", skip_serializing_if = "Option::is_none")]
-    pub pub_: Option<String>,
-}
-
-/// The JWKS document published by the STS.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct JwksDocument {
-    pub keys: Vec<PublicJwk>,
-}
-
-impl JwksDocument {
-    pub fn new(keys: Vec<PublicJwk>) -> Self {
-        Self { keys }
-    }
-}
-
-fn default_jwk_use() -> String {
-    "sig".to_string()
-}
-
-fn default_jwk_alg() -> String {
-    "RS256".to_string()
-}
+mod model;
+mod verification;
+pub use model::{
+    BackendSelection, DEFAULT_STS_SIGNING_ALG, DecodedAkpPublicKey, DecodedRsaPublicKey,
+    ExternalMlDsaSignerProvider, ExternalRs256SignerProvider, JoseError, JoseErrorKind, JoseSigner,
+    JwksDocument, MlDsaAlgorithm, PublicJwk, VerifiedJws, is_pqc_jws_alg, openssl_version_text,
+    supported_jws_signing_algs,
+};
+use verification::{
+    decode_compact_jws_header, map_jwt_encode_error, map_jwt_key_error, parse_compact_jws,
+};
+pub use verification::{
+    verify_claims_against_jwks, verify_claims_against_jwks_with_allowed_algs,
+    verify_claims_against_jwks_with_header,
+};
 
 #[derive(Debug, Deserialize)]
 struct PrivateRsaJwk {
@@ -160,161 +66,6 @@ struct PrivateAkpJwk {
     pub_: String,
     #[serde(rename = "priv")]
     priv_: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct CompactJwsHeader {
-    alg: String,
-    kid: Option<String>,
-    typ: Option<String>,
-}
-
-/// Deserialized claims plus the protected-header key id selected for verification.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VerifiedJws<T> {
-    pub claims: T,
-    pub alg: String,
-    pub kid: String,
-    pub typ: Option<String>,
-}
-
-/// Decoded public RSA JWK components.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DecodedRsaPublicKey {
-    pub n: Vec<u8>,
-    pub e: Vec<u8>,
-}
-
-/// Decoded public AKP JWK components for RFC 9964 ML-DSA keys.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DecodedAkpPublicKey {
-    pub algorithm: MlDsaAlgorithm,
-    pub public_key: Vec<u8>,
-}
-
-/// RFC 9964 ML-DSA algorithms this crate can model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MlDsaAlgorithm {
-    MlDsa44,
-    MlDsa65,
-    MlDsa87,
-}
-
-impl MlDsaAlgorithm {
-    pub fn jose_alg(self) -> &'static str {
-        match self {
-            Self::MlDsa44 => "ML-DSA-44",
-            Self::MlDsa65 => "ML-DSA-65",
-            Self::MlDsa87 => "ML-DSA-87",
-        }
-    }
-
-    pub fn from_jose_alg(value: &str) -> Option<Self> {
-        match value {
-            "ML-DSA-44" => Some(Self::MlDsa44),
-            "ML-DSA-65" => Some(Self::MlDsa65),
-            "ML-DSA-87" => Some(Self::MlDsa87),
-            _ => None,
-        }
-    }
-
-    pub fn from_selector(value: &str) -> Option<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "ml-dsa-44" | "mldsa44" => Some(Self::MlDsa44),
-            "ml-dsa-65" | "mldsa65" => Some(Self::MlDsa65),
-            "ml-dsa-87" | "mldsa87" => Some(Self::MlDsa87),
-            _ => None,
-        }
-    }
-
-    pub fn public_key_len(self) -> usize {
-        match self {
-            Self::MlDsa44 => 1312,
-            Self::MlDsa65 => 1952,
-            Self::MlDsa87 => 2592,
-        }
-    }
-
-    pub fn signature_len(self) -> usize {
-        match self {
-            Self::MlDsa44 => 2420,
-            Self::MlDsa65 => 3309,
-            Self::MlDsa87 => 4627,
-        }
-    }
-
-    #[cfg(feature = "pqc-openssl-unstable")]
-    fn key_type(self) -> KeyType {
-        match self {
-            Self::MlDsa44 => KeyType::ML_DSA_44,
-            Self::MlDsa65 => KeyType::ML_DSA_65,
-            Self::MlDsa87 => KeyType::ML_DSA_87,
-        }
-    }
-}
-
-/// Algorithms accepted by compact-JWS verification in this build.
-pub fn supported_jws_signing_algs() -> Vec<String> {
-    #[cfg(feature = "pqc-openssl-unstable")]
-    {
-        let mut algs = vec!["RS256".to_string()];
-        algs.extend(
-            [MlDsaAlgorithm::MlDsa44, MlDsaAlgorithm::MlDsa65, MlDsaAlgorithm::MlDsa87]
-                .into_iter()
-                .map(|algorithm| algorithm.jose_alg().to_string()),
-        );
-        algs
-    }
-    #[cfg(not(feature = "pqc-openssl-unstable"))]
-    {
-        vec!["RS256".to_string()]
-    }
-}
-
-/// Return true when the JOSE `alg` identifies an ML-DSA JWS algorithm.
-pub fn is_pqc_jws_alg(alg: &str) -> bool {
-    MlDsaAlgorithm::from_jose_alg(alg).is_some()
-}
-
-/// Return the linked OpenSSL version when the PQC OpenSSL backend is compiled.
-pub fn openssl_version_text() -> Option<String> {
-    #[cfg(feature = "pqc-openssl-unstable")]
-    {
-        Some(openssl::version::version().to_string())
-    }
-    #[cfg(not(feature = "pqc-openssl-unstable"))]
-    {
-        None
-    }
-}
-
-/// The crypto/signing surface the STS needs from the JOSE backend.
-pub trait JoseSigner: Send + Sync {
-    fn alg(&self) -> &'static str;
-    fn sign_claims(&self, claims: &MintedClaims) -> Result<String, JoseError>;
-    fn public_jwks(&self) -> JwksDocument;
-    fn verify_claims(&self, token: &str) -> Result<MintedClaims, JoseError>;
-}
-
-/// Minimal provider boundary for external RS256 key custody.
-///
-/// The JOSE crate owns compact-JWS serialization and public JWKS verification.
-/// Providers receive only the JWS signing input bytes and return the raw RS256
-/// signature bytes. Real KMS/HSM providers can implement this trait without
-/// exposing private key material to HTTP or token-policy crates.
-pub trait ExternalRs256SignerProvider: Send + Sync {
-    fn sign_rs256(&self, signing_input: &[u8]) -> Result<Vec<u8>, JoseError>;
-}
-
-/// Minimal provider boundary for external ML-DSA key custody.
-///
-/// The provider owns the private operation. The JOSE crate still owns compact
-/// JWS serialization, public JWKS verification, and fail-closed algorithm
-/// checks so HTTP/token code never handles private ML-DSA seed material.
-#[cfg(feature = "pqc-openssl-unstable")]
-pub trait ExternalMlDsaSignerProvider: Send + Sync {
-    fn algorithm(&self) -> MlDsaAlgorithm;
-    fn sign_mldsa(&self, signing_input: &[u8]) -> Result<Vec<u8>, JoseError>;
 }
 
 /// Parse a public RSA key from an RSA JWK.
@@ -408,150 +159,6 @@ pub fn validate_public_jwk(jwk: &PublicJwk) -> Result<(), JoseError> {
             format!("unsupported JWK key type {other}"),
         )),
     }
-}
-
-/// Verify a compact JWS against a JWKS and deserialize the payload.
-///
-/// RFC 8693 and RFC 9068 both rely on normal JWT/JWS behavior once the token is
-/// minted; this helper keeps signature verification and header/kid selection in
-/// the JOSE layer so the transport and policy layers do not reimplement it.
-pub fn verify_claims_against_jwks<T: DeserializeOwned>(
-    token: &str,
-    jwks: &JwksDocument,
-) -> Result<T, JoseError> {
-    verify_claims_against_jwks_with_header(token, jwks).map(|verified| verified.claims)
-}
-
-/// Verify a compact JWS against a JWKS and return claims plus selected header data.
-pub fn verify_claims_against_jwks_with_header<T: DeserializeOwned>(
-    token: &str,
-    jwks: &JwksDocument,
-) -> Result<VerifiedJws<T>, JoseError> {
-    verify_claims_against_jwks_inner(token, jwks, None)
-}
-
-/// Verify a compact JWS against a JWKS with an explicit algorithm allowlist.
-pub fn verify_claims_against_jwks_with_allowed_algs<T: DeserializeOwned>(
-    token: &str,
-    jwks: &JwksDocument,
-    allowed_algs: &[&str],
-) -> Result<VerifiedJws<T>, JoseError> {
-    verify_claims_against_jwks_inner(token, jwks, Some(allowed_algs))
-}
-
-fn verify_claims_against_jwks_inner<T: DeserializeOwned>(
-    token: &str,
-    jwks: &JwksDocument,
-    allowed_algs: Option<&[&str]>,
-) -> Result<VerifiedJws<T>, JoseError> {
-    let header = decode_compact_jws_header(token)?;
-    if let Some(allowed_algs) = allowed_algs
-        && !allowed_algs.iter().any(|allowed| *allowed == header.alg)
-    {
-        return Err(JoseError::new(
-            JoseErrorKind::UnsupportedAlgorithm,
-            format!("JWS algorithm {} is not allowed for this verification context", header.alg),
-        ));
-    }
-    let kid = header.kid.as_deref().ok_or_else(|| {
-        JoseError::new(JoseErrorKind::InvalidCompactJws, "compact JWS header missing kid")
-    })?;
-    let jwk = jwks.keys.iter().find(|key| key.kid == kid).ok_or_else(|| {
-        JoseError::new(JoseErrorKind::VerificationFailed, format!("no JWK found for kid {kid}"))
-    })?;
-    let claims = match header.alg.as_str() {
-        "RS256" => verify_rs256_claims_against_jwk(token, jwk)?,
-        alg if MlDsaAlgorithm::from_jose_alg(alg).is_some() => {
-            verify_mldsa_claims_against_jwk(token, jwk, alg)?
-        }
-        _ => {
-            return Err(JoseError::new(
-                JoseErrorKind::UnsupportedAlgorithm,
-                format!("unsupported JWS algorithm {}", header.alg),
-            ));
-        }
-    };
-
-    Ok(VerifiedJws { claims, alg: header.alg, kid: kid.to_string(), typ: header.typ })
-}
-
-fn verify_rs256_claims_against_jwk<T: DeserializeOwned>(
-    token: &str,
-    jwk: &PublicJwk,
-) -> Result<T, JoseError> {
-    let _ = rsa_public_key_from_jwk(jwk)?;
-    let n = jwk
-        .n
-        .as_deref()
-        .ok_or_else(|| JoseError::new(JoseErrorKind::InvalidKey, "RSA public JWK missing n"))?;
-    let e = jwk
-        .e
-        .as_deref()
-        .ok_or_else(|| JoseError::new(JoseErrorKind::InvalidKey, "RSA public JWK missing e"))?;
-    let decoding_key = DecodingKey::from_rsa_components(n, e).map_err(|e| {
-        JoseError::new(JoseErrorKind::InvalidKey, format!("invalid RSA public JWK: {e}"))
-    })?;
-    decode::<T>(token, &decoding_key, &signature_only_rs256_validation())
-        .map(|decoded| decoded.claims)
-        .map_err(map_jwt_decode_error)
-}
-
-#[cfg(feature = "pqc-openssl-unstable")]
-fn verify_mldsa_claims_against_jwk<T: DeserializeOwned>(
-    token: &str,
-    jwk: &PublicJwk,
-    header_alg: &str,
-) -> Result<T, JoseError> {
-    let header_algorithm = MlDsaAlgorithm::from_jose_alg(header_alg).ok_or_else(|| {
-        JoseError::new(JoseErrorKind::UnsupportedAlgorithm, "unsupported ML-DSA algorithm")
-    })?;
-    let decoded_public = akp_public_key_from_jwk(jwk)?;
-    if decoded_public.algorithm != header_algorithm {
-        return Err(JoseError::new(
-            JoseErrorKind::VerificationFailed,
-            "JWS alg does not match AKP public key alg",
-        ));
-    }
-    let (header_segment, payload_segment, signature_segment) = parse_compact_jws(token)?;
-    let signature = decode_compact_segment("JWS signature", signature_segment)?;
-    if signature.len() != header_algorithm.signature_len() {
-        return Err(JoseError::new(
-            JoseErrorKind::VerificationFailed,
-            format!(
-                "JWS signature length must be {} bytes for {}",
-                header_algorithm.signature_len(),
-                header_algorithm.jose_alg()
-            ),
-        ));
-    }
-    let signing_input = format!("{header_segment}.{payload_segment}");
-    let public_key =
-        openssl_public_key_from_raw_bytes(header_algorithm, &decoded_public.public_key)?;
-    let mut verifier = OpenSslVerifier::new_without_digest(&public_key).map_err(|e| {
-        JoseError::new(JoseErrorKind::InvalidKey, format!("create ML-DSA verifier failed: {e}"))
-    })?;
-    let valid = verifier.verify_oneshot(&signature, signing_input.as_bytes()).map_err(|e| {
-        JoseError::new(
-            JoseErrorKind::VerificationFailed,
-            format!("ML-DSA verification failed: {e}"),
-        )
-    })?;
-    if !valid {
-        return Err(JoseError::new(JoseErrorKind::VerificationFailed, "JWS verification failed"));
-    }
-    decode_payload_claims(payload_segment)
-}
-
-#[cfg(not(feature = "pqc-openssl-unstable"))]
-fn verify_mldsa_claims_against_jwk<T: DeserializeOwned>(
-    _token: &str,
-    _jwk: &PublicJwk,
-    header_alg: &str,
-) -> Result<T, JoseError> {
-    Err(JoseError::new(
-        JoseErrorKind::UnsupportedAlgorithm,
-        format!("JWS algorithm {header_alg} requires the pqc-openssl-unstable feature"),
-    ))
 }
 
 /// Classical RS256 backend.
@@ -917,54 +524,6 @@ impl RsaJoseSigner {
         header.typ = Some(typ.to_string());
         encode(&header, claims, &self.encoding_key).map_err(map_jwt_encode_error)
     }
-
-    fn parse_compact_jws(token: &str) -> Result<(&str, &str, &str), JoseError> {
-        parse_compact_jws(token)
-    }
-}
-
-fn parse_compact_jws(token: &str) -> Result<(&str, &str, &str), JoseError> {
-    let mut parts = token.split('.');
-    let header = parts.next().ok_or_else(|| {
-        JoseError::new(JoseErrorKind::InvalidCompactJws, "compact JWS must have three parts")
-    })?;
-    let payload = parts.next().ok_or_else(|| {
-        JoseError::new(JoseErrorKind::InvalidCompactJws, "compact JWS must have three parts")
-    })?;
-    let signature = parts.next().ok_or_else(|| {
-        JoseError::new(JoseErrorKind::InvalidCompactJws, "compact JWS must have three parts")
-    })?;
-    if parts.next().is_some() {
-        return Err(JoseError::new(
-            JoseErrorKind::InvalidCompactJws,
-            "compact JWS must have exactly three parts",
-        ));
-    }
-    Ok((header, payload, signature))
-}
-
-fn decode_compact_jws_header(token: &str) -> Result<CompactJwsHeader, JoseError> {
-    let (header, _, _) = parse_compact_jws(token)?;
-    let bytes = decode_compact_segment("JWS header", header)?;
-    serde_json::from_slice(&bytes).map_err(|e| {
-        JoseError::new(JoseErrorKind::InvalidCompactJws, format!("invalid compact JWS header: {e}"))
-    })
-}
-
-#[cfg(feature = "pqc-openssl-unstable")]
-fn decode_payload_claims<T: DeserializeOwned>(payload_segment: &str) -> Result<T, JoseError> {
-    let bytes = decode_compact_segment("JWS payload", payload_segment)?;
-    serde_json::from_slice(&bytes).map_err(|e| {
-        JoseError::new(JoseErrorKind::InvalidClaims, format!("invalid token claims: {e}"))
-    })
-}
-
-fn signature_only_rs256_validation() -> Validation {
-    let mut validation = Validation::new(Algorithm::RS256);
-    validation.required_spec_claims.clear();
-    validation.validate_exp = false;
-    validation.validate_aud = false;
-    validation
 }
 
 fn decode_jwk_component(name: &str, value: &str) -> Result<Vec<u8>, JoseError> {
@@ -1181,57 +740,6 @@ fn find_first_octet_string(blocks: &[ASN1Block]) -> Option<Vec<u8>> {
         }
     }
     None
-}
-
-fn map_jwt_key_error(err: JwtError) -> JoseError {
-    JoseError::new(JoseErrorKind::InvalidKey, format!("invalid RSA private key: {err}"))
-}
-
-fn map_jwt_encode_error(err: JwtError) -> JoseError {
-    match err.kind() {
-        JwtErrorKind::Json(_) => {
-            JoseError::new(JoseErrorKind::InvalidClaims, format!("encode claims failed: {err}"))
-        }
-        JwtErrorKind::InvalidKeyFormat
-        | JwtErrorKind::InvalidRsaKey(_)
-        | JwtErrorKind::RsaFailedSigning
-        | JwtErrorKind::Signing(_) => {
-            JoseError::new(JoseErrorKind::InvalidKey, format!("RSA signing failed: {err}"))
-        }
-        _ => {
-            JoseError::new(JoseErrorKind::VerificationFailed, format!("JWT signing failed: {err}"))
-        }
-    }
-}
-
-fn map_jwt_decode_error(err: JwtError) -> JoseError {
-    match err.kind() {
-        JwtErrorKind::InvalidToken | JwtErrorKind::Base64(_) | JwtErrorKind::Utf8(_) => {
-            JoseError::new(JoseErrorKind::InvalidCompactJws, format!("invalid compact JWS: {err}"))
-        }
-        JwtErrorKind::Json(_)
-        | JwtErrorKind::MissingRequiredClaim(_)
-        | JwtErrorKind::InvalidClaimFormat(_)
-        | JwtErrorKind::ExpiredSignature
-        | JwtErrorKind::InvalidIssuer
-        | JwtErrorKind::InvalidAudience
-        | JwtErrorKind::InvalidSubject
-        | JwtErrorKind::ImmatureSignature => {
-            JoseError::new(JoseErrorKind::InvalidClaims, format!("invalid token claims: {err}"))
-        }
-        JwtErrorKind::InvalidSignature
-        | JwtErrorKind::InvalidAlgorithm
-        | JwtErrorKind::MissingAlgorithm
-        | JwtErrorKind::InvalidKeyFormat
-        | JwtErrorKind::InvalidRsaKey(_) => JoseError::new(
-            JoseErrorKind::VerificationFailed,
-            format!("JWT verification failed: {err}"),
-        ),
-        _ => JoseError::new(
-            JoseErrorKind::VerificationFailed,
-            format!("JWT verification failed: {err}"),
-        ),
-    }
 }
 
 #[cfg(feature = "pqc-openssl-unstable")]
@@ -1707,7 +1215,7 @@ impl JoseSigner for RsaJoseSigner {
     }
 
     fn verify_claims(&self, token: &str) -> Result<MintedClaims, JoseError> {
-        Self::parse_compact_jws(token)?;
+        parse_compact_jws(token)?;
         let header = decode_compact_jws_header(token)?;
         if header.alg != "RS256" {
             return Err(JoseError::new(
