@@ -263,12 +263,12 @@ async fn request_path(
     method: Method,
     uri: &str,
     extra_headers: &[(&str, &str)],
-) -> Response<Body> {
+) -> TestResult<Response<Body>> {
     let mut builder = Request::builder().method(method).uri(uri);
     for (name, value) in extra_headers {
         builder = builder.header(*name, *value);
     }
-    router(state).oneshot(builder.body(Body::empty()).unwrap()).await.unwrap()
+    Ok(router(state).oneshot(builder.body(Body::empty())?).await?)
 }
 
 fn www_authenticate(response: &Response<Body>) -> Option<&str> {
@@ -301,7 +301,7 @@ async fn post_token_raw(
     body: impl Into<Body>,
     content_type: Option<&str>,
     extra_headers: &[(&str, &str)],
-) -> Response<Body> {
+) -> TestResult<Response<Body>> {
     let mut builder = Request::builder().method(Method::POST).uri("/token");
     if let Some(content_type) = content_type {
         builder = builder.header(CONTENT_TYPE, content_type);
@@ -309,7 +309,7 @@ async fn post_token_raw(
     for (name, value) in extra_headers {
         builder = builder.header(*name, *value);
     }
-    router(state).oneshot(builder.body(body.into()).unwrap()).await.unwrap()
+    Ok(router(state).oneshot(builder.body(body.into())?).await?)
 }
 
 async fn post_token_form_with_dpop_values(
@@ -531,7 +531,7 @@ async fn contract_metrics_record_token_success_and_denial_without_changing_error
         post_token_form(state.clone(), delegation_form(&subject_token, &actor_token)).await;
     assert_eq!(response.status(), StatusCode::OK);
 
-    let response = post_token_raw(state.clone(), "{}", Some("application/json"), &[]).await;
+    let response = post_token_raw(state.clone(), "{}", Some("application/json"), &[]).await?;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_request");
@@ -635,7 +635,7 @@ async fn contract_target_pqc_required_rejects_rs256_even_when_fallback_is_allowe
 async fn contract_token_rejects_wrong_content_type_and_duplicate_form_params() -> TestResult {
     let (state, _, _, _) = test_state();
 
-    let response = post_token_raw(state.clone(), "{}", Some("application/json"), &[]).await;
+    let response = post_token_raw(state.clone(), "{}", Some("application/json"), &[]).await?;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_request");
@@ -899,7 +899,7 @@ async fn contract_authorization_header_client_auth_is_rejected() -> TestResult {
         Some("application/x-www-form-urlencoded"),
         &[(AUTHORIZATION.as_str(), "Basic abc123")],
     )
-    .await;
+    .await?;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(
         response.headers().get(WWW_AUTHENTICATE).and_then(|value| value.to_str().ok()),
@@ -924,7 +924,7 @@ async fn contract_authorization_header_client_auth_is_rejected() -> TestResult {
         Some("application/x-www-form-urlencoded"),
         &[(AUTHORIZATION.as_str(), "Bearer abc123")],
     )
-    .await;
+    .await?;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(
         response.headers().get(WWW_AUTHENTICATE).and_then(|value| value.to_str().ok()),
@@ -1211,7 +1211,7 @@ async fn rfc9728_protected_resource_metadata_is_get_only() -> TestResult {
 }
 
 #[tokio::test]
-async fn rfc9728_resource_challenge_covers_missing_malformed_and_invalid_bearer() {
+async fn rfc9728_resource_challenge_covers_missing_malformed_and_invalid_bearer() -> TestResult {
     let (state, _, _, _) = test_state();
     let expected = r#"Bearer resource_metadata="https://sts.example/.well-known/oauth-protected-resource/mcp""#;
     let cases = [
@@ -1223,7 +1223,7 @@ async fn rfc9728_resource_challenge_covers_missing_malformed_and_invalid_bearer(
     for (authorization, sensitive_fragment) in cases {
         let headers =
             authorization.map_or_else(Vec::new, |value| vec![(AUTHORIZATION.as_str(), value)]);
-        let response = request_path(state.clone(), Method::GET, "/mcp", &headers).await;
+        let response = request_path(state.clone(), Method::GET, "/mcp", &headers).await?;
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         assert_eq!(www_authenticate(&response), Some(expected));
         assert_eq!(
@@ -1239,6 +1239,7 @@ async fn rfc9728_resource_challenge_covers_missing_malformed_and_invalid_bearer(
             assert!(!expected.contains(sensitive_fragment));
         }
     }
+    Ok(())
 }
 
 #[tokio::test]
@@ -1250,7 +1251,7 @@ async fn rfc9728_path_bearing_resource_challenge_uses_exact_metadata_url() -> Te
         "/databricks/mcp",
         &[(AUTHORIZATION.as_str(), "Bearer invalid-resource-token")],
     )
-    .await;
+    .await?;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(
         www_authenticate(&response),
@@ -1272,7 +1273,7 @@ async fn rfc9728_path_bearing_resource_challenge_uses_exact_metadata_url() -> Te
 #[tokio::test]
 async fn rfc9728_path_bearing_issuer_resource_challenge_uses_exact_metadata_url() -> TestResult {
     let state = path_bearing_state();
-    let response = request_path(state.clone(), Method::GET, "/tenant1/databricks/mcp", &[]).await;
+    let response = request_path(state.clone(), Method::GET, "/tenant1/databricks/mcp", &[]).await?;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(
         www_authenticate(&response),
