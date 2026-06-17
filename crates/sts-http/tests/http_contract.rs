@@ -19,6 +19,8 @@ use sts_jose::{JoseError, JoseErrorKind, JoseSigner, JwksDocument, RsaJoseSigner
 use sts_replay::{FileReplayStore, ReplayPolicy};
 use tower::ServiceExt;
 
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
 #[derive(Debug, Clone, Serialize)]
 struct SubjectWireClaims {
     iss: String,
@@ -1007,7 +1009,7 @@ async fn contract_actor_token_type_without_actor_token_is_rejected() {
 }
 
 #[tokio::test]
-async fn contract_exchange_route_remains_absent() {
+async fn contract_exchange_route_remains_absent() -> TestResult {
     let (state, _, _, _) = test_state();
     let response = router(state)
         .oneshot(
@@ -1015,13 +1017,12 @@ async fn contract_exchange_route_remains_absent() {
                 .method(Method::POST)
                 .uri("/exchange")
                 .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(Body::from("grant_type=x"))
-                .unwrap(),
+                .body(Body::from("grant_type=x"))?,
         )
-        .await
-        .unwrap();
+        .await?;
 
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    Ok(())
 }
 
 fn jwt_segment(token: &str, index: usize) -> Value {
@@ -1066,18 +1067,16 @@ fn dpop_proof(now: i64, jti: &str, htm: &str, htu: &str) -> String {
 }
 
 #[tokio::test]
-async fn contract_discovery_and_jwks_match_python_oracle_shape() {
+async fn contract_discovery_and_jwks_match_python_oracle_shape() -> TestResult {
     let (state, _, _, _) = test_state();
     let metadata_response = router(state.clone())
         .oneshot(
             Request::builder()
                 .method(Method::GET)
                 .uri("/.well-known/oauth-authorization-server")
-                .body(Body::empty())
-                .unwrap(),
+                .body(Body::empty())?,
         )
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(metadata_response.status(), StatusCode::OK);
     assert_eq!(
         metadata_response.headers().get(CACHE_CONTROL).and_then(|value| value.to_str().ok()),
@@ -1118,9 +1117,8 @@ async fn contract_discovery_and_jwks_match_python_oracle_shape() {
     );
 
     let jwks_response = router(state)
-        .oneshot(Request::builder().method(Method::GET).uri("/jwks").body(Body::empty()).unwrap())
-        .await
-        .unwrap();
+        .oneshot(Request::builder().method(Method::GET).uri("/jwks").body(Body::empty())?)
+        .await?;
     assert_eq!(jwks_response.status(), StatusCode::OK);
     let jwks = read_json(jwks_response).await;
     let key = &jwks["keys"][0];
@@ -1131,42 +1129,40 @@ async fn contract_discovery_and_jwks_match_python_oracle_shape() {
     for private_member in ["d", "p", "q", "dp", "dq", "qi"] {
         assert!(key.get(private_member).is_none(), "JWKS leaked {private_member}");
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc8414_omits_zero_element_metadata_arrays() {
+async fn rfc8414_omits_zero_element_metadata_arrays() -> TestResult {
     let (state, _, _, _) = test_state();
     let response = router(state)
         .oneshot(
             Request::builder()
                 .method(Method::GET)
                 .uri("/.well-known/oauth-authorization-server")
-                .body(Body::empty())
-                .unwrap(),
+                .body(Body::empty())?,
         )
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(response.status(), StatusCode::OK);
     let metadata = read_json(response).await;
     assert!(
         metadata.get("response_types_supported").is_none(),
         "zero-element metadata arrays must be omitted, got {metadata:?}"
     );
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc9728_protected_resource_metadata_advertises_target_policy() {
+async fn rfc9728_protected_resource_metadata_advertises_target_policy() -> TestResult {
     let (state, _, _, _) = test_state();
     let response = router(state)
         .oneshot(
             Request::builder()
                 .method(Method::GET)
                 .uri("/.well-known/oauth-protected-resource")
-                .body(Body::empty())
-                .unwrap(),
+                .body(Body::empty())?,
         )
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         response.headers().get(CACHE_CONTROL).and_then(|value| value.to_str().ok()),
@@ -1183,10 +1179,11 @@ async fn rfc9728_protected_resource_metadata_advertises_target_policy() {
     assert_eq!(metadata["scopes_supported"], json!(["chat.read", "chat.write"]));
     assert!(metadata.get("authorization_endpoint").is_none());
     assert!(metadata.get("userinfo_endpoint").is_none());
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc9728_protected_resource_metadata_is_get_only() {
+async fn rfc9728_protected_resource_metadata_is_get_only() -> TestResult {
     let (state, _, _, _) = test_state();
     let response = router(state)
         .oneshot(
@@ -1194,14 +1191,13 @@ async fn rfc9728_protected_resource_metadata_is_get_only() {
                 .method(Method::POST)
                 .uri("/.well-known/oauth-protected-resource")
                 .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(Body::from("token=x"))
-                .unwrap(),
+                .body(Body::from("token=x"))?,
         )
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_request");
+    Ok(())
 }
 
 #[tokio::test]
@@ -1681,7 +1677,7 @@ async fn rfc7009_revocation_request_validation_and_client_auth() {
 }
 
 #[tokio::test]
-async fn contract_path_bearing_issuer_advertised_endpoints_are_live() {
+async fn contract_path_bearing_issuer_advertised_endpoints_are_live() -> TestResult {
     let state = path_bearing_state();
     let app = router(state.clone());
 
@@ -1691,11 +1687,9 @@ async fn contract_path_bearing_issuer_advertised_endpoints_are_live() {
             Request::builder()
                 .method(Method::GET)
                 .uri("/.well-known/oauth-authorization-server/tenant1")
-                .body(Body::empty())
-                .unwrap(),
+                .body(Body::empty())?,
         )
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(metadata_response.status(), StatusCode::OK);
     let metadata = read_json(metadata_response).await;
     assert_eq!(metadata["issuer"], "https://sts.example/tenant1");
@@ -1706,15 +1700,8 @@ async fn contract_path_bearing_issuer_advertised_endpoints_are_live() {
 
     let jwks_response = app
         .clone()
-        .oneshot(
-            Request::builder()
-                .method(Method::GET)
-                .uri("/tenant1/jwks")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+        .oneshot(Request::builder().method(Method::GET).uri("/tenant1/jwks").body(Body::empty())?)
+        .await?;
     assert_eq!(jwks_response.status(), StatusCode::OK);
     assert_eq!(
         jwks_response.headers().get(CACHE_CONTROL).and_then(|value| value.to_str().ok()),
@@ -1759,28 +1746,26 @@ async fn contract_path_bearing_issuer_advertised_endpoints_are_live() {
             Request::builder()
                 .method(Method::GET)
                 .uri("/.well-known/oauth-protected-resource/tenant1")
-                .body(Body::empty())
-                .unwrap(),
+                .body(Body::empty())?,
         )
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(resource_metadata_response.status(), StatusCode::OK);
     let resource_metadata = read_json(resource_metadata_response).await;
     assert_eq!(resource_metadata["resource"], "https://sts.example/tenant1");
     assert_eq!(resource_metadata["authorization_servers"], json!(["https://sts.example/tenant1"]));
 
     let root_jwks_response = router(state.clone())
-        .oneshot(Request::builder().method(Method::GET).uri("/jwks").body(Body::empty()).unwrap())
-        .await
-        .unwrap();
+        .oneshot(Request::builder().method(Method::GET).uri("/jwks").body(Body::empty())?)
+        .await?;
     assert_eq!(root_jwks_response.status(), StatusCode::OK);
 
     let root_token_response = post_form_to_uri(state, "/token", "grant_type=x".to_string()).await;
     assert_ne!(root_token_response.status(), StatusCode::NOT_FOUND);
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_metadata_is_public_and_get_only() {
+async fn contract_metadata_is_public_and_get_only() -> TestResult {
     let (state, _, _, _) = test_state();
 
     let response = router(state.clone())
@@ -1789,11 +1774,9 @@ async fn contract_metadata_is_public_and_get_only() {
                 .method(Method::GET)
                 .uri("/.well-known/oauth-authorization-server")
                 .header(AUTHORIZATION, "Bearer ignored")
-                .body(Body::empty())
-                .unwrap(),
+                .body(Body::empty())?,
         )
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(response.status(), StatusCode::OK);
 
     let response = router(state)
@@ -1802,12 +1785,11 @@ async fn contract_metadata_is_public_and_get_only() {
                 .method(Method::POST)
                 .uri("/.well-known/oauth-authorization-server")
                 .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(Body::from("grant_type=x"))
-                .unwrap(),
+                .body(Body::from("grant_type=x"))?,
         )
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+    Ok(())
 }
 
 #[tokio::test]
