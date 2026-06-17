@@ -602,7 +602,7 @@ async fn contract_pqc_preferred_explicit_fallback_mints_rs256_with_safe_evidence
     assert_eq!(body["pqc_fallback"], true);
     assert_eq!(body["pqc_fallback_reason"], "pqc_signer_not_selected");
     let token = body["access_token"].as_str().expect("access token");
-    assert_eq!(jwt_segment(token, 0)["alg"], "RS256");
+    assert_eq!(jwt_segment(token, 0)?["alg"], "RS256");
 
     let metrics = get_path(state, "/metrics").await?;
     assert_eq!(metrics.status(), StatusCode::OK);
@@ -1024,17 +1024,29 @@ async fn contract_exchange_route_remains_absent() -> TestResult {
     Ok(())
 }
 
-fn jwt_segment(token: &str, index: usize) -> Value {
-    let segment = token.split('.').nth(index).expect("jwt segment");
-    let bytes = URL_SAFE_NO_PAD.decode(segment.as_bytes()).expect("base64url");
-    serde_json::from_slice(&bytes).expect("json segment")
+fn jwt_segment(token: &str, index: usize) -> TestResult<Value> {
+    let segment = token.split('.').nth(index).ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::InvalidData, "missing JWT segment")
+    })?;
+    let bytes = URL_SAFE_NO_PAD.decode(segment.as_bytes())?;
+    Ok(serde_json::from_slice(&bytes)?)
 }
 
-fn assert_expires_in_matches_payload_lifetime(response_body: &Value, payload: &Value) {
-    let exp = payload["exp"].as_i64().expect("exp");
-    let iat = payload["iat"].as_i64().expect("iat");
-    let expires_in = response_body["expires_in"].as_i64().expect("expires_in");
+fn assert_expires_in_matches_payload_lifetime(
+    response_body: &Value,
+    payload: &Value,
+) -> TestResult {
+    let exp = payload["exp"]
+        .as_i64()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing exp"))?;
+    let iat = payload["iat"]
+        .as_i64()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing iat"))?;
+    let expires_in = response_body["expires_in"].as_i64().ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::InvalidData, "missing expires_in")
+    })?;
     assert_eq!(expires_in, (exp - iat).max(0), "expires_in must match the minted token lifetime");
+    Ok(())
 }
 
 fn dpop_proof(now: i64, jti: &str, htm: &str, htu: &str) -> TestResult<String> {
@@ -1813,7 +1825,7 @@ async fn contract_dpop_delegation_binds_token_and_returns_dpop_type() -> TestRes
     let response_body = read_json(response).await;
     assert_eq!(response_body["token_type"], "DPoP");
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     assert!(payload["cnf"]["jkt"].as_str().is_some_and(|value| !value.is_empty()));
     assert!(payload.get("cnf_jkt").is_none());
     Ok(())
@@ -1983,7 +1995,7 @@ fn unique_test_dir(label: &str) -> std::path::PathBuf {
 }
 
 #[tokio::test]
-async fn contract_delegation_token_matches_python_oracle_wire_shape() {
+async fn contract_delegation_token_matches_python_oracle_wire_shape() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let subject_token = signed_subject_token(&subject_signer, now);
@@ -2015,8 +2027,8 @@ async fn contract_delegation_token_matches_python_oracle_wire_shape() {
     assert_eq!(response_body["scope"], "chat.read");
 
     let token = response_body["access_token"].as_str().expect("access token");
-    let header = jwt_segment(token, 0);
-    let payload = jwt_segment(token, 1);
+    let header = jwt_segment(token, 0)?;
+    let payload = jwt_segment(token, 1)?;
     assert_eq!(header["typ"], "at+jwt");
     assert_eq!(header["alg"], "RS256");
     assert_eq!(header["kid"], "sts-kid");
@@ -2029,10 +2041,11 @@ async fn contract_delegation_token_matches_python_oracle_wire_shape() {
     assert!(payload.get("auth_time").is_none());
     assert!(payload.get("acr").is_none());
     assert!(payload.get("amr").is_none());
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_delegation_preserves_sanitized_nested_prior_act_chain() {
+async fn contract_delegation_preserves_sanitized_nested_prior_act_chain() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let subject_token = signed_subject_token_with_act(
@@ -2058,7 +2071,7 @@ async fn contract_delegation_preserves_sanitized_nested_prior_act_chain() {
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     assert_eq!(
         payload["act"],
         json!({
@@ -2073,10 +2086,11 @@ async fn contract_delegation_preserves_sanitized_nested_prior_act_chain() {
             }
         })
     );
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_malformed_prior_act_does_not_burn_actor_replay() {
+async fn contract_malformed_prior_act_does_not_burn_actor_replay() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let actor_token = signed_assertion(&actor_signer, now, "actor-prior-act-retry");
@@ -2101,8 +2115,9 @@ async fn contract_malformed_prior_act_does_not_burn_actor_replay() {
     );
     let response_body = read_json(accepted).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     assert_eq!(payload["act"], json!({"sub": "chat-mcp", "act": {"sub": "gateway"}}));
+    Ok(())
 }
 
 #[tokio::test]
@@ -2146,7 +2161,8 @@ async fn contract_prior_act_chain_rejects_missing_sub_and_excessive_depth() {
 }
 
 #[tokio::test]
-async fn contract_may_act_allows_matching_actor_and_does_not_burn_replay_on_failure() {
+async fn contract_may_act_allows_matching_actor_and_does_not_burn_replay_on_failure() -> TestResult
+{
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let actor_token = signed_assertion(&actor_signer, now, "actor-may-act-retry");
@@ -2176,8 +2192,9 @@ async fn contract_may_act_allows_matching_actor_and_does_not_burn_replay_on_fail
     );
     let response_body = read_json(accepted).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     assert_eq!(payload["act"], json!({"sub": "chat-mcp"}));
+    Ok(())
 }
 
 #[tokio::test]
@@ -2213,7 +2230,7 @@ async fn contract_may_act_rejects_malformed_empty_and_issuer_mismatch() {
 }
 
 #[tokio::test]
-async fn contract_auth_context_claims_carry_from_subject_token_when_present() {
+async fn contract_auth_context_claims_carry_from_subject_token_when_present() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let subject_token = signed_subject_token_with_auth_context(&subject_signer, now);
@@ -2233,7 +2250,7 @@ async fn contract_auth_context_claims_carry_from_subject_token_when_present() {
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     assert_eq!(payload["auth_time"], now - 120);
     assert_eq!(payload["acr"], "urn:mace:incommon:iap:silver");
     assert_eq!(payload["amr"], json!(["mfa", "otp"]));
@@ -2255,14 +2272,15 @@ async fn contract_auth_context_claims_carry_from_subject_token_when_present() {
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     assert!(payload.get("auth_time").is_none());
     assert!(payload.get("acr").is_none());
     assert!(payload.get("amr").is_none());
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_delegation_lifetime_is_capped_by_subject_and_actor_exp() {
+async fn contract_delegation_lifetime_is_capped_by_subject_and_actor_exp() -> TestResult {
     let (mut state, subject_signer, actor_signer, client_signer) = test_state();
     let now = unix_now();
 
@@ -2283,10 +2301,10 @@ async fn contract_delegation_lifetime_is_capped_by_subject_and_actor_exp() {
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     let exp = payload["exp"].as_i64().expect("exp");
     assert!(exp <= now + 30, "subject exp must cap minted token exp");
-    assert_expires_in_matches_payload_lifetime(&response_body, &payload);
+    assert_expires_in_matches_payload_lifetime(&response_body, &payload)?;
 
     let subject_token = signed_subject_token(&subject_signer, now);
     let actor_limited_token =
@@ -2306,10 +2324,10 @@ async fn contract_delegation_lifetime_is_capped_by_subject_and_actor_exp() {
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     let exp = payload["exp"].as_i64().expect("exp");
     assert!(exp <= now + 40, "actor exp must cap delegated token exp");
-    assert_expires_in_matches_payload_lifetime(&response_body, &payload);
+    assert_expires_in_matches_payload_lifetime(&response_body, &payload)?;
 
     let mut ttl_limited_state = state.clone();
     ttl_limited_state.config.scoped_token_ttl = 25;
@@ -2330,11 +2348,11 @@ async fn contract_delegation_lifetime_is_capped_by_subject_and_actor_exp() {
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     let exp = payload["exp"].as_i64().expect("exp");
     let iat = payload["iat"].as_i64().expect("iat");
     assert!(exp <= iat + 25, "configured TTL must cap delegated token exp");
-    assert_expires_in_matches_payload_lifetime(&response_body, &payload);
+    assert_expires_in_matches_payload_lifetime(&response_body, &payload)?;
 
     state.config.token_exchange_mode = TokenExchangeMode::Impersonation;
     allow_impersonation_anywhere(&mut state, "chat-mcp");
@@ -2357,11 +2375,12 @@ async fn contract_delegation_lifetime_is_capped_by_subject_and_actor_exp() {
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     let exp = payload["exp"].as_i64().expect("exp");
     assert!(exp <= now + 35, "subject exp must cap impersonation token exp");
     assert!(payload.get("act").is_none(), "impersonation must omit act");
-    assert_expires_in_matches_payload_lifetime(&response_body, &payload);
+    assert_expires_in_matches_payload_lifetime(&response_body, &payload)?;
+    Ok(())
 }
 
 #[tokio::test]
@@ -2433,7 +2452,7 @@ async fn contract_requested_token_type_matches_python_oracle() {
 }
 
 #[tokio::test]
-async fn contract_impersonation_omits_act_claim() {
+async fn contract_impersonation_omits_act_claim() -> TestResult {
     let (mut state, subject_signer, _, client_signer) = test_state();
     state.config.token_exchange_mode = TokenExchangeMode::Impersonation;
     allow_impersonation_anywhere(&mut state, "chat-mcp");
@@ -2456,10 +2475,11 @@ async fn contract_impersonation_omits_act_claim() {
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     assert_eq!(payload["sub"], "alice@example.com");
     assert_eq!(payload["client_id"], "chat-mcp");
     assert!(payload.get("act").is_none(), "impersonation must omit act");
+    Ok(())
 }
 
 // RFC 8693 §4.4: a `may_act` claim in the subject token names the party the
@@ -2494,7 +2514,7 @@ async fn contract_impersonation_rejects_client_not_authorized_by_may_act() {
 // The complementary allow case: when `may_act` names the requesting client, the
 // impersonation exchange succeeds.
 #[tokio::test]
-async fn contract_impersonation_allows_client_authorized_by_may_act() {
+async fn contract_impersonation_allows_client_authorized_by_may_act() -> TestResult {
     let (mut state, subject_signer, _, client_signer) = test_state();
     state.config.token_exchange_mode = TokenExchangeMode::Impersonation;
     allow_impersonation_anywhere(&mut state, "chat-mcp");
@@ -2509,14 +2529,15 @@ async fn contract_impersonation_allows_client_authorized_by_may_act() {
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     assert_eq!(payload["sub"], "alice@example.com");
     assert_eq!(payload["client_id"], "chat-mcp");
     assert!(payload.get("act").is_none(), "impersonation must omit act");
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_both_mode_dispatches_by_actor_token_presence() {
+async fn contract_both_mode_dispatches_by_actor_token_presence() -> TestResult {
     let (mut state, subject_signer, actor_signer, client_signer) = test_state();
     state.config.token_exchange_mode = TokenExchangeMode::Both;
     let now = unix_now();
@@ -2538,7 +2559,7 @@ async fn contract_both_mode_dispatches_by_actor_token_presence() {
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     assert_eq!(payload["act"], json!({"sub": "chat-mcp"}));
 
     let mut impersonation_state = state.clone();
@@ -2562,7 +2583,7 @@ async fn contract_both_mode_dispatches_by_actor_token_presence() {
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     assert_eq!(payload["client_id"], "chat-mcp");
     assert!(payload.get("act").is_none(), "impersonation must omit act");
 
@@ -2590,6 +2611,7 @@ async fn contract_both_mode_dispatches_by_actor_token_presence() {
         body.get("access_token").is_none(),
         "malformed delegation-shaped request must not mint an impersonation token"
     );
+    Ok(())
 }
 
 #[tokio::test]
@@ -2618,7 +2640,7 @@ async fn contract_dpop_impersonation_binds_token_without_act_claim() -> TestResu
     let response_body = read_json(response).await;
     assert_eq!(response_body["token_type"], "DPoP");
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     assert_eq!(payload["sub"], "alice@example.com");
     assert_eq!(payload["client_id"], "chat-mcp");
     assert!(payload.get("act").is_none(), "impersonation must omit act");
