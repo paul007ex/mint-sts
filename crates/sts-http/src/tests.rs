@@ -168,7 +168,7 @@ fn bootstrap_source(dir: &Path) -> ConfigSource {
     bootstrap_fixture(dir).source
 }
 
-fn bootstrap_pairs_without_signing_key(base: &ConfigSource) -> Vec<(String, String)> {
+fn bootstrap_pairs_without_signing_key(base: &ConfigSource) -> TestResult<Vec<(String, String)>> {
     [
         "IDP_ISSUER",
         "EXPECTED_SUBJECT_AUD",
@@ -186,26 +186,34 @@ fn bootstrap_pairs_without_signing_key(base: &ConfigSource) -> Vec<(String, Stri
         "STS_INBOUND_ASSERTION_ALGS",
     ]
     .into_iter()
-    .map(|key| (key.to_string(), base.get(key).expect("source key").to_string()))
+    .map(|key| {
+        Ok::<_, Box<dyn std::error::Error + Send + Sync>>((
+            key.to_string(),
+            base.get(key)
+                .ok_or_else(|| std::io::Error::other("source key missing"))?
+                .to_string(),
+        ))
+    })
     .collect()
 }
 
 #[tokio::test]
-async fn bootstrap_builds_complete_state_from_safe_files() {
+async fn bootstrap_builds_complete_state_from_safe_files() -> TestResult {
     let dir = temp_bootstrap_dir("accepted");
     let source = bootstrap_source(&dir);
-    let state = build_state_from_source(&source).await.expect("bootstrap");
+    let state = build_state_from_source(&source).await?;
     assert_eq!(state.published_jwks.keys.len(), 1);
     assert_eq!(state.subject_jwks.keys.len(), 1);
     assert_eq!(state.actor_jwks.keys.len(), 1);
     assert_eq!(state.client_jwks.keys.len(), 1);
+    Ok(())
 }
 
 #[tokio::test]
 async fn bootstrap_rejects_missing_signing_key_before_serving() -> TestResult {
     let dir = temp_bootstrap_dir("missing-key");
     let source = bootstrap_source(&dir);
-    fs::remove_file(dir.join("sts-private.pem")).expect("remove key");
+    fs::remove_file(dir.join("sts-private.pem"))?;
     let err = build_state_from_source(&source)
         .await
         .err()
@@ -235,66 +243,62 @@ async fn bootstrap_rejects_private_material_in_public_jwks() -> TestResult {
 // enforced — a fail-open integrity control. These tests pin the contract:
 // matching pin loads, wrong pin fails closed, absent pin is a no-op.
 #[test]
-fn jwks_pin_matching_sha256_loads() {
+fn jwks_pin_matching_sha256_loads() -> TestResult {
     let dir = temp_bootstrap_dir("jwks-pin-ok");
     let path = dir.join("actor-jwks.json");
-    let generated = RsaJoseSigner::generate_private_jwk().expect("generated key");
+    let generated = RsaJoseSigner::generate_private_jwk()?;
     let body =
-        serde_json::to_string(&sts_jose::JwksDocument::new(vec![generated.public_jwk.clone()]))
-            .expect("public jwks");
+        serde_json::to_string(&sts_jose::JwksDocument::new(vec![generated.public_jwk.clone()]))?;
     write_file(&path, &body);
     let pin = hex_lower(&Sha256::digest(body.as_bytes()));
-    let doc = load_public_jwks_file(&path, "actor JWKS", false, Some(&pin))
-        .expect("matching pin must load");
+    let doc = load_public_jwks_file(&path, "actor JWKS", false, Some(&pin))?;
     assert_eq!(doc.keys.len(), 1);
+    Ok(())
 }
 
 #[test]
-fn jwks_pin_mismatch_fails_closed() {
+fn jwks_pin_mismatch_fails_closed() -> TestResult {
     let dir = temp_bootstrap_dir("jwks-pin-bad");
     let path = dir.join("actor-jwks.json");
-    let generated = RsaJoseSigner::generate_private_jwk().expect("generated key");
+    let generated = RsaJoseSigner::generate_private_jwk()?;
     let body =
-        serde_json::to_string(&sts_jose::JwksDocument::new(vec![generated.public_jwk.clone()]))
-            .expect("public jwks");
+        serde_json::to_string(&sts_jose::JwksDocument::new(vec![generated.public_jwk.clone()]))?;
     write_file(&path, &body);
     // A valid-shape but wrong digest: tampered file must be rejected.
     let wrong = "0".repeat(64);
-    let err = load_public_jwks_file(&path, "actor JWKS", false, Some(&wrong))
-        .expect_err("wrong pin must fail closed");
+    let err = load_public_jwks_file(&path, "actor JWKS", false, Some(&wrong)).unwrap_err();
     assert!(matches!(err, BootstrapError::InvalidJwks { .. }));
     assert!(err.to_string().contains("integrity pin mismatch"));
+    Ok(())
 }
 
 #[test]
-fn jwks_pin_is_case_insensitive_and_trimmed() {
+fn jwks_pin_is_case_insensitive_and_trimmed() -> TestResult {
     let dir = temp_bootstrap_dir("jwks-pin-case");
     let path = dir.join("actor-jwks.json");
-    let generated = RsaJoseSigner::generate_private_jwk().expect("generated key");
+    let generated = RsaJoseSigner::generate_private_jwk()?;
     let body =
-        serde_json::to_string(&sts_jose::JwksDocument::new(vec![generated.public_jwk.clone()]))
-            .expect("public jwks");
+        serde_json::to_string(&sts_jose::JwksDocument::new(vec![generated.public_jwk.clone()]))?;
     write_file(&path, &body);
     let pin = format!("  {}  ", hex_lower(&Sha256::digest(body.as_bytes())).to_uppercase());
-    load_public_jwks_file(&path, "actor JWKS", false, Some(&pin))
-        .expect("uppercase/whitespace-padded pin must still match");
+    load_public_jwks_file(&path, "actor JWKS", false, Some(&pin))?;
+    Ok(())
 }
 
 #[tokio::test]
-async fn bootstrap_loads_mock_external_signer_without_file_key_fallback() {
+async fn bootstrap_loads_mock_external_signer_without_file_key_fallback() -> TestResult {
     let dir = temp_bootstrap_dir("mock-external");
     let base = bootstrap_source(&dir);
-    let generated = RsaJoseSigner::generate_private_jwk().expect("generated key");
+    let generated = RsaJoseSigner::generate_private_jwk()?;
     let public_jwks_file = dir.join("external-public-jwks.json");
     let mock_key_file = dir.join("mock-external-private.json");
     write_file(
         &public_jwks_file,
-        &serde_json::to_string(&sts_jose::JwksDocument::new(vec![generated.public_jwk.clone()]))
-            .expect("public jwks"),
+        &serde_json::to_string(&sts_jose::JwksDocument::new(vec![generated.public_jwk.clone()]))?,
     );
     write_file(&mock_key_file, &generated.private_jwk_json);
 
-    let mut pairs = bootstrap_pairs_without_signing_key(&base);
+    let mut pairs = bootstrap_pairs_without_signing_key(&base)?;
     pairs.push((
         "OBO_STS_KEY_FILE".to_string(),
         dir.join("missing-local-key.pem").display().to_string(),
@@ -307,34 +311,34 @@ async fn bootstrap_loads_mock_external_signer_without_file_key_fallback() {
         "STS_MOCK_EXTERNAL_SIGNER_KEY_FILE".to_string(),
         mock_key_file.display().to_string(),
     ));
-    let state = build_state_from_source(&ConfigSource::from_pairs(pairs)).await.expect("bootstrap");
+    let state = build_state_from_source(&ConfigSource::from_pairs(pairs)).await?;
     assert_eq!(state.signer.alg(), "RS256");
     assert_eq!(state.published_jwks.keys, vec![generated.public_jwk]);
-    let jwks_json = serde_json::to_value(&state.published_jwks).expect("jwks");
+    let jwks_json = serde_json::to_value(&state.published_jwks)?;
     assert!(jwks_json["keys"][0].get("d").is_none());
     assert!(jwks_json["keys"][0].get("p").is_none());
     assert!(jwks_json["keys"][0].get("q").is_none());
+    Ok(())
 }
 
 #[tokio::test]
 async fn bootstrap_rejects_mock_external_public_key_mismatch_without_fallback() -> TestResult {
     let dir = temp_bootstrap_dir("mock-external-mismatch");
     let base = bootstrap_source(&dir);
-    let public_key = RsaJoseSigner::generate_private_jwk().expect("public key");
-    let private_key = RsaJoseSigner::generate_private_jwk().expect("private key");
-    let local_fallback_key = RsaJoseSigner::generate_private_jwk().expect("fallback key");
+    let public_key = RsaJoseSigner::generate_private_jwk()?;
+    let private_key = RsaJoseSigner::generate_private_jwk()?;
+    let local_fallback_key = RsaJoseSigner::generate_private_jwk()?;
     let public_jwks_file = dir.join("external-public-jwks.json");
     let mock_key_file = dir.join("mock-external-private.json");
     let local_key_file = dir.join("local-fallback-private.json");
     write_file(
         &public_jwks_file,
-        &serde_json::to_string(&sts_jose::JwksDocument::new(vec![public_key.public_jwk.clone()]))
-            .expect("public jwks"),
+        &serde_json::to_string(&sts_jose::JwksDocument::new(vec![public_key.public_jwk.clone()]))?,
     );
     write_file(&mock_key_file, &private_key.private_jwk_json);
     write_file(&local_key_file, &local_fallback_key.private_jwk_json);
 
-    let mut pairs = bootstrap_pairs_without_signing_key(&base);
+    let mut pairs = bootstrap_pairs_without_signing_key(&base)?;
     pairs.push(("OBO_STS_KEY_FILE".to_string(), local_key_file.display().to_string()));
     pairs.push(("STS_SIGNING_PROVIDER".to_string(), "mock-external".to_string()));
     pairs.push(("STS_SIGNING_KID".to_string(), public_key.public_jwk.kid.clone()));
@@ -357,7 +361,7 @@ async fn bootstrap_rejects_mock_external_public_key_mismatch_without_fallback() 
 async fn bootstrap_rejects_unknown_signing_provider() -> TestResult {
     let dir = temp_bootstrap_dir("unknown-signing-provider");
     let base = bootstrap_source(&dir);
-    let mut pairs = bootstrap_pairs_without_signing_key(&base);
+    let mut pairs = bootstrap_pairs_without_signing_key(&base)?;
     pairs.push(("OBO_STS_KEY_FILE".to_string(), dir.join("sts-private.pem").display().to_string()));
     pairs.push(("STS_SIGNING_PROVIDER".to_string(), "aws-kms".to_string()));
     let err = build_state_from_source(&ConfigSource::from_pairs(pairs))
@@ -396,7 +400,7 @@ async fn bootstrap_rejects_default_pqc_inbound_when_backend_unavailable() {
 
 #[cfg(feature = "pqc-openssl-unstable")]
 #[tokio::test]
-async fn bootstrap_defaults_to_mldsa_signer() {
+async fn bootstrap_defaults_to_mldsa_signer() -> TestResult {
     let dir = temp_bootstrap_dir("mldsa-key");
     let fixture = bootstrap_fixture(&dir);
     let mldsa_key_file = dir.join("sts-mldsa-private.json");
@@ -406,25 +410,31 @@ async fn bootstrap_defaults_to_mldsa_signer() {
         [45_u8; 32],
         "chat-mcp-mldsa-assertion-key-1",
     )
-    .expect("mldsa assertion signer");
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
     let wrong_assertion_signer = sts_jose::MlDsaJoseSigner::from_seed_for_tests(
         sts_jose::MlDsaAlgorithm::MlDsa65,
         [46_u8; 32],
         "chat-mcp-mldsa-assertion-key-1",
     )
-    .expect("wrong mldsa assertion signer");
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
     let inbound_assertion_jwks_file = dir.join("inbound-mldsa-jwks.json");
     write_file(
         &inbound_assertion_jwks_file,
-        &serde_json::to_string(&inbound_assertion_signer.public_jwks())
-            .expect("mldsa inbound jwks"),
+        &serde_json::to_string(&inbound_assertion_signer.public_jwks())?,
     );
 
     let mut pairs = Vec::new();
     for key in
         ["IDP_ISSUER", "EXPECTED_SUBJECT_AUD", "ACTOR_IDS", "OBO_STS_ISSUER", "IDP_JWKS_FILE"]
     {
-        pairs.push((key.to_string(), fixture.source.get(key).expect("source key").to_string()));
+        pairs.push((
+            key.to_string(),
+            fixture
+                .source
+                .get(key)
+                .ok_or_else(|| std::io::Error::other("source key missing"))?
+                .to_string(),
+        ));
     }
     pairs.push((
         "TARGET_POLICY_JSON".to_string(),
@@ -436,7 +446,7 @@ async fn bootstrap_defaults_to_mldsa_signer() {
     pairs.push(("CLIENT_JWKS_FILE".to_string(), inbound_assertion_jwks_file.display().to_string()));
     let source = ConfigSource::from_pairs(pairs);
 
-    let config = RuntimeConfig::from_source(&source).expect("config");
+    let config = RuntimeConfig::from_source(&source)?;
     assert_eq!(config.sts_signing_alg, "ML-DSA-65");
     assert!(config.pqc_preferred);
     assert!(!config.allow_non_pqc);
@@ -444,11 +454,11 @@ async fn bootstrap_defaults_to_mldsa_signer() {
     assert!(!config.allow_non_pqc_inbound);
     assert_eq!(config.inbound_assertion_algs, vec!["ML-DSA-65"]);
 
-    let state = build_state_from_source(&source).await.expect("bootstrap");
+    let state = build_state_from_source(&source).await?;
     assert_eq!(state.signer.alg(), "ML-DSA-65");
     assert_eq!(state.published_jwks.keys[0].kty, "AKP");
     assert_eq!(state.published_jwks.keys[0].alg, "ML-DSA-65");
-    let jwks_json = serde_json::to_value(&state.published_jwks).expect("jwks");
+    let jwks_json = serde_json::to_value(&state.published_jwks)?;
     assert!(jwks_json["keys"][0].get("priv").is_none());
 
     let claims = sts_core::MintedClaims::new(
@@ -461,22 +471,22 @@ async fn bootstrap_defaults_to_mldsa_signer() {
         "jti-1",
         "chat-mcp",
     );
-    let token = state.signer.sign_claims(&claims).expect("sign");
+    let token = state.signer.sign_claims(&claims)?;
     let verified: sts_core::MintedClaims =
         sts_jose::verify_claims_against_jwks(&token, &state.published_jwks)
-            .expect("verify mldsa token");
+            ?;
     assert_eq!(verified.sub, "user@example.com");
     assert_eq!(verified.aud, "api://chat-mcp");
 
     let now = unix_now();
-    let subject_token = signed_subject_token(&fixture.subject_signer, now);
+    let subject_token = signed_subject_token(&fixture.subject_signer, now)?;
     let rs256_actor_token = signed_assertion_bound_to_subject(
         &fixture.actor_signer,
         now,
         "actor-rs256-rejected",
         "http://localhost:8888",
         &subject_token,
-    );
+    )?;
     let rs256_body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
         ("subject_token", subject_token.as_str()),
@@ -486,10 +496,10 @@ async fn bootstrap_defaults_to_mldsa_signer() {
         ("audience", "api://chat-mcp"),
         ("scope", "chat.read"),
     ])
-    .expect("form");
-    let rs256_response = post_token_form(state.clone(), rs256_body).await;
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
+    let rs256_response = post_token_form(state.clone(), rs256_body).await?;
     assert_eq!(rs256_response.status(), StatusCode::UNAUTHORIZED);
-    let rs256_body = read_json(rs256_response).await;
+    let rs256_body = read_json(rs256_response).await?;
     assert_eq!(rs256_body["error"], "invalid_client");
     assert!(rs256_body.get("access_token").is_none());
 
@@ -499,7 +509,7 @@ async fn bootstrap_defaults_to_mldsa_signer() {
         "actor-wrong-akp-public-key",
         "http://localhost:8888",
         &subject_token,
-    );
+    )?;
     let wrong_body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
         ("subject_token", subject_token.as_str()),
@@ -509,10 +519,10 @@ async fn bootstrap_defaults_to_mldsa_signer() {
         ("audience", "api://chat-mcp"),
         ("scope", "chat.read"),
     ])
-    .expect("form");
-    let wrong_response = post_token_form(state.clone(), wrong_body).await;
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
+    let wrong_response = post_token_form(state.clone(), wrong_body).await?;
     assert_eq!(wrong_response.status(), StatusCode::UNAUTHORIZED);
-    let wrong_body = read_json(wrong_response).await;
+    let wrong_body = read_json(wrong_response).await?;
     assert_eq!(wrong_body["error"], "invalid_client");
     assert!(wrong_body.get("access_token").is_none());
 
@@ -521,13 +531,12 @@ async fn bootstrap_defaults_to_mldsa_signer() {
             Request::builder()
                 .method(Method::GET)
                 .uri("/.well-known/oauth-authorization-server")
-                .body(Body::empty())
-                .unwrap(),
+                .body(Body::empty())?,
         )
         .await
-        .unwrap();
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
     assert_eq!(metadata_response.status(), StatusCode::OK);
-    let metadata = read_json(metadata_response).await;
+    let metadata = read_json(metadata_response).await?;
     assert_eq!(
         metadata["token_endpoint_auth_signing_alg_values_supported"],
         serde_json::json!(["ML-DSA-65"])
@@ -547,7 +556,7 @@ async fn bootstrap_defaults_to_mldsa_signer() {
         "actor-mldsa-http-route",
         "http://localhost:8888",
         &subject_token,
-    );
+    )?;
     let body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
         ("subject_token", subject_token.as_str()),
@@ -557,29 +566,37 @@ async fn bootstrap_defaults_to_mldsa_signer() {
         ("audience", "api://chat-mcp"),
         ("scope", "chat.read"),
     ])
-    .expect("form");
-    let response = post_token_form(state.clone(), body).await;
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
+    let response = post_token_form(state.clone(), body).await?;
     assert_eq!(response.status(), StatusCode::OK);
-    let response_body = read_json(response).await;
+    let response_body = read_json(response).await?;
     assert_eq!(response_body["signing_alg_selected"], "ML-DSA-65");
     assert_eq!(response_body["pqc_fallback"], false);
     assert!(response_body.get("pqc_fallback_reason").is_none());
-    let token = response_body["access_token"].as_str().expect("access token");
+    let token = response_body["access_token"]
+        .as_str()
+        .ok_or_else(|| std::io::Error::other("access token missing"))?;
     let verified: sts_jose::VerifiedJws<sts_core::MintedClaims> =
-        sts_jose::verify_claims_against_jwks_with_header(token, &state.published_jwks)
-            .expect("verify minted mldsa token");
+        sts_jose::verify_claims_against_jwks_with_header(token, &state.published_jwks)?;
     assert_eq!(verified.alg, "ML-DSA-65");
     assert_eq!(verified.claims.sub, "user@example.com");
     assert_eq!(verified.claims.aud, "api://chat-mcp");
     assert_eq!(verified.claims.scope, "chat.read");
-    assert_eq!(verified.claims.act.expect("act").sub, "chat-mcp");
+    assert_eq!(
+        verified
+            .claims
+            .act
+            .ok_or_else(|| std::io::Error::other("act missing"))?
+            .sub,
+        "chat-mcp"
+    );
 
     let introspect_assertion = signed_mldsa_assertion_with_audience(
         &inbound_assertion_signer,
         now,
         "client-mldsa-introspect",
         "http://localhost:8888",
-    );
+    )?;
     let introspect_body = serde_urlencoded::to_string([
         ("token", token),
         ("token_type_hint", "access_token"),
@@ -587,20 +604,19 @@ async fn bootstrap_defaults_to_mldsa_signer() {
         ("client_assertion", introspect_assertion.as_str()),
         ("client_id", "chat-mcp"),
     ])
-    .expect("form");
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
     let introspect_response = router(state.clone())
         .oneshot(
             Request::builder()
                 .method(Method::POST)
                 .uri("/introspect")
                 .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(Body::from(introspect_body))
-                .unwrap(),
+                .body(Body::from(introspect_body))?,
         )
         .await
-        .unwrap();
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
     assert_eq!(introspect_response.status(), StatusCode::OK);
-    let introspect_json = read_json(introspect_response).await;
+    let introspect_json = read_json(introspect_response).await?;
     assert_eq!(introspect_json["active"], true);
     assert_eq!(introspect_json["act"]["sub"], "chat-mcp");
 
@@ -609,7 +625,7 @@ async fn bootstrap_defaults_to_mldsa_signer() {
         now,
         "client-mldsa-revoke",
         "http://localhost:8888",
-    );
+    )?;
     let revoke_body = serde_urlencoded::to_string([
         ("token", token),
         ("token_type_hint", "access_token"),
@@ -617,18 +633,17 @@ async fn bootstrap_defaults_to_mldsa_signer() {
         ("client_assertion", revoke_assertion.as_str()),
         ("client_id", "chat-mcp"),
     ])
-    .expect("form");
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
     let revoke_response = router(state.clone())
         .oneshot(
             Request::builder()
                 .method(Method::POST)
                 .uri("/revoke")
                 .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(Body::from(revoke_body))
-                .unwrap(),
+                .body(Body::from(revoke_body))?,
         )
         .await
-        .unwrap();
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
     assert_eq!(revoke_response.status(), StatusCode::OK);
 
     let revoked_assertion = signed_mldsa_assertion_with_audience(
@@ -636,37 +651,40 @@ async fn bootstrap_defaults_to_mldsa_signer() {
         now,
         "client-mldsa-revoked-introspect",
         "http://localhost:8888",
-    );
+    )?;
     let revoked_introspect_body = serde_urlencoded::to_string([
         ("token", token),
         ("client_assertion_type", CLIENT_ASSERTION_TYPE),
         ("client_assertion", revoked_assertion.as_str()),
         ("client_id", "chat-mcp"),
     ])
-    .expect("form");
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
     let revoked_introspect_response = router(state.clone())
         .oneshot(
             Request::builder()
                 .method(Method::POST)
                 .uri("/introspect")
                 .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(Body::from(revoked_introspect_body))
-                .unwrap(),
+                .body(Body::from(revoked_introspect_body))?,
         )
         .await
-        .unwrap();
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
     assert_eq!(revoked_introspect_response.status(), StatusCode::OK);
-    assert_eq!(read_json(revoked_introspect_response).await, serde_json::json!({"active": false}));
+    assert_eq!(
+        read_json(revoked_introspect_response).await?,
+        serde_json::json!({"active": false})
+    );
 
     let jwks_response = router(state)
-        .oneshot(Request::builder().method(Method::GET).uri("/jwks").body(Body::empty()).unwrap())
+        .oneshot(Request::builder().method(Method::GET).uri("/jwks").body(Body::empty())?)
         .await
-        .unwrap();
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
     assert_eq!(jwks_response.status(), StatusCode::OK);
-    let jwks_body = read_json(jwks_response).await;
+    let jwks_body = read_json(jwks_response).await?;
     assert_eq!(jwks_body["keys"][0]["kty"], "AKP");
     assert_eq!(jwks_body["keys"][0]["alg"], "ML-DSA-65");
     assert!(jwks_body["keys"][0].get("priv").is_none());
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -676,8 +694,7 @@ async fn bootstrap_rejects_group_writable_signing_key_without_opt_in() -> TestRe
 
     let dir = temp_bootstrap_dir("writable-key");
     let source = bootstrap_source(&dir);
-    fs::set_permissions(dir.join("sts-private.pem"), fs::Permissions::from_mode(0o620))
-        .expect("chmod");
+    fs::set_permissions(dir.join("sts-private.pem"), fs::Permissions::from_mode(0o620))?;
     let err = build_state_from_source(&source)
         .await
         .err()
@@ -688,7 +705,7 @@ async fn bootstrap_rejects_group_writable_signing_key_without_opt_in() -> TestRe
 }
 
 #[tokio::test]
-async fn bootstrap_rejects_non_loopback_plaintext_bind_without_opt_in() {
+async fn bootstrap_rejects_non_loopback_plaintext_bind_without_opt_in() -> TestResult {
     let dir = temp_bootstrap_dir("plain-bind");
     let mut pairs = vec![
         ("STS_HTTP_ADDR".to_string(), "0.0.0.0:8888".to_string()),
@@ -706,14 +723,21 @@ async fn bootstrap_rejects_non_loopback_plaintext_bind_without_opt_in() {
         "CLIENT_JWKS_FILE",
         "TARGET_POLICY_JSON",
     ] {
-        pairs.push((key.to_string(), source.get(key).expect("source key").to_string()));
+        pairs.push((
+            key.to_string(),
+            source.get(key).ok_or_else(|| std::io::Error::other("source key missing"))?.to_string(),
+        ));
     }
     let source = ConfigSource::from_pairs(pairs);
-    let err = bootstrap_check_from_source(&source).await.expect_err("plaintext bind");
+    let err = bootstrap_check_from_source(&source)
+        .await
+        .err()
+        .ok_or_else(|| std::io::Error::other("plaintext bind should fail"))?;
     assert!(matches!(err, BootstrapError::InvalidBind { .. }));
+    Ok(())
 }
 
-fn test_state() -> (HttpState, RsaJoseSigner, RsaJoseSigner, RsaJoseSigner) {
+fn test_state() -> TestResult<(HttpState, RsaJoseSigner, RsaJoseSigner, RsaJoseSigner)> {
     let sts_signer = signer(1, "sts-kid");
     let subject_signer = signer(2, "subject-kid");
     let actor_signer = signer(3, "chat-mcp-actor-key-1");
@@ -734,7 +758,7 @@ fn test_state() -> (HttpState, RsaJoseSigner, RsaJoseSigner, RsaJoseSigner) {
             r#"{"api://chat-mcp":{"allowed_scopes":["chat.read","chat.write"],"default_scopes":["chat.read"]}}"#,
         ),
     ]))
-    .expect("config");
+    ?;
     config.require_subject_binding = false;
     let state = HttpState::new(
         config,
@@ -744,7 +768,7 @@ fn test_state() -> (HttpState, RsaJoseSigner, RsaJoseSigner, RsaJoseSigner) {
         client_signer.public_jwks(),
         ReplayPolicy::in_memory(),
     );
-    (state, subject_signer, actor_signer, client_signer)
+    Ok((state, subject_signer, actor_signer, client_signer))
 }
 
 fn allow_impersonation_anywhere(state: &mut HttpState, client_id: &str) {
@@ -757,14 +781,13 @@ fn allow_impersonation_anywhere(state: &mut HttpState, client_id: &str) {
     );
 }
 
-async fn read_json(response: Response) -> Value {
-    let bytes = response.into_body().collect().await.expect("body").to_bytes();
-    serde_json::from_slice(&bytes).expect("json")
+async fn read_json(response: Response) -> TestResult<Value> {
+    let bytes = response.into_body().collect().await?.to_bytes();
+    Ok(serde_json::from_slice(&bytes)?)
 }
 
-fn signed_subject_token(signer: &RsaJoseSigner, now: i64) -> String {
-    signer
-        .sign_json_claims(&SubjectWireClaims {
+fn signed_subject_token(signer: &RsaJoseSigner, now: i64) -> TestResult<String> {
+    Ok(signer.sign_json_claims(&SubjectWireClaims {
             iss: "https://issuer.example/oauth2/default".to_string(),
             sub: "user@example.com".to_string(),
             aud: "api://obo".to_string(),
@@ -772,10 +795,10 @@ fn signed_subject_token(signer: &RsaJoseSigner, now: i64) -> String {
             exp: now + 600,
             iat: now,
         })
-        .expect("subject token")
+        ?)
 }
 
-fn signed_assertion(signer: &RsaJoseSigner, now: i64, jti: &str) -> String {
+fn signed_assertion(signer: &RsaJoseSigner, now: i64, jti: &str) -> TestResult<String> {
     signed_assertion_with_audience(signer, now, jti, "https://sts.example")
 }
 
@@ -784,9 +807,8 @@ fn signed_assertion_with_audience(
     now: i64,
     jti: &str,
     aud: &str,
-) -> String {
-    signer
-        .sign_json_claims(&AssertionWireClaims {
+) -> TestResult<String> {
+    Ok(signer.sign_json_claims(&AssertionWireClaims {
             iss: "chat-mcp".to_string(),
             sub: "chat-mcp".to_string(),
             aud: aud.to_string(),
@@ -795,7 +817,7 @@ fn signed_assertion_with_audience(
             jti: jti.to_string(),
             sub_tok_hash: None,
         })
-        .expect("assertion")
+        ?)
 }
 
 #[cfg(feature = "pqc-openssl-unstable")]
@@ -805,10 +827,9 @@ fn signed_assertion_bound_to_subject(
     jti: &str,
     aud: &str,
     subject_token: &str,
-) -> String {
+) -> TestResult<String> {
     let hash = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, subject_token.as_bytes());
-    signer
-        .sign_json_claims(&AssertionWireClaims {
+    Ok(signer.sign_json_claims(&AssertionWireClaims {
             iss: "chat-mcp".to_string(),
             sub: "chat-mcp".to_string(),
             aud: aud.to_string(),
@@ -817,7 +838,7 @@ fn signed_assertion_bound_to_subject(
             jti: jti.to_string(),
             sub_tok_hash: Some(URL_SAFE_NO_PAD.encode(hash.as_ref())),
         })
-        .expect("assertion")
+        ?)
 }
 
 #[cfg(feature = "pqc-openssl-unstable")]
@@ -826,9 +847,8 @@ fn signed_mldsa_assertion_with_audience(
     now: i64,
     jti: &str,
     aud: &str,
-) -> String {
-    signer
-        .sign_json_claims(&AssertionWireClaims {
+) -> TestResult<String> {
+    Ok(signer.sign_json_claims(&AssertionWireClaims {
             iss: "chat-mcp".to_string(),
             sub: "chat-mcp".to_string(),
             aud: aud.to_string(),
@@ -837,7 +857,7 @@ fn signed_mldsa_assertion_with_audience(
             jti: jti.to_string(),
             sub_tok_hash: None,
         })
-        .expect("mldsa assertion")
+        ?)
 }
 
 #[cfg(feature = "pqc-openssl-unstable")]
@@ -847,10 +867,9 @@ fn signed_mldsa_assertion_bound_to_subject(
     jti: &str,
     aud: &str,
     subject_token: &str,
-) -> String {
+) -> TestResult<String> {
     let hash = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, subject_token.as_bytes());
-    signer
-        .sign_json_claims(&AssertionWireClaims {
+    Ok(signer.sign_json_claims(&AssertionWireClaims {
             iss: "chat-mcp".to_string(),
             sub: "chat-mcp".to_string(),
             aud: aud.to_string(),
@@ -859,42 +878,41 @@ fn signed_mldsa_assertion_bound_to_subject(
             jti: jti.to_string(),
             sub_tok_hash: Some(URL_SAFE_NO_PAD.encode(hash.as_ref())),
         })
-        .expect("mldsa assertion")
+        ?)
 }
 
-async fn post_token_form(state: HttpState, body: String) -> Response {
-    router(state)
+async fn post_token_form(state: HttpState, body: String) -> TestResult<Response> {
+    let response = router(state)
         .oneshot(
             Request::builder()
                 .method(Method::POST)
                 .uri("/token")
                 .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(Body::from(body))
-                .unwrap(),
+                .body(Body::from(body))?,
         )
         .await
-        .unwrap()
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+    Ok(response)
 }
 
 #[tokio::test]
-async fn metadata_route_advertises_the_public_contract() {
-    let (state, _, _, _) = test_state();
+async fn metadata_route_advertises_the_public_contract() -> TestResult {
+    let (state, _, _, _) = test_state()?;
     let response = router(state)
         .oneshot(
             Request::builder()
                 .method(Method::GET)
                 .uri("/.well-known/oauth-authorization-server")
-                .body(Body::empty())
-                .unwrap(),
+                .body(Body::empty())?,
         )
         .await
-        .unwrap();
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         response.headers().get(CACHE_CONTROL).and_then(|v| v.to_str().ok()),
         Some("public, max-age=300")
     );
-    let body = read_json(response).await;
+    let body = read_json(response).await?;
     assert_eq!(body["issuer"], "https://sts.example");
     assert_eq!(body["token_endpoint"], "https://sts.example/token");
     assert_eq!(body["jwks_uri"], "https://sts.example/jwks");
@@ -902,27 +920,29 @@ async fn metadata_route_advertises_the_public_contract() {
     assert_eq!(body["revocation_endpoint"], "https://sts.example/revoke");
     assert_eq!(body["protected_resources"], serde_json::json!(["https://sts.example"]));
     assert!(body.get("response_types_supported").is_none());
+    Ok(())
 }
 
 #[tokio::test]
-async fn jwks_route_publishes_the_sts_public_key() {
-    let (state, _, _, _) = test_state();
+async fn jwks_route_publishes_the_sts_public_key() -> TestResult {
+    let (state, _, _, _) = test_state()?;
     let response = router(state)
-        .oneshot(Request::builder().method(Method::GET).uri("/jwks").body(Body::empty()).unwrap())
+        .oneshot(Request::builder().method(Method::GET).uri("/jwks").body(Body::empty())?)
         .await
-        .unwrap();
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
     assert_eq!(response.status(), StatusCode::OK);
-    let body = read_json(response).await;
+    let body = read_json(response).await?;
     assert_eq!(body["keys"][0]["kid"], "sts-kid");
     assert_eq!(body["keys"][0]["alg"], "RS256");
+    Ok(())
 }
 
 #[tokio::test]
-async fn token_route_mints_a_delegated_bearer_token() {
-    let (state, subject_signer, actor_signer, _) = test_state();
+async fn token_route_mints_a_delegated_bearer_token() -> TestResult {
+    let (state, subject_signer, actor_signer, _) = test_state()?;
     let now = unix_now();
-    let subject_token = signed_subject_token(&subject_signer, now);
-    let actor_token = signed_assertion(&actor_signer, now, "actor-jti-1");
+    let subject_token = signed_subject_token(&subject_signer, now)?;
+    let actor_token = signed_assertion(&actor_signer, now, "actor-jti-1")?;
 
     let body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
@@ -933,34 +953,42 @@ async fn token_route_mints_a_delegated_bearer_token() {
         ("audience", "api://chat-mcp"),
         ("scope", "chat.read"),
     ])
-    .expect("form");
-    let response = post_token_form(state.clone(), body).await;
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
+    let response = post_token_form(state.clone(), body).await?;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         response.headers().get(CACHE_CONTROL).and_then(|v| v.to_str().ok()),
         Some("no-store")
     );
-    let body = read_json(response).await;
+    let body = read_json(response).await?;
     assert_eq!(body["token_type"], "Bearer");
     assert_eq!(body["issued_token_type"], ACCESS_TOKEN_TYPE);
     assert_eq!(body["scope"], "chat.read");
-    let token = body["access_token"].as_str().expect("access token");
+    let token = body["access_token"]
+        .as_str()
+        .ok_or_else(|| std::io::Error::other("access token missing"))?;
     let minted: sts_core::MintedClaims =
-        sts_jose::verify_claims_against_jwks(token, &state.signer.public_jwks())
-            .expect("minted token verifies");
+        sts_jose::verify_claims_against_jwks(token, &state.signer.public_jwks())?;
     assert_eq!(minted.sub, "user@example.com");
     assert_eq!(minted.aud, "api://chat-mcp");
     assert_eq!(minted.client_id, "chat-mcp");
-    assert_eq!(minted.act.expect("act").sub, "chat-mcp");
+    assert_eq!(
+        minted
+            .act
+            .ok_or_else(|| std::io::Error::other("act missing"))?
+            .sub,
+        "chat-mcp"
+    );
+    Ok(())
 }
 
 #[tokio::test]
-async fn token_route_accepts_private_key_jwt_client_auth_with_actor_delegation() {
-    let (state, subject_signer, actor_signer, client_signer) = test_state();
+async fn token_route_accepts_private_key_jwt_client_auth_with_actor_delegation() -> TestResult {
+    let (state, subject_signer, actor_signer, client_signer) = test_state()?;
     let now = unix_now();
-    let subject_token = signed_subject_token(&subject_signer, now);
-    let actor_token = signed_assertion(&actor_signer, now, "actor-jti-private-key-jwt");
-    let client_assertion = signed_assertion(&client_signer, now, "client-jti-1");
+    let subject_token = signed_subject_token(&subject_signer, now)?;
+    let actor_token = signed_assertion(&actor_signer, now, "actor-jti-private-key-jwt")?;
+    let client_assertion = signed_assertion(&client_signer, now, "client-jti-1")?;
 
     let body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
@@ -974,28 +1002,36 @@ async fn token_route_accepts_private_key_jwt_client_auth_with_actor_delegation()
         ("client_assertion", client_assertion.as_str()),
         ("client_id", "chat-mcp"),
     ])
-    .expect("form");
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
 
-    let response = post_token_form(state.clone(), body).await;
+    let response = post_token_form(state.clone(), body).await?;
     assert_eq!(response.status(), StatusCode::OK);
-    let body = read_json(response).await;
-    let token = body["access_token"].as_str().expect("access token");
+    let body = read_json(response).await?;
+    let token = body["access_token"]
+        .as_str()
+        .ok_or_else(|| std::io::Error::other("access token missing"))?;
     let minted: sts_core::MintedClaims =
-        sts_jose::verify_claims_against_jwks(token, &state.signer.public_jwks())
-            .expect("minted token verifies");
+        sts_jose::verify_claims_against_jwks(token, &state.signer.public_jwks())?;
     assert_eq!(minted.sub, "user@example.com");
     assert_eq!(minted.client_id, "chat-mcp");
-    assert_eq!(minted.act.expect("act").sub, "chat-mcp");
+    assert_eq!(
+        minted
+            .act
+            .ok_or_else(|| std::io::Error::other("act missing"))?
+            .sub,
+        "chat-mcp"
+    );
+    Ok(())
 }
 
 #[tokio::test]
-async fn token_route_mints_impersonation_token_without_act() {
-    let (mut state, subject_signer, _, client_signer) = test_state();
+async fn token_route_mints_impersonation_token_without_act() -> TestResult {
+    let (mut state, subject_signer, _, client_signer) = test_state()?;
     state.config.token_exchange_mode = TokenExchangeMode::Impersonation;
     allow_impersonation_anywhere(&mut state, "chat-mcp");
     let now = unix_now();
-    let subject_token = signed_subject_token(&subject_signer, now);
-    let client_assertion = signed_assertion(&client_signer, now, "client-jti-impersonation");
+    let subject_token = signed_subject_token(&subject_signer, now)?;
+    let client_assertion = signed_assertion(&client_signer, now, "client-jti-impersonation")?;
 
     let body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
@@ -1007,27 +1043,29 @@ async fn token_route_mints_impersonation_token_without_act() {
         ("client_assertion", client_assertion.as_str()),
         ("client_id", "chat-mcp"),
     ])
-    .expect("form");
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
 
-    let response = post_token_form(state.clone(), body).await;
+    let response = post_token_form(state.clone(), body).await?;
     assert_eq!(response.status(), StatusCode::OK);
-    let body = read_json(response).await;
-    let token = body["access_token"].as_str().expect("access token");
+    let body = read_json(response).await?;
+    let token = body["access_token"]
+        .as_str()
+        .ok_or_else(|| std::io::Error::other("access token missing"))?;
     let minted: sts_core::MintedClaims =
-        sts_jose::verify_claims_against_jwks(token, &state.signer.public_jwks())
-            .expect("minted token verifies");
+        sts_jose::verify_claims_against_jwks(token, &state.signer.public_jwks())?;
     assert_eq!(minted.sub, "user@example.com");
     assert_eq!(minted.client_id, "chat-mcp");
     assert!(minted.act.is_none());
+    Ok(())
 }
 
 #[tokio::test]
-async fn token_route_rejects_client_assertion_client_id_mismatch() {
-    let (state, subject_signer, actor_signer, client_signer) = test_state();
+async fn token_route_rejects_client_assertion_client_id_mismatch() -> TestResult {
+    let (state, subject_signer, actor_signer, client_signer) = test_state()?;
     let now = unix_now();
-    let subject_token = signed_subject_token(&subject_signer, now);
-    let actor_token = signed_assertion(&actor_signer, now, "actor-jti-mismatch");
-    let client_assertion = signed_assertion(&client_signer, now, "client-jti-mismatch");
+    let subject_token = signed_subject_token(&subject_signer, now)?;
+    let actor_token = signed_assertion(&actor_signer, now, "actor-jti-mismatch")?;
+    let client_assertion = signed_assertion(&client_signer, now, "client-jti-mismatch")?;
 
     let body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
@@ -1040,21 +1078,22 @@ async fn token_route_rejects_client_assertion_client_id_mismatch() {
         ("client_assertion", client_assertion.as_str()),
         ("client_id", "other-client"),
     ])
-    .expect("form");
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
 
-    let response = post_token_form(state, body).await;
+    let response = post_token_form(state, body).await?;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-    let body = read_json(response).await;
+    let body = read_json(response).await?;
     assert_eq!(body["error"], "invalid_client");
     assert_eq!(
         body["error_description"],
         "client_id does not match the authenticated client_assertion"
     );
+    Ok(())
 }
 
 #[tokio::test]
-async fn token_route_rejects_client_assertion_signed_by_another_client_key() {
-    let (mut state, subject_signer, actor_signer, client_signer) = test_state();
+async fn token_route_rejects_client_assertion_signed_by_another_client_key() -> TestResult {
+    let (mut state, subject_signer, actor_signer, client_signer) = test_state()?;
     let other_client_signer = signer(5, "other-client-key-1");
     state.config.client_ids.insert("other-client".to_string());
     state.client_jwks = JwksDocument::new(vec![
@@ -1062,10 +1101,10 @@ async fn token_route_rejects_client_assertion_signed_by_another_client_key() {
         other_client_signer.public_jwks().keys[0].clone(),
     ]);
     let now = unix_now();
-    let subject_token = signed_subject_token(&subject_signer, now);
-    let actor_token = signed_assertion(&actor_signer, now, "actor-jti-cross-client-kid");
+    let subject_token = signed_subject_token(&subject_signer, now)?;
+    let actor_token = signed_assertion(&actor_signer, now, "actor-jti-cross-client-kid")?;
     let client_assertion =
-        signed_assertion(&other_client_signer, now, "client-jti-cross-client-kid");
+        signed_assertion(&other_client_signer, now, "client-jti-cross-client-kid")?;
 
     let body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
@@ -1078,20 +1117,21 @@ async fn token_route_rejects_client_assertion_signed_by_another_client_key() {
         ("client_assertion", client_assertion.as_str()),
         ("client_id", "chat-mcp"),
     ])
-    .expect("form");
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
 
-    let response = post_token_form(state, body).await;
+    let response = post_token_form(state, body).await?;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-    let body = read_json(response).await;
+    let body = read_json(response).await?;
     assert_eq!(body["error"], "invalid_client");
     assert!(
         body["error_description"].as_str().unwrap_or("").contains("signing key does not belong")
     );
+    Ok(())
 }
 
 #[tokio::test]
-async fn token_route_rejects_actor_token_signed_by_cross_domain_client_key() {
-    let (mut state, subject_signer, actor_signer, _) = test_state();
+async fn token_route_rejects_actor_token_signed_by_cross_domain_client_key() -> TestResult {
+    let (mut state, subject_signer, actor_signer, _) = test_state()?;
     let client_domain_signer = signer(6, "chat-mcp-svc-key-1");
     state.config.client_ids.insert("chat-mcp-svc".to_string());
     state.actor_jwks = JwksDocument::new(vec![
@@ -1099,9 +1139,9 @@ async fn token_route_rejects_actor_token_signed_by_cross_domain_client_key() {
         client_domain_signer.public_jwks().keys[0].clone(),
     ]);
     let now = unix_now();
-    let subject_token = signed_subject_token(&subject_signer, now);
+    let subject_token = signed_subject_token(&subject_signer, now)?;
     let actor_token =
-        signed_assertion(&client_domain_signer, now, "actor-jti-cross-domain-client-key");
+        signed_assertion(&client_domain_signer, now, "actor-jti-cross-domain-client-key")?;
 
     let body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
@@ -1112,23 +1152,24 @@ async fn token_route_rejects_actor_token_signed_by_cross_domain_client_key() {
         ("audience", "api://chat-mcp"),
         ("scope", "chat.read"),
     ])
-    .expect("form");
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
 
-    let response = post_token_form(state, body).await;
+    let response = post_token_form(state, body).await?;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-    let body = read_json(response).await;
+    let body = read_json(response).await?;
     assert_eq!(body["error"], "invalid_client");
     assert!(
         body["error_description"].as_str().unwrap_or("").contains("signing key does not belong")
     );
+    Ok(())
 }
 
 #[tokio::test]
-async fn token_route_rejects_private_key_jwt_delegation_without_actor_token() {
-    let (state, subject_signer, _, client_signer) = test_state();
+async fn token_route_rejects_private_key_jwt_delegation_without_actor_token() -> TestResult {
+    let (state, subject_signer, _, client_signer) = test_state()?;
     let now = unix_now();
-    let subject_token = signed_subject_token(&subject_signer, now);
-    let client_assertion = signed_assertion(&client_signer, now, "client-jti-no-actor");
+    let subject_token = signed_subject_token(&subject_signer, now)?;
+    let client_assertion = signed_assertion(&client_signer, now, "client-jti-no-actor")?;
 
     let body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
@@ -1139,34 +1180,36 @@ async fn token_route_rejects_private_key_jwt_delegation_without_actor_token() {
         ("client_assertion", client_assertion.as_str()),
         ("client_id", "chat-mcp"),
     ])
-    .expect("form");
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
 
-    let response = post_token_form(state, body).await;
+    let response = post_token_form(state, body).await?;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    let body = read_json(response).await;
+    let body = read_json(response).await?;
     assert_eq!(body["error"], "invalid_request");
     assert_eq!(body["error_description"], "actor_token required for delegation");
+    Ok(())
 }
 
 #[tokio::test]
-async fn token_route_rejects_missing_actor_token() {
-    let (state, subject_signer, _, _) = test_state();
-    let subject_token = signed_subject_token(&subject_signer, unix_now());
+async fn token_route_rejects_missing_actor_token() -> TestResult {
+    let (state, subject_signer, _, _) = test_state()?;
+    let subject_token = signed_subject_token(&subject_signer, unix_now())?;
     let body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
         ("subject_token", subject_token.as_str()),
         ("subject_token_type", ACCESS_TOKEN_TYPE),
         ("audience", "api://chat-mcp"),
     ])
-    .expect("form");
-    let response = post_token_form(state, body).await;
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
+    let response = post_token_form(state, body).await?;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(
         response.headers().get(CACHE_CONTROL).and_then(|v| v.to_str().ok()),
         Some("no-store")
     );
-    let body = read_json(response).await;
+    let body = read_json(response).await?;
     assert_eq!(body["error"], "invalid_client");
+    Ok(())
 }
 
 // #161: RFC 8693 §2.2.2 groups `resource` and `audience` as one category of
@@ -1176,22 +1219,24 @@ async fn token_route_rejects_missing_actor_token() {
 // empty `resource` correctly returned `invalid_target`. Harmonize the two so the
 // same empty-target condition yields the same OAuth error code.
 #[tokio::test]
-async fn rfc8693_empty_audience_returns_invalid_target() {
-    let (state, _subj, _actor, _client) = test_state();
+async fn rfc8693_empty_audience_returns_invalid_target() -> TestResult {
+    let (state, _subj, _actor, _client) = test_state()?;
     let request = ExchangeRequest { audience: Some(String::new()), ..ExchangeRequest::default() };
     let err =
         resolve_target_for_request(&request, &state).expect_err("empty audience must be rejected");
     assert_eq!(err.error, Some("invalid_target"));
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc8693_empty_resource_returns_invalid_target() {
+async fn rfc8693_empty_resource_returns_invalid_target() -> TestResult {
     // Regression guard: the already-correct empty-resource path stays invalid_target.
-    let (state, _subj, _actor, _client) = test_state();
+    let (state, _subj, _actor, _client) = test_state()?;
     let request = ExchangeRequest { resource: Some(String::new()), ..ExchangeRequest::default() };
     let err =
         resolve_target_for_request(&request, &state).expect_err("empty resource must be rejected");
     assert_eq!(err.error, Some("invalid_target"));
+    Ok(())
 }
 
 // #179: RFC 8693 §4.3 / RFC 9068 §2.2 — the minted client_id names the OAuth
