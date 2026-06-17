@@ -10,6 +10,7 @@ use sts_jose::{PublicJwk, RsaJoseSigner};
 mod commands;
 mod exchange;
 mod keys;
+mod render;
 mod util;
 
 #[allow(unused_imports)]
