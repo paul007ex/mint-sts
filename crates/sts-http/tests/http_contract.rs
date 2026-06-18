@@ -393,12 +393,12 @@ async fn post_raw_to_uri(
     uri: &str,
     body: impl Into<Body>,
     content_type: Option<&str>,
-) -> Response<Body> {
+) -> TestResult<Response<Body>> {
     let mut builder = Request::builder().method(Method::POST).uri(uri);
     if let Some(content_type) = content_type {
         builder = builder.header(CONTENT_TYPE, content_type);
     }
-    router(state).oneshot(builder.body(body.into()).unwrap()).await.unwrap()
+    Ok(router(state).oneshot(builder.body(body.into())?).await?)
 }
 
 async fn minted_delegation_token(
@@ -1113,18 +1113,11 @@ async fn contract_discovery_and_jwks_match_python_oracle_shape() -> TestResult {
     assert_eq!(metadata["revocation_endpoint_auth_methods_supported"], json!(["private_key_jwt"]));
     assert_eq!(metadata["revocation_endpoint_auth_signing_alg_values_supported"], json!(["RS256"]));
     assert_eq!(metadata["protected_resources"], json!(["https://sts.example"]));
-    assert!(
-        metadata["dpop_signing_alg_values_supported"]
-            .as_array()
-            .expect("dpop algs")
-            .contains(&json!("ES256"))
-    );
-    assert!(
-        !metadata["dpop_signing_alg_values_supported"]
-            .as_array()
-            .expect("dpop algs")
-            .contains(&json!("HS256"))
-    );
+    let dpop_algs = metadata["dpop_signing_alg_values_supported"]
+        .as_array()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing DPoP algs"))?;
+    assert!(dpop_algs.contains(&json!("ES256")));
+    assert!(!dpop_algs.contains(&json!("HS256")));
 
     let jwks_response = router(state)
         .oneshot(Request::builder().method(Method::GET).uri("/jwks").body(Body::empty())?)
@@ -1493,13 +1486,14 @@ async fn rfc7662_introspection_ignores_hint_and_unknown_params_safely() -> TestR
 }
 
 #[tokio::test]
-async fn rfc7662_introspection_rejects_wrong_content_type() {
+async fn rfc7662_introspection_rejects_wrong_content_type() -> TestResult {
     let (state, _, _, _) = test_state();
     let response =
-        post_raw_to_uri(state, "/introspect", "token=opaque", Some("application/json")).await;
+        post_raw_to_uri(state, "/introspect", "token=opaque", Some("application/json")).await?;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_request");
+    Ok(())
 }
 
 #[tokio::test]
@@ -1681,7 +1675,7 @@ async fn rfc7009_revocation_request_validation_and_client_auth() -> TestResult {
     assert_eq!(missing_token_body["error"], "invalid_request");
 
     let wrong_content_type =
-        post_raw_to_uri(state, "/revoke", "token=opaque", Some("application/json")).await;
+        post_raw_to_uri(state, "/revoke", "token=opaque", Some("application/json")).await?;
     assert_eq!(wrong_content_type.status(), StatusCode::BAD_REQUEST);
     let wrong_content_type_body = read_json(wrong_content_type).await;
     assert_eq!(wrong_content_type_body["error"], "invalid_request");
