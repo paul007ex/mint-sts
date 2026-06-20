@@ -25,8 +25,7 @@ protocol correctness and that block enterprise / regulated adoption:
    #35 (GHCR), #36 (Homebrew), #37 (crates.io) were closed as COMPLETED, but the
    implementation is not present in the repository (no registry push step, no
    formula file, all crates `publish = false`). PyPI (#166) is correctly open.
-   README references a Homebrew tap and GHCR verify commands that the repo does
-   not actually ship — a docs-vs-reality gap.
+   Issue #94 is the live distribution mismatch tracker.
 
 The user has chosen to pursue **all** compliance frameworks and **all**
 distribution channels.
@@ -55,10 +54,11 @@ honest about the difference between *aspiration*, *approved-algorithm*, and
 ### Distribution (all channels)
 
 - **GHCR** — push signed, multi-arch images in release CI.
-- **Homebrew** — ship/verify the `paul007ex/qumint-sts` tap formula referenced by README.
+- **Homebrew** — ship/verify a `paul007ex/qumint-sts` tap formula before claiming
+  Homebrew availability.
 - **crates.io** — publish the public crates (revisit `publish = false`).
 - **PyPI** — PyO3 + maturin bindings (#166).
-- First action is reconciliation (#199): re-open or correct #35/#36/#37 so the
+- First action is reconciliation (#94): re-open or correct #35/#36/#37 so the
   tracker reflects reality, and align the README with what actually ships.
 
 ### Honesty principle (binding)
@@ -90,7 +90,7 @@ feature." This principle is the direct lesson of the #35/#36/#37 finding.
 | K8s / Terraform deploy | 7 | reference-grade, single-replica |
 | Container (Docker) | 6 | Dockerfile yes; no published image |
 | FIPS (PQC) | 4 | approved algorithms, not validated module |
-| crates.io / GHCR / Homebrew | 0–2 | closed-but-unimplemented (#199) |
+| crates.io / GHCR / Homebrew | 0–2 | closed-but-unimplemented (#94) |
 | PyPI | 1 | tracked, not started (#166) |
 | NIST 800-53 / OSCAL | 1 | not started (#196) |
 | CSA CAIQ | 0 | not started (#195) |
@@ -100,5 +100,5 @@ feature." This principle is the direct lesson of the #35/#36/#37 finding.
 ## Related issues
 
 #195 (CAIQ) · #196 (800-53/OSCAL) · #197 (FIPS) · #198 (SOC 2) ·
-#199 (distribution reconciliation) · #166 (PyPI) · #35/#36/#37 (closed,
+#94 (distribution reconciliation) · #166 (PyPI) · #35/#36/#37 (closed,
 to reconcile) · #145 #148 #156 (controls that gate 800-53)
