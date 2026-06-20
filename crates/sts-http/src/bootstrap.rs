@@ -108,6 +108,14 @@ fn build_replay_policy(config: &RuntimeConfig) -> Result<ReplayPolicy, Bootstrap
         ReplayBackend::File { dir } => {
             Ok(ReplayPolicy::new(FileReplayStore::new(dir, config.max_seen_jti, 256)?))
         }
+        ReplayBackend::Redis { url, key_prefix, timeout_ms } => {
+            let redis = RedisStateConfig {
+                url: url.clone(),
+                key_prefix: key_prefix.clone(),
+                timeout: std::time::Duration::from_millis(*timeout_ms),
+            };
+            Ok(ReplayPolicy::new(RedisReplayStore::new(redis)?))
+        }
     }
 }
 
@@ -116,6 +124,14 @@ fn build_revocation_policy(config: &RuntimeConfig) -> Result<RevocationPolicy, B
         RevocationBackend::Memory => Ok(RevocationPolicy::new(InMemoryRevocationStore::new())),
         RevocationBackend::File { dir } => {
             Ok(RevocationPolicy::new(FileRevocationStore::new(dir, config.max_seen_jti)?))
+        }
+        RevocationBackend::Redis { url, key_prefix, timeout_ms } => {
+            let redis = RedisStateConfig {
+                url: url.clone(),
+                key_prefix: key_prefix.clone(),
+                timeout: std::time::Duration::from_millis(*timeout_ms),
+            };
+            Ok(RevocationPolicy::new(RedisRevocationStore::new(redis)?))
         }
     }
 }

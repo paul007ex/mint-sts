@@ -49,7 +49,8 @@ use sts_jose::{
 };
 use sts_replay::{
     FileReplayStore, FileRevocationStore, InMemoryReplayStore, InMemoryRevocationStore,
-    ReplayError, ReplayErrorKind, ReplayPolicy, RevocationPolicy, dpop_replay_key,
+    RedisReplayStore, RedisRevocationStore, RedisStateConfig, ReplayError, ReplayErrorKind,
+    ReplayPolicy, RevocationPolicy, dpop_replay_key,
 };
 use sts_verify::{
     AssertionClaims, AssertionVerificationOptions, SubjectTokenClaims, VerifyError,

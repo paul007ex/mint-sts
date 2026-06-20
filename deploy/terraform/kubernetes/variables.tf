@@ -17,13 +17,13 @@ variable "image" {
 }
 
 variable "replicas" {
-  description = "Replica count. Keep at 1 until a shared replay backend is enabled."
+  description = "Replica count. Values greater than 1 require Redis replay and revocation backends."
   type        = number
   default     = 1
 
   validation {
-    condition     = var.replicas == 1
-    error_message = "The reference deployment keeps replicas=1 until shared replay is configured."
+    condition     = var.replicas >= 1 && (var.replicas == 1 || (var.sts_replay_backend == "redis" && var.sts_revocation_backend == "redis"))
+    error_message = "replicas > 1 requires sts_replay_backend=redis and sts_revocation_backend=redis."
   }
 }
 
@@ -163,22 +163,69 @@ variable "client_auth_policy" {
 }
 
 variable "sts_replay_backend" {
-  description = "Replay backend for this single-replica reference deployment."
+  description = "Replay backend for this reference deployment."
   type        = string
 
   validation {
-    condition     = var.sts_replay_backend == "memory"
-    error_message = "The current reference module supports sts_replay_backend=memory only and enforces replicas=1."
+    condition     = contains(["memory", "redis"], var.sts_replay_backend)
+    error_message = "sts_replay_backend must be memory or redis."
   }
 }
 
 variable "sts_revocation_backend" {
-  description = "Revocation backend for this single-replica reference deployment."
+  description = "Revocation backend for this reference deployment."
   type        = string
 
   validation {
-    condition     = var.sts_revocation_backend == "memory"
-    error_message = "The current reference module supports sts_revocation_backend=memory only and enforces replicas=1."
+    condition     = contains(["memory", "redis"], var.sts_revocation_backend)
+    error_message = "sts_revocation_backend must be memory or redis."
+  }
+}
+
+variable "sts_redis_url" {
+  description = "Redis/Valkey URL for shared replay and revocation state. Required when either shared-state backend is redis. Provide from sensitive tfvars or a secret manager."
+  type        = string
+  sensitive   = true
+  default     = ""
+
+  validation {
+    condition = (
+      (var.sts_replay_backend != "redis" && var.sts_revocation_backend != "redis") ||
+      startswith(trimspace(var.sts_redis_url), "redis://")
+    )
+    error_message = "sts_redis_url must use redis:// when sts_replay_backend or sts_revocation_backend is redis. rediss:// is not enabled by this module yet."
+  }
+}
+
+variable "sts_redis_key_prefix" {
+  description = "Deployment-owned Redis key namespace for STS replay and revocation keys."
+  type        = string
+  default     = ""
+
+  validation {
+    condition = (
+      (var.sts_replay_backend != "redis" && var.sts_revocation_backend != "redis") ||
+      (
+        length(trimspace(var.sts_redis_key_prefix)) >= 1 &&
+        length(trimspace(var.sts_redis_key_prefix)) <= 64 &&
+        can(regex("^[A-Za-z0-9_.:-]+$", trimspace(var.sts_redis_key_prefix)))
+      )
+    )
+    error_message = "sts_redis_key_prefix is required for redis backends and may contain only ASCII letters, digits, dash, underscore, dot, or colon."
+  }
+}
+
+variable "sts_redis_timeout_ms" {
+  description = "Redis connection and command timeout in milliseconds."
+  type        = number
+  default     = 0
+
+  validation {
+    condition = (
+      (var.sts_replay_backend != "redis" && var.sts_revocation_backend != "redis") ||
+      (var.sts_redis_timeout_ms >= 1 && var.sts_redis_timeout_ms <= 30000)
+    )
+    error_message = "sts_redis_timeout_ms must be 1-30000 when redis backends are enabled."
   }
 }
 

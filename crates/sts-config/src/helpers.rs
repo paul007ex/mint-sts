@@ -244,10 +244,14 @@ pub(crate) fn parse_replay_backend(source: &ConfigSource) -> Result<ReplayBacken
                 })?;
             Ok(ReplayBackend::File { dir: PathBuf::from(raw_dir) })
         }
+        "redis" | "valkey" => {
+            let (url, key_prefix, timeout_ms) = parse_redis_state_config(source)?;
+            Ok(ReplayBackend::Redis { url, key_prefix, timeout_ms })
+        }
         other => Err(ConfigError::new(
             ConfigErrorKind::InvalidValue,
             Some("STS_REPLAY_BACKEND".to_string()),
-            format!("must be memory or file; got {other:?}"),
+            format!("must be memory, file, or redis; got {other:?}"),
         )),
     }
 }
@@ -276,12 +280,65 @@ pub(crate) fn parse_revocation_backend(
                 })?;
             Ok(RevocationBackend::File { dir: PathBuf::from(raw_dir) })
         }
+        "redis" | "valkey" => {
+            let (url, key_prefix, timeout_ms) = parse_redis_state_config(source)?;
+            Ok(RevocationBackend::Redis { url, key_prefix, timeout_ms })
+        }
         other => Err(ConfigError::new(
             ConfigErrorKind::InvalidValue,
             Some("STS_REVOCATION_BACKEND".to_string()),
-            format!("must be memory or file; got {other:?}"),
+            format!("must be memory, file, or redis; got {other:?}"),
         )),
     }
+}
+
+fn parse_redis_state_config(source: &ConfigSource) -> Result<(String, String, u64), ConfigError> {
+    let url = require_value(
+        source,
+        "STS_REDIS_URL",
+        "set STS_REDIS_URL when STS_REPLAY_BACKEND or STS_REVOCATION_BACKEND is redis",
+    )?;
+    if !url.starts_with("redis://") {
+        return Err(ConfigError::new(
+            ConfigErrorKind::InvalidValue,
+            Some("STS_REDIS_URL".to_string()),
+            "STS_REDIS_URL must use redis://; rediss:// TLS support is not enabled in this build",
+        ));
+    }
+
+    let key_prefix = require_value(
+        source,
+        "STS_REDIS_KEY_PREFIX",
+        "set STS_REDIS_KEY_PREFIX to a deployment-owned Redis key namespace",
+    )?;
+    validate_redis_key_prefix(&key_prefix)?;
+
+    require_value(
+        source,
+        "STS_REDIS_TIMEOUT_MS",
+        "set STS_REDIS_TIMEOUT_MS when STS_REPLAY_BACKEND or STS_REVOCATION_BACKEND is redis",
+    )?;
+    let timeout_ms = parse_env_usize(source, "STS_REDIS_TIMEOUT_MS", 0, Some(1), Some(30_000))?;
+    Ok((url, key_prefix, timeout_ms as u64))
+}
+
+fn validate_redis_key_prefix(value: &str) -> Result<(), ConfigError> {
+    let value = value.trim();
+    if value.is_empty() || value.len() > 64 {
+        return Err(ConfigError::new(
+            ConfigErrorKind::InvalidValue,
+            Some("STS_REDIS_KEY_PREFIX".to_string()),
+            "must be 1-64 characters",
+        ));
+    }
+    if !value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':')) {
+        return Err(ConfigError::new(
+            ConfigErrorKind::InvalidValue,
+            Some("STS_REDIS_KEY_PREFIX".to_string()),
+            "must contain only ASCII letters, digits, dash, underscore, dot, or colon",
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) fn parse_log_level(source: &ConfigSource) -> Result<String, ConfigError> {

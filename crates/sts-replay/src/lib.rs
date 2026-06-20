@@ -6,12 +6,14 @@
 //! fail-closed replay policy.
 
 mod model;
+mod redis_store;
 mod replay;
 mod revocation;
 
 pub use model::{
     ReplayError, ReplayErrorKind, ReplayPolicy, ReplayStore, RevocationPolicy, RevocationStore,
 };
+pub use redis_store::{RedisReplayStore, RedisRevocationStore, RedisStateConfig};
 pub use replay::{FileReplayStore, InMemoryReplayStore, dpop_replay_key};
 pub use revocation::{FileRevocationStore, InMemoryRevocationStore};
 

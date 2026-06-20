@@ -6,8 +6,9 @@ the image.
 
 Current safety scope:
 
-- `replicas` defaults to `1` until shared replay and revocation state are merged,
-  enabled, and proven across replicas.
+- `replicas` defaults to `1`. Values greater than `1` require both
+  `sts_replay_backend=redis` and `sts_revocation_backend=redis`; memory-backed
+  replay or revocation remains single-replica only.
 - signing uses the file-backed STS private JWK path unless an external signer PR is
   merged and configured separately.
 - ingress TLS is expected at the cluster edge; the Pod binds HTTP only inside the
@@ -60,6 +61,23 @@ terraform -chdir=deploy/terraform/kubernetes plan \
 
 Do not paste real bearer tokens, assertions, private JWK members, Authorization
 headers, raw JWTs, raw `jti` values, or tenant secrets into issue evidence.
+
+For multi-replica validation, set both shared-state backends to `redis` and pass
+the Redis/Valkey URL through sensitive tfvars or a secret manager:
+
+```bash
+terraform -chdir=deploy/terraform/kubernetes plan \
+  -var='replicas=2' \
+  -var='sts_replay_backend=redis' \
+  -var='sts_revocation_backend=redis' \
+  -var='sts_redis_url=redis://<redacted>@redis.example.invalid:6379/0' \
+  -var='sts_redis_key_prefix=qumint-prod' \
+  -var='sts_redis_timeout_ms=500' \
+  ...
+```
+
+Do not put Redis credentials in a ConfigMap. The module writes `sts_redis_url`
+to the Kubernetes Secret and exposes it to the Pod as `STS_REDIS_URL`.
 
 ## Secret Rotation
 

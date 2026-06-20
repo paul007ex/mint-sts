@@ -43,6 +43,8 @@ resource "kubernetes_config_map_v1" "this" {
     STS_SECRETS_DIR                = local.sts_secret_mount
     STS_REPLAY_BACKEND             = var.sts_replay_backend
     STS_REVOCATION_BACKEND         = var.sts_revocation_backend
+    STS_REDIS_KEY_PREFIX           = var.sts_redis_key_prefix
+    STS_REDIS_TIMEOUT_MS           = tostring(var.sts_redis_timeout_ms)
     STS_HTTP_ADDR                  = "0.0.0.0:8888"
     ALLOW_INSECURE_HTTP_BIND       = "true"
     STS_ENABLE_METRICS             = "true"
@@ -64,6 +66,7 @@ resource "kubernetes_secret_v1" "this" {
     "actor_jwks.json"          = var.actor_jwks_json
     "client_jwks.json"         = var.client_jwks_json
     "idp_jwks.json"            = var.idp_jwks_json
+    "redis_url"                = var.sts_redis_url
   }
 }
 
@@ -138,6 +141,17 @@ resource "kubernetes_deployment_v1" "this" {
           env {
             name  = "IDP_JWKS_FILE"
             value = "${local.sts_secret_mount}/idp_jwks.json"
+          }
+
+          env {
+            name = "STS_REDIS_URL"
+
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret_v1.this.metadata[0].name
+                key  = "redis_url"
+              }
+            }
           }
 
           volume_mount {

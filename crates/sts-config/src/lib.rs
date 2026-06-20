@@ -99,6 +99,7 @@ pub enum ClientAuthPolicy {
 pub enum ReplayBackend {
     Memory,
     File { dir: PathBuf },
+    Redis { url: String, key_prefix: String, timeout_ms: u64 },
 }
 
 /// Revocation deny-list backend selection (#62). Mirrors `ReplayBackend`: a
@@ -107,6 +108,7 @@ pub enum ReplayBackend {
 pub enum RevocationBackend {
     Memory,
     File { dir: PathBuf },
+    Redis { url: String, key_prefix: String, timeout_ms: u64 },
 }
 
 /// Policy rows for a single target audience.

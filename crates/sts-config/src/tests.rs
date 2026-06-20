@@ -386,6 +386,76 @@ fn replay_backend_file_parses_directory() -> TestResult {
 }
 
 #[test]
+fn replay_backend_redis_requires_url_prefix_and_timeout() {
+    let source = ConfigSource::from_pairs([("STS_REPLAY_BACKEND", "redis")]);
+    let err = parse_replay_backend(&source).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::MissingEnv);
+    assert_eq!(err.key.as_deref(), Some("STS_REDIS_URL"));
+
+    let source = ConfigSource::from_pairs([
+        ("STS_REPLAY_BACKEND", "redis"),
+        ("STS_REDIS_URL", "redis://127.0.0.1:6379"),
+    ]);
+    let err = parse_replay_backend(&source).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::MissingEnv);
+    assert_eq!(err.key.as_deref(), Some("STS_REDIS_KEY_PREFIX"));
+
+    let source = ConfigSource::from_pairs([
+        ("STS_REPLAY_BACKEND", "redis"),
+        ("STS_REDIS_URL", "redis://127.0.0.1:6379"),
+        ("STS_REDIS_KEY_PREFIX", "qumint-test"),
+    ]);
+    let err = parse_replay_backend(&source).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::MissingEnv);
+    assert_eq!(err.key.as_deref(), Some("STS_REDIS_TIMEOUT_MS"));
+}
+
+#[test]
+fn replay_backend_redis_rejects_rediss_until_tls_is_supported() {
+    let source = ConfigSource::from_pairs([
+        ("STS_REPLAY_BACKEND", "redis"),
+        ("STS_REDIS_URL", "rediss://redis.example:6379"),
+        ("STS_REDIS_KEY_PREFIX", "qumint-prod"),
+        ("STS_REDIS_TIMEOUT_MS", "500"),
+    ]);
+    let err = parse_replay_backend(&source).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::InvalidValue);
+    assert_eq!(err.key.as_deref(), Some("STS_REDIS_URL"));
+}
+
+#[test]
+fn runtime_config_parses_redis_shared_state_backends() -> TestResult {
+    let source = runtime_config_source(
+        &[
+            ("STS_REPLAY_BACKEND", "redis"),
+            ("STS_REVOCATION_BACKEND", "redis"),
+            ("STS_REDIS_URL", "redis://127.0.0.1:6379/0"),
+            ("STS_REDIS_KEY_PREFIX", "qumint-prod"),
+            ("STS_REDIS_TIMEOUT_MS", "500"),
+        ],
+        &[],
+    );
+    let cfg = RuntimeConfig::from_source(&source)?;
+    assert_eq!(
+        cfg.replay_backend,
+        ReplayBackend::Redis {
+            url: "redis://127.0.0.1:6379/0".to_string(),
+            key_prefix: "qumint-prod".to_string(),
+            timeout_ms: 500
+        }
+    );
+    assert_eq!(
+        cfg.revocation_backend,
+        RevocationBackend::Redis {
+            url: "redis://127.0.0.1:6379/0".to_string(),
+            key_prefix: "qumint-prod".to_string(),
+            timeout_ms: 500
+        }
+    );
+    Ok(())
+}
+
+#[test]
 fn runtime_config_parses_replay_backend_from_full_config() -> TestResult {
     let source = runtime_config_source(
         &[("STS_REPLAY_BACKEND", "file"), ("STS_REPLAY_DIR", "/var/lib/qumint-sts/replay")],
