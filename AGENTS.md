@@ -95,6 +95,16 @@ issue says otherwise.
 Keep signing, trust-anchor validation, replay policy, and HTTP transport separated.
 Keep key custody out of protocol glue.
 
+**Apply every authz gate on every exchange path — route through one shared funnel.**
+`exchange_delegation` and `exchange_impersonation` (and any future path) must apply
+the *same* gate set; do not let each path hand-pick which checks it calls. A gate
+behind a branch, or present in one path and absent in its sibling, is the #228 bug
+(impersonation silently skipped `gate_may_act`). When adding or auditing a gate,
+grep **every** exchange path and confirm each applies it; prefer a single
+`apply_common_gates(ctx)` both paths call (see ADR-0022/0023) so a new gate is
+enforced everywhere by construction and a new path can't forget one. QuCert's
+`cert/builder.rs` shared-gate funnel is the reference pattern.
+
 The secure Rust loop must stay active during product work. It checks formatting,
 Clippy, crate boundaries, duplicate dependencies, production panic/placeholder/unsafe
 patterns, sensitive logging patterns, and supply-chain tool availability. Strict

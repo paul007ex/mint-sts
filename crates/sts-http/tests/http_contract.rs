@@ -8,7 +8,7 @@ use p256::ecdsa::SigningKey;
 use p256::pkcs8::EncodePrivateKey;
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use sts_config::{
     ConfigSource, ImpersonationPolicyEntry, ImpersonationSelector, RuntimeConfig, TokenExchangeMode,
@@ -18,6 +18,9 @@ use sts_http::{HttpState, router};
 use sts_jose::{JoseError, JoseErrorKind, JoseSigner, JwksDocument, RsaJoseSigner};
 use sts_replay::{FileReplayStore, ReplayPolicy};
 use tower::ServiceExt;
+use url::Url;
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[derive(Debug, Clone, Serialize)]
 struct SubjectWireClaims {
@@ -250,11 +253,10 @@ async fn post_token_form(state: HttpState, body: String) -> Response<Body> {
     post_token_form_with_dpop_values(state, body, &[]).await
 }
 
-async fn get_path(state: HttpState, uri: &str) -> Response<Body> {
-    router(state)
-        .oneshot(Request::builder().method(Method::GET).uri(uri).body(Body::empty()).unwrap())
-        .await
-        .unwrap()
+async fn get_path(state: HttpState, uri: &str) -> TestResult<Response<Body>> {
+    Ok(router(state)
+        .oneshot(Request::builder().method(Method::GET).uri(uri).body(Body::empty())?)
+        .await?)
 }
 
 async fn request_path(
@@ -262,12 +264,12 @@ async fn request_path(
     method: Method,
     uri: &str,
     extra_headers: &[(&str, &str)],
-) -> Response<Body> {
+) -> TestResult<Response<Body>> {
     let mut builder = Request::builder().method(method).uri(uri);
     for (name, value) in extra_headers {
         builder = builder.header(*name, *value);
     }
-    router(state).oneshot(builder.body(Body::empty()).unwrap()).await.unwrap()
+    Ok(router(state).oneshot(builder.body(Body::empty())?).await?)
 }
 
 fn www_authenticate(response: &Response<Body>) -> Option<&str> {
@@ -300,7 +302,7 @@ async fn post_token_raw(
     body: impl Into<Body>,
     content_type: Option<&str>,
     extra_headers: &[(&str, &str)],
-) -> Response<Body> {
+) -> TestResult<Response<Body>> {
     let mut builder = Request::builder().method(Method::POST).uri("/token");
     if let Some(content_type) = content_type {
         builder = builder.header(CONTENT_TYPE, content_type);
@@ -308,7 +310,7 @@ async fn post_token_raw(
     for (name, value) in extra_headers {
         builder = builder.header(*name, *value);
     }
-    router(state).oneshot(builder.body(body.into()).unwrap()).await.unwrap()
+    Ok(router(state).oneshot(builder.body(body.into())?).await?)
 }
 
 async fn post_token_form_with_dpop_values(
@@ -392,12 +394,12 @@ async fn post_raw_to_uri(
     uri: &str,
     body: impl Into<Body>,
     content_type: Option<&str>,
-) -> Response<Body> {
+) -> TestResult<Response<Body>> {
     let mut builder = Request::builder().method(Method::POST).uri(uri);
     if let Some(content_type) = content_type {
         builder = builder.header(CONTENT_TYPE, content_type);
     }
-    router(state).oneshot(builder.body(body.into()).unwrap()).await.unwrap()
+    Ok(router(state).oneshot(builder.body(body.into())?).await?)
 }
 
 async fn minted_delegation_token(
@@ -466,10 +468,10 @@ async fn assert_inactive_only(response: Response<Body>) {
 }
 
 #[tokio::test]
-async fn contract_openapi_json_is_curated_and_docs_are_absent_by_default() {
+async fn contract_openapi_json_is_curated_and_docs_are_absent_by_default() -> TestResult {
     let (state, _, _, _) = test_state();
 
-    let response = get_path(state.clone(), "/openapi.json").await;
+    let response = get_path(state.clone(), "/openapi.json").await?;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         response.headers().get(CONTENT_TYPE).and_then(|value| value.to_str().ok()),
@@ -488,18 +490,306 @@ async fn contract_openapi_json_is_curated_and_docs_are_absent_by_default() {
     assert!(!paths.contains_key("/exchange"));
     assert!(!paths.contains_key("/metrics"));
 
-    assert_eq!(get_path(state.clone(), "/docs").await.status(), StatusCode::NOT_FOUND);
-    assert_eq!(get_path(state, "/redoc").await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(get_path(state.clone(), "/docs").await?.status(), StatusCode::NOT_FOUND);
+    assert_eq!(get_path(state, "/redoc").await?.status(), StatusCode::NOT_FOUND);
+    Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RouteClass {
+    DocumentedProtocol,
+    Operational,
+    DynamicPathBearing,
+    ProtectedResourceChallenge,
+}
+
+#[derive(Debug)]
+struct RouteSpec {
+    path: String,
+    spec: &'static str,
+    class: RouteClass,
+    documented_in_openapi: bool,
+}
+
+#[derive(Debug)]
+struct RouteTemplate<'a> {
+    path: &'a str,
+    spec: &'static str,
+    class: RouteClass,
+    documented_in_openapi: bool,
+}
+
+fn route_traceability_matrix(include_metrics: bool, issuer_path: Option<&str>) -> Vec<RouteSpec> {
+    const BASE_ROUTES: [RouteTemplate<'static>; 11] = [
+        RouteTemplate {
+            path: "/token",
+            spec: "RFC 8693 (Token Exchange)",
+            class: RouteClass::DocumentedProtocol,
+            documented_in_openapi: true,
+        },
+        RouteTemplate {
+            path: "/introspect",
+            spec: "RFC 7662 (Token Introspection)",
+            class: RouteClass::DocumentedProtocol,
+            documented_in_openapi: true,
+        },
+        RouteTemplate {
+            path: "/revoke",
+            spec: "RFC 7009 (Token Revocation)",
+            class: RouteClass::DocumentedProtocol,
+            documented_in_openapi: true,
+        },
+        RouteTemplate {
+            path: "/jwks",
+            spec: "JOSE/JWK/JWKS",
+            class: RouteClass::DocumentedProtocol,
+            documented_in_openapi: true,
+        },
+        RouteTemplate {
+            path: "/.well-known/oauth-authorization-server",
+            spec: "RFC 8414 (OAuth 2.0 AS Metadata)",
+            class: RouteClass::DocumentedProtocol,
+            documented_in_openapi: true,
+        },
+        RouteTemplate {
+            path: "/.well-known/oauth-protected-resource",
+            spec: "RFC 9728 (Protected Resource Metadata)",
+            class: RouteClass::DocumentedProtocol,
+            documented_in_openapi: true,
+        },
+        RouteTemplate {
+            path: "/mcp",
+            spec: "RFC 9728 (MCP/Protected-Resource Challenge)",
+            class: RouteClass::ProtectedResourceChallenge,
+            documented_in_openapi: true,
+        },
+        RouteTemplate {
+            path: "/{resource}/mcp",
+            spec: "RFC 9728 (Path-bearing MCP Challenge)",
+            class: RouteClass::ProtectedResourceChallenge,
+            documented_in_openapi: true,
+        },
+        RouteTemplate {
+            path: "/.well-known/oauth-protected-resource/{*resource}",
+            spec: "RFC 9728 (Path-bearing Protected-Resource Metadata)",
+            class: RouteClass::DynamicPathBearing,
+            documented_in_openapi: false,
+        },
+        RouteTemplate {
+            path: "/livez",
+            spec: "Operational health check",
+            class: RouteClass::Operational,
+            documented_in_openapi: false,
+        },
+        RouteTemplate {
+            path: "/readyz",
+            spec: "Operational readiness check",
+            class: RouteClass::Operational,
+            documented_in_openapi: false,
+        },
+    ];
+
+    const ISSUER_PREFIX_ROUTES: [RouteTemplate<'static>; 7] = [
+        RouteTemplate {
+            path: "{path}/token",
+            spec: "RFC 8693 (Token Exchange)",
+            class: RouteClass::DynamicPathBearing,
+            documented_in_openapi: false,
+        },
+        RouteTemplate {
+            path: "{path}/introspect",
+            spec: "RFC 7662 (Token Introspection)",
+            class: RouteClass::DynamicPathBearing,
+            documented_in_openapi: false,
+        },
+        RouteTemplate {
+            path: "{path}/revoke",
+            spec: "RFC 7009 (Token Revocation)",
+            class: RouteClass::DynamicPathBearing,
+            documented_in_openapi: false,
+        },
+        RouteTemplate {
+            path: "{path}/jwks",
+            spec: "JOSE/JWK/JWKS",
+            class: RouteClass::DynamicPathBearing,
+            documented_in_openapi: false,
+        },
+        RouteTemplate {
+            path: "/.well-known/oauth-authorization-server{path}",
+            spec: "RFC 8414 (OAuth 2.0 AS Metadata)",
+            class: RouteClass::DynamicPathBearing,
+            documented_in_openapi: false,
+        },
+        RouteTemplate {
+            path: "{path}/mcp",
+            spec: "RFC 9728 (Path-bearing MCP Challenge)",
+            class: RouteClass::DynamicPathBearing,
+            documented_in_openapi: false,
+        },
+        RouteTemplate {
+            path: "/.well-known/oauth-protected-resource{path}",
+            spec: "RFC 9728 (Path-bearing Protected-Resource Metadata)",
+            class: RouteClass::DynamicPathBearing,
+            documented_in_openapi: false,
+        },
+    ];
+
+    const ISSUER_PREFIX_RESOURCE_ROUTES: [RouteTemplate<'static>; 1] = [RouteTemplate {
+        path: "{path}/{resource}/mcp",
+        spec: "RFC 9728 (Path-bearing MCP Challenge)",
+        class: RouteClass::DynamicPathBearing,
+        documented_in_openapi: false,
+    }];
+
+    let mut routes = Vec::new();
+    for route in BASE_ROUTES {
+        routes.push(RouteSpec {
+            path: route.path.to_string(),
+            spec: route.spec,
+            class: route.class,
+            documented_in_openapi: route.documented_in_openapi,
+        });
+    }
+    if include_metrics {
+        routes.push(RouteSpec {
+            path: "/metrics".to_string(),
+            spec: "Operational Prometheus surface",
+            class: RouteClass::Operational,
+            documented_in_openapi: false,
+        });
+    }
+
+    if let Some(path) = issuer_path {
+        for route in ISSUER_PREFIX_ROUTES {
+            routes.push(RouteSpec {
+                path: route.path.replace("{path}", path),
+                spec: route.spec,
+                class: route.class,
+                documented_in_openapi: route.documented_in_openapi,
+            });
+        }
+        for route in ISSUER_PREFIX_RESOURCE_ROUTES {
+            routes.push(RouteSpec {
+                path: route.path.replace("{path}", path),
+                spec: route.spec,
+                class: route.class,
+                documented_in_openapi: route.documented_in_openapi,
+            });
+        }
+    }
+
+    routes
+}
+
+fn route_with_path_from_issuer(issuer: &str) -> Option<String> {
+    let parsed = Url::parse(issuer).ok()?;
+    let path = parsed.path().trim_end_matches('/');
+    if path.is_empty() { None } else { Some(path.to_string()) }
 }
 
 #[tokio::test]
-async fn contract_metrics_are_opt_in_and_expose_expected_names() {
-    let (mut state, _, _, _) = test_state();
+async fn contract_openapi_router_classification_matrix() -> TestResult {
+    let mut state = test_state_with_sts_signer().0;
+    let openapi: serde_json::Value = serde_json::from_str(include_str!("../openapi.json"))
+        .map_err(|err| format!("openapi.json parse failure: {err}"))?;
+    let openapi_paths: BTreeSet<String> = openapi
+        .get("paths")
+        .and_then(|paths| paths.as_object())
+        .ok_or("openapi.json missing paths object")?
+        .keys()
+        .map(|path| path.to_string())
+        .collect();
 
-    assert_eq!(get_path(state.clone(), "/metrics").await.status(), StatusCode::NOT_FOUND);
+    let mut route_matrix = route_traceability_matrix(false, None);
+    route_matrix.extend(route_traceability_matrix(false, Some("/tenant1")));
+    let route_paths: BTreeSet<String> =
+        route_matrix.iter().map(|entry| entry.path.clone()).collect();
+    assert!(!route_paths.is_empty());
+
+    for path in openapi_paths.iter() {
+        assert!(
+            route_paths.contains(path),
+            "openapi route '{path}' is not represented in router surface expectations",
+        );
+    }
+
+    let documented_routes_by_spec: BTreeMap<&str, usize> = route_matrix
+        .iter()
+        .filter(|entry| entry.documented_in_openapi)
+        .fold(BTreeMap::new(), |mut acc, entry| {
+            *acc.entry(entry.spec).or_insert(0) += 1;
+            acc
+        });
+    assert!(!documented_routes_by_spec.is_empty());
+
+    for route in route_matrix {
+        let in_openapi = openapi_paths.contains(&route.path);
+        if route.documented_in_openapi {
+            assert!(
+                in_openapi,
+                "route '{}' ({}) is marked documented but absent from openapi.json",
+                route.path, route.spec
+            );
+        } else {
+            match route.class {
+                RouteClass::Operational
+                | RouteClass::DynamicPathBearing
+                | RouteClass::ProtectedResourceChallenge => {
+                    if in_openapi {
+                        panic!(
+                            "route '{}' ({}) appears in openapi.json but is intentionally classified {}",
+                            route.path,
+                            route.spec,
+                            route.class.as_str()
+                        );
+                    }
+                }
+                RouteClass::DocumentedProtocol => {
+                    if !in_openapi {
+                        panic!(
+                            "route '{}' ({}) is treated as documented protocol but is missing from openapi.json",
+                            route.path, route.spec
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     state.config.enable_metrics = true;
-    let response = get_path(state, "/metrics").await;
+    let metric_routes = route_traceability_matrix(
+        true,
+        route_with_path_from_issuer("https://sts.example/tenant1").as_deref(),
+    );
+    assert!(
+        metric_routes
+            .iter()
+            .any(|entry| entry.path == "/metrics" && entry.class == RouteClass::Operational),
+        "metrics route should be operational when enabled"
+    );
+
+    Ok(())
+}
+
+impl RouteClass {
+    fn as_str(self) -> &'static str {
+        match self {
+            RouteClass::DocumentedProtocol => "documented_protocol",
+            RouteClass::Operational => "operational",
+            RouteClass::DynamicPathBearing => "dynamic_path_bearing",
+            RouteClass::ProtectedResourceChallenge => "protected_resource_challenge",
+        }
+    }
+}
+
+#[tokio::test]
+async fn contract_metrics_are_opt_in_and_expose_expected_names() -> TestResult {
+    let (mut state, _, _, _) = test_state();
+
+    assert_eq!(get_path(state.clone(), "/metrics").await?.status(), StatusCode::NOT_FOUND);
+
+    state.config.enable_metrics = true;
+    let response = get_path(state, "/metrics").await?;
     assert_eq!(response.status(), StatusCode::OK);
     assert!(
         response
@@ -514,10 +804,11 @@ async fn contract_metrics_are_opt_in_and_expose_expected_names() {
     assert!(body.contains("sts_exchanges_total"));
     assert!(body.contains("sts_denials_total"));
     assert!(body.contains("sts_replay_cache_size"));
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_metrics_record_token_success_and_denial_without_changing_errors() {
+async fn contract_metrics_record_token_success_and_denial_without_changing_errors() -> TestResult {
     let (mut state, subject_signer, actor_signer, _) = test_state();
     state.config.enable_metrics = true;
     let now = unix_now();
@@ -528,18 +819,19 @@ async fn contract_metrics_record_token_success_and_denial_without_changing_error
         post_token_form(state.clone(), delegation_form(&subject_token, &actor_token)).await;
     assert_eq!(response.status(), StatusCode::OK);
 
-    let response = post_token_raw(state.clone(), "{}", Some("application/json"), &[]).await;
+    let response = post_token_raw(state.clone(), "{}", Some("application/json"), &[]).await?;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_request");
 
-    let response = get_path(state, "/metrics").await;
+    let response = get_path(state, "/metrics").await?;
     assert_eq!(response.status(), StatusCode::OK);
     let body = response.into_body().collect().await.expect("body").to_bytes();
     let body = std::str::from_utf8(&body).expect("utf8 metrics");
     assert!(body.contains("sts_exchanges_total{result=\"minted\"} 1"));
     assert!(body.contains("sts_exchanges_total{result=\"denied\"} 1"));
     assert!(body.contains("sts_denials_total{error=\"invalid_request\"} 1"));
+    Ok(())
 }
 
 fn set_chat_target_signing_policy(
@@ -580,7 +872,7 @@ async fn contract_pqc_preferred_without_fallback_rejects_rs256_without_consuming
 }
 
 #[tokio::test]
-async fn contract_pqc_preferred_explicit_fallback_mints_rs256_with_safe_evidence() {
+async fn contract_pqc_preferred_explicit_fallback_mints_rs256_with_safe_evidence() -> TestResult {
     let (mut state, subject_signer, actor_signer, _) = test_state();
     state.config.enable_metrics = true;
     state.config.pqc_preferred = true;
@@ -598,15 +890,16 @@ async fn contract_pqc_preferred_explicit_fallback_mints_rs256_with_safe_evidence
     assert_eq!(body["pqc_fallback"], true);
     assert_eq!(body["pqc_fallback_reason"], "pqc_signer_not_selected");
     let token = body["access_token"].as_str().expect("access token");
-    assert_eq!(jwt_segment(token, 0)["alg"], "RS256");
+    assert_eq!(jwt_segment(token, 0)?["alg"], "RS256");
 
-    let metrics = get_path(state, "/metrics").await;
+    let metrics = get_path(state, "/metrics").await?;
     assert_eq!(metrics.status(), StatusCode::OK);
     let metrics_body = metrics.into_body().collect().await.expect("body").to_bytes();
     let metrics_body = std::str::from_utf8(&metrics_body).expect("utf8 metrics");
     assert!(
         metrics_body.contains("sts_token_signing_alg_total{alg=\"RS256\",pqc_fallback=\"true\"} 1")
     );
+    Ok(())
 }
 
 #[tokio::test]
@@ -627,10 +920,10 @@ async fn contract_target_pqc_required_rejects_rs256_even_when_fallback_is_allowe
 }
 
 #[tokio::test]
-async fn contract_token_rejects_wrong_content_type_and_duplicate_form_params() {
+async fn contract_token_rejects_wrong_content_type_and_duplicate_form_params() -> TestResult {
     let (state, _, _, _) = test_state();
 
-    let response = post_token_raw(state.clone(), "{}", Some("application/json"), &[]).await;
+    let response = post_token_raw(state.clone(), "{}", Some("application/json"), &[]).await?;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_request");
@@ -639,8 +932,7 @@ async fn contract_token_rejects_wrong_content_type_and_duplicate_form_params() {
     let duplicate_grant = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
-    ])
-    .expect("form");
+    ])?;
     let response = post_token_form(state.clone(), duplicate_grant).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await;
@@ -653,24 +945,23 @@ async fn contract_token_rejects_wrong_content_type_and_duplicate_form_params() {
         ("subject_token_type", ACCESS_TOKEN_TYPE),
         ("audience", "api://one"),
         ("audience", "api://two"),
-    ])
-    .expect("form");
+    ])?;
     let response = post_token_form(state, duplicate_audience).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_target");
     assert!(body["error_description"].as_str().unwrap_or("").contains("multiple audience"));
+    Ok(())
 }
 
 #[tokio::test]
-async fn token_method_not_allowed_is_hardened() {
+async fn token_method_not_allowed_is_hardened() -> TestResult {
     let (state, _, _, _) = test_state();
 
     for method in [Method::GET, Method::PUT] {
         let response = router(state.clone())
-            .oneshot(Request::builder().method(method).uri("/token").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
+            .oneshot(Request::builder().method(method).uri("/token").body(Body::empty())?)
+            .await?;
 
         assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
         assert_eq!(
@@ -690,20 +981,22 @@ async fn token_method_not_allowed_is_hardened() {
             Some("nosniff")
         );
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc_oauth21_empty_grant_type_is_missing_not_unsupported() {
+async fn rfc_oauth21_empty_grant_type_is_missing_not_unsupported() -> TestResult {
     let (state, _, _, _) = test_state();
-    let body = serde_urlencoded::to_string([("grant_type", "")]).expect("form");
+    let body = serde_urlencoded::to_string([("grant_type", "")])?;
     let response = post_token_form(state, body).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_request");
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc_oauth21_empty_requested_token_type_defaults_to_access_token() {
+async fn rfc_oauth21_empty_requested_token_type_defaults_to_access_token() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let subject_token = signed_subject_token(&subject_signer, now);
@@ -717,17 +1010,17 @@ async fn rfc_oauth21_empty_requested_token_type_defaults_to_access_token() {
         ("audience", "api://chat-mcp"),
         ("scope", "chat.read"),
         ("requested_token_type", ""),
-    ])
-    .expect("form");
+    ])?;
 
     let response = post_token_form(state, body).await;
     assert_eq!(response.status(), StatusCode::OK);
     let body = read_json(response).await;
     assert_eq!(body["issued_token_type"], ACCESS_TOKEN_TYPE);
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc_oauth21_empty_audience_is_omitted_when_resource_is_present() {
+async fn rfc_oauth21_empty_audience_is_omitted_when_resource_is_present() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let subject_token = signed_subject_token(&subject_signer, now);
@@ -741,17 +1034,17 @@ async fn rfc_oauth21_empty_audience_is_omitted_when_resource_is_present() {
         ("audience", ""),
         ("resource", "api://chat-mcp"),
         ("scope", "chat.read"),
-    ])
-    .expect("form");
+    ])?;
 
     let response = post_token_form(state, body).await;
     assert_eq!(response.status(), StatusCode::OK);
     let body = read_json(response).await;
     assert_eq!(body["scope"], "chat.read");
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc_oauth21_empty_resource_is_omitted_when_audience_is_present() {
+async fn rfc_oauth21_empty_resource_is_omitted_when_audience_is_present() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let subject_token = signed_subject_token(&subject_signer, now);
@@ -765,17 +1058,17 @@ async fn rfc_oauth21_empty_resource_is_omitted_when_audience_is_present() {
         ("audience", "api://chat-mcp"),
         ("resource", ""),
         ("scope", "chat.read"),
-    ])
-    .expect("form");
+    ])?;
 
     let response = post_token_form(state, body).await;
     assert_eq!(response.status(), StatusCode::OK);
     let body = read_json(response).await;
     assert_eq!(body["scope"], "chat.read");
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc_oauth21_empty_client_auth_fields_are_omitted_for_actor_delegation() {
+async fn rfc_oauth21_empty_client_auth_fields_are_omitted_for_actor_delegation() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
 
@@ -791,18 +1084,18 @@ async fn rfc_oauth21_empty_client_auth_fields_are_omitted_for_actor_delegation()
             ("audience", "api://chat-mcp"),
             ("scope", "chat.read"),
             (field, ""),
-        ])
-        .expect("form");
+        ])?;
 
         let response = post_token_form(state.clone(), body).await;
         assert_eq!(response.status(), StatusCode::OK, "empty {field} should be omitted");
         let body = read_json(response).await;
         assert_eq!(body["token_type"], "Bearer", "{field}");
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc_oauth21_empty_actor_token_fields_keep_both_mode_fail_closed() {
+async fn rfc_oauth21_empty_actor_token_fields_keep_both_mode_fail_closed() -> TestResult {
     let (mut state, subject_signer, actor_signer, client_signer) = test_state();
     state.config.token_exchange_mode = TokenExchangeMode::Both;
     allow_impersonation_anywhere(&mut state, "chat-mcp");
@@ -818,8 +1111,7 @@ async fn rfc_oauth21_empty_actor_token_fields_keep_both_mode_fail_closed() {
         ("actor_token_type", ""),
         ("audience", "api://chat-mcp"),
         ("scope", "chat.read"),
-    ])
-    .expect("form");
+    ])?;
     let response = post_token_form(state.clone(), empty_actor_type).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await;
@@ -835,8 +1127,7 @@ async fn rfc_oauth21_empty_actor_token_fields_keep_both_mode_fail_closed() {
         ("actor_token", ""),
         ("audience", "api://chat-mcp"),
         ("scope", "chat.read"),
-    ])
-    .expect("form");
+    ])?;
     let response = post_token_form(state.clone(), empty_actor_only).await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     let body = read_json(response).await;
@@ -855,8 +1146,7 @@ async fn rfc_oauth21_empty_actor_token_fields_keep_both_mode_fail_closed() {
         ("client_assertion", client_assertion.as_str()),
         ("client_id", "chat-mcp"),
         ("actor_token", ""),
-    ])
-    .expect("form");
+    ])?;
     let response = post_token_form(state.clone(), empty_actor_with_client).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await;
@@ -873,32 +1163,31 @@ async fn rfc_oauth21_empty_actor_token_fields_keep_both_mode_fail_closed() {
         ("actor_token_type", JWT_TOKEN_TYPE),
         ("audience", "api://chat-mcp"),
         ("scope", "chat.read"),
-    ])
-    .expect("form");
+    ])?;
     let response = post_token_form(state, malformed_actor).await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_client");
     assert!(body.get("access_token").is_none());
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_authorization_header_client_auth_is_rejected() {
+async fn contract_authorization_header_client_auth_is_rejected() -> TestResult {
     let (state, _, _, _) = test_state();
     let body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
         ("subject_token", "bad-subject"),
         ("subject_token_type", ACCESS_TOKEN_TYPE),
         ("audience", "api://chat-mcp"),
-    ])
-    .expect("form");
+    ])?;
     let response = post_token_raw(
         state.clone(),
         body,
         Some("application/x-www-form-urlencoded"),
         &[(AUTHORIZATION.as_str(), "Basic abc123")],
     )
-    .await;
+    .await?;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(
         response.headers().get(WWW_AUTHENTICATE).and_then(|value| value.to_str().ok()),
@@ -916,15 +1205,14 @@ async fn contract_authorization_header_client_auth_is_rejected() {
         ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
         ("client_assertion", "bad-assertion"),
         ("client_id", "chat-mcp"),
-    ])
-    .expect("form");
+    ])?;
     let response = post_token_raw(
         state,
         mixed,
         Some("application/x-www-form-urlencoded"),
         &[(AUTHORIZATION.as_str(), "Bearer abc123")],
     )
-    .await;
+    .await?;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(
         response.headers().get(WWW_AUTHENTICATE).and_then(|value| value.to_str().ok()),
@@ -932,10 +1220,11 @@ async fn contract_authorization_header_client_auth_is_rejected() {
     );
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_client");
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_unknown_extension_params_are_ignored() {
+async fn contract_unknown_extension_params_are_ignored() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let subject_token = signed_subject_token(&subject_signer, now);
@@ -949,8 +1238,7 @@ async fn contract_unknown_extension_params_are_ignored() {
         ("audience", "api://chat-mcp"),
         ("scope", "chat.read"),
         ("unknown_extension", "ignored"),
-    ])
-    .expect("form");
+    ])?;
 
     let response = post_token_form(state, body).await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -958,10 +1246,11 @@ async fn contract_unknown_extension_params_are_ignored() {
     assert_eq!(body["issued_token_type"], ACCESS_TOKEN_TYPE);
     assert_eq!(body["token_type"], "Bearer");
     assert_eq!(body["scope"], "chat.read");
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc_oauth21_duplicate_unknown_parameters_are_ignored() {
+async fn rfc_oauth21_duplicate_unknown_parameters_are_ignored() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let subject_token = signed_subject_token(&subject_signer, now);
@@ -976,8 +1265,7 @@ async fn rfc_oauth21_duplicate_unknown_parameters_are_ignored() {
         ("scope", "chat.read"),
         ("unknown_extension", "ignored"),
         ("unknown_extension", "still-ignored"),
-    ])
-    .expect("form");
+    ])?;
 
     let response = post_token_form(state, body).await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -985,10 +1273,11 @@ async fn rfc_oauth21_duplicate_unknown_parameters_are_ignored() {
     assert_eq!(body["issued_token_type"], ACCESS_TOKEN_TYPE);
     assert_eq!(body["token_type"], "Bearer");
     assert_eq!(body["scope"], "chat.read");
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_actor_token_type_without_actor_token_is_rejected() {
+async fn contract_actor_token_type_without_actor_token_is_rejected() -> TestResult {
     let (state, _, _, _) = test_state();
     let body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
@@ -996,18 +1285,18 @@ async fn contract_actor_token_type_without_actor_token_is_rejected() {
         ("subject_token_type", ACCESS_TOKEN_TYPE),
         ("actor_token_type", JWT_TOKEN_TYPE),
         ("audience", "api://chat-mcp"),
-    ])
-    .expect("form");
+    ])?;
 
     let response = post_token_form(state, body).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_request");
     assert_eq!(body["error_description"], "actor_token_type present without actor_token");
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_exchange_route_remains_absent() {
+async fn contract_exchange_route_remains_absent() -> TestResult {
     let (state, _, _, _) = test_state();
     let response = router(state)
         .oneshot(
@@ -1015,44 +1304,55 @@ async fn contract_exchange_route_remains_absent() {
                 .method(Method::POST)
                 .uri("/exchange")
                 .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(Body::from("grant_type=x"))
-                .unwrap(),
+                .body(Body::from("grant_type=x"))?,
         )
-        .await
-        .unwrap();
+        .await?;
 
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    Ok(())
 }
 
-fn jwt_segment(token: &str, index: usize) -> Value {
-    let segment = token.split('.').nth(index).expect("jwt segment");
-    let bytes = URL_SAFE_NO_PAD.decode(segment.as_bytes()).expect("base64url");
-    serde_json::from_slice(&bytes).expect("json segment")
+fn jwt_segment(token: &str, index: usize) -> TestResult<Value> {
+    let segment = token.split('.').nth(index).ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::InvalidData, "missing JWT segment")
+    })?;
+    let bytes = URL_SAFE_NO_PAD.decode(segment.as_bytes())?;
+    Ok(serde_json::from_slice(&bytes)?)
 }
 
-fn assert_expires_in_matches_payload_lifetime(response_body: &Value, payload: &Value) {
-    let exp = payload["exp"].as_i64().expect("exp");
-    let iat = payload["iat"].as_i64().expect("iat");
-    let expires_in = response_body["expires_in"].as_i64().expect("expires_in");
+fn assert_expires_in_matches_payload_lifetime(
+    response_body: &Value,
+    payload: &Value,
+) -> TestResult {
+    let exp = payload["exp"]
+        .as_i64()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing exp"))?;
+    let iat = payload["iat"]
+        .as_i64()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing iat"))?;
+    let expires_in = response_body["expires_in"].as_i64().ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::InvalidData, "missing expires_in")
+    })?;
     assert_eq!(expires_in, (exp - iat).max(0), "expires_in must match the minted token lifetime");
+    Ok(())
 }
 
-fn dpop_proof(now: i64, jti: &str, htm: &str, htu: &str) -> String {
-    let signing_key = SigningKey::from_slice(&[7_u8; 32]).expect("p256 key");
+fn dpop_proof(now: i64, jti: &str, htm: &str, htu: &str) -> TestResult<String> {
+    let signing_key = SigningKey::from_slice(&[7_u8; 32])?;
     let verifying_key = signing_key.verifying_key();
     let point = verifying_key.to_encoded_point(false);
     let jwk = json!({
         "kty": "EC",
         "crv": "P-256",
-        "x": URL_SAFE_NO_PAD.encode(point.x().expect("x coordinate")),
-        "y": URL_SAFE_NO_PAD.encode(point.y().expect("y coordinate")),
+        "x": URL_SAFE_NO_PAD.encode(point.x().ok_or("x coordinate")?),
+        "y": URL_SAFE_NO_PAD.encode(point.y().ok_or("y coordinate")?),
         "alg": "ES256",
     });
     let mut header = Header::new(Algorithm::ES256);
     header.typ = Some("dpop+jwt".to_string());
-    header.jwk = Some(serde_json::from_value(jwk).expect("jwk"));
-    let der = signing_key.to_pkcs8_der().expect("pkcs8 der");
-    encode(
+    header.jwk = Some(serde_json::from_value(jwk)?);
+    let der = signing_key.to_pkcs8_der()?;
+    Ok(encode(
         &header,
         &DpopProofClaims {
             jti: jti.to_string(),
@@ -1061,23 +1361,20 @@ fn dpop_proof(now: i64, jti: &str, htm: &str, htu: &str) -> String {
             iat: now,
         },
         &EncodingKey::from_ec_der(der.as_bytes()),
-    )
-    .expect("dpop proof")
+    )?)
 }
 
 #[tokio::test]
-async fn contract_discovery_and_jwks_match_python_oracle_shape() {
+async fn contract_discovery_and_jwks_match_python_oracle_shape() -> TestResult {
     let (state, _, _, _) = test_state();
     let metadata_response = router(state.clone())
         .oneshot(
             Request::builder()
                 .method(Method::GET)
                 .uri("/.well-known/oauth-authorization-server")
-                .body(Body::empty())
-                .unwrap(),
+                .body(Body::empty())?,
         )
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(metadata_response.status(), StatusCode::OK);
     assert_eq!(
         metadata_response.headers().get(CACHE_CONTROL).and_then(|value| value.to_str().ok()),
@@ -1104,23 +1401,15 @@ async fn contract_discovery_and_jwks_match_python_oracle_shape() {
     assert_eq!(metadata["revocation_endpoint_auth_methods_supported"], json!(["private_key_jwt"]));
     assert_eq!(metadata["revocation_endpoint_auth_signing_alg_values_supported"], json!(["RS256"]));
     assert_eq!(metadata["protected_resources"], json!(["https://sts.example"]));
-    assert!(
-        metadata["dpop_signing_alg_values_supported"]
-            .as_array()
-            .expect("dpop algs")
-            .contains(&json!("ES256"))
-    );
-    assert!(
-        !metadata["dpop_signing_alg_values_supported"]
-            .as_array()
-            .expect("dpop algs")
-            .contains(&json!("HS256"))
-    );
+    let dpop_algs = metadata["dpop_signing_alg_values_supported"]
+        .as_array()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing DPoP algs"))?;
+    assert!(dpop_algs.contains(&json!("ES256")));
+    assert!(!dpop_algs.contains(&json!("HS256")));
 
     let jwks_response = router(state)
-        .oneshot(Request::builder().method(Method::GET).uri("/jwks").body(Body::empty()).unwrap())
-        .await
-        .unwrap();
+        .oneshot(Request::builder().method(Method::GET).uri("/jwks").body(Body::empty())?)
+        .await?;
     assert_eq!(jwks_response.status(), StatusCode::OK);
     let jwks = read_json(jwks_response).await;
     let key = &jwks["keys"][0];
@@ -1131,42 +1420,40 @@ async fn contract_discovery_and_jwks_match_python_oracle_shape() {
     for private_member in ["d", "p", "q", "dp", "dq", "qi"] {
         assert!(key.get(private_member).is_none(), "JWKS leaked {private_member}");
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc8414_omits_zero_element_metadata_arrays() {
+async fn rfc8414_omits_zero_element_metadata_arrays() -> TestResult {
     let (state, _, _, _) = test_state();
     let response = router(state)
         .oneshot(
             Request::builder()
                 .method(Method::GET)
                 .uri("/.well-known/oauth-authorization-server")
-                .body(Body::empty())
-                .unwrap(),
+                .body(Body::empty())?,
         )
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(response.status(), StatusCode::OK);
     let metadata = read_json(response).await;
     assert!(
         metadata.get("response_types_supported").is_none(),
         "zero-element metadata arrays must be omitted, got {metadata:?}"
     );
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc9728_protected_resource_metadata_advertises_target_policy() {
+async fn rfc9728_protected_resource_metadata_advertises_target_policy() -> TestResult {
     let (state, _, _, _) = test_state();
     let response = router(state)
         .oneshot(
             Request::builder()
                 .method(Method::GET)
                 .uri("/.well-known/oauth-protected-resource")
-                .body(Body::empty())
-                .unwrap(),
+                .body(Body::empty())?,
         )
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         response.headers().get(CACHE_CONTROL).and_then(|value| value.to_str().ok()),
@@ -1183,10 +1470,11 @@ async fn rfc9728_protected_resource_metadata_advertises_target_policy() {
     assert_eq!(metadata["scopes_supported"], json!(["chat.read", "chat.write"]));
     assert!(metadata.get("authorization_endpoint").is_none());
     assert!(metadata.get("userinfo_endpoint").is_none());
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc9728_protected_resource_metadata_is_get_only() {
+async fn rfc9728_protected_resource_metadata_is_get_only() -> TestResult {
     let (state, _, _, _) = test_state();
     let response = router(state)
         .oneshot(
@@ -1194,18 +1482,17 @@ async fn rfc9728_protected_resource_metadata_is_get_only() {
                 .method(Method::POST)
                 .uri("/.well-known/oauth-protected-resource")
                 .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(Body::from("token=x"))
-                .unwrap(),
+                .body(Body::from("token=x"))?,
         )
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_request");
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc9728_resource_challenge_covers_missing_malformed_and_invalid_bearer() {
+async fn rfc9728_resource_challenge_covers_missing_malformed_and_invalid_bearer() -> TestResult {
     let (state, _, _, _) = test_state();
     let expected = r#"Bearer resource_metadata="https://sts.example/.well-known/oauth-protected-resource/mcp""#;
     let cases = [
@@ -1217,7 +1504,7 @@ async fn rfc9728_resource_challenge_covers_missing_malformed_and_invalid_bearer(
     for (authorization, sensitive_fragment) in cases {
         let headers =
             authorization.map_or_else(Vec::new, |value| vec![(AUTHORIZATION.as_str(), value)]);
-        let response = request_path(state.clone(), Method::GET, "/mcp", &headers).await;
+        let response = request_path(state.clone(), Method::GET, "/mcp", &headers).await?;
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         assert_eq!(www_authenticate(&response), Some(expected));
         assert_eq!(
@@ -1233,10 +1520,11 @@ async fn rfc9728_resource_challenge_covers_missing_malformed_and_invalid_bearer(
             assert!(!expected.contains(sensitive_fragment));
         }
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc9728_path_bearing_resource_challenge_uses_exact_metadata_url() {
+async fn rfc9728_path_bearing_resource_challenge_uses_exact_metadata_url() -> TestResult {
     let (state, _, _, _) = test_state();
     let response = request_path(
         state.clone(),
@@ -1244,7 +1532,7 @@ async fn rfc9728_path_bearing_resource_challenge_uses_exact_metadata_url() {
         "/databricks/mcp",
         &[(AUTHORIZATION.as_str(), "Bearer invalid-resource-token")],
     )
-    .await;
+    .await?;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(
         www_authenticate(&response),
@@ -1256,16 +1544,17 @@ async fn rfc9728_path_bearing_resource_challenge_uses_exact_metadata_url() {
     assert!(!body.to_string().contains("invalid-resource-token"));
 
     let metadata =
-        read_json(get_path(state, "/.well-known/oauth-protected-resource/databricks/mcp").await)
+        read_json(get_path(state, "/.well-known/oauth-protected-resource/databricks/mcp").await?)
             .await;
     assert_eq!(metadata["resource"], "https://sts.example/databricks/mcp");
     assert_eq!(metadata["authorization_servers"], json!(["https://sts.example"]));
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc9728_path_bearing_issuer_resource_challenge_uses_exact_metadata_url() {
+async fn rfc9728_path_bearing_issuer_resource_challenge_uses_exact_metadata_url() -> TestResult {
     let state = path_bearing_state();
-    let response = request_path(state.clone(), Method::GET, "/tenant1/databricks/mcp", &[]).await;
+    let response = request_path(state.clone(), Method::GET, "/tenant1/databricks/mcp", &[]).await?;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(
         www_authenticate(&response),
@@ -1275,15 +1564,16 @@ async fn rfc9728_path_bearing_issuer_resource_challenge_uses_exact_metadata_url(
     );
 
     let metadata = read_json(
-        get_path(state, "/.well-known/oauth-protected-resource/tenant1/databricks/mcp").await,
+        get_path(state, "/.well-known/oauth-protected-resource/tenant1/databricks/mcp").await?,
     )
     .await;
     assert_eq!(metadata["resource"], "https://sts.example/tenant1/databricks/mcp");
     assert_eq!(metadata["authorization_servers"], json!(["https://sts.example/tenant1"]));
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc9728_resource_challenge_is_not_added_to_sts_as_endpoints() {
+async fn rfc9728_resource_challenge_is_not_added_to_sts_as_endpoints() -> TestResult {
     let (state, _, _, _) = test_state();
 
     let token_response =
@@ -1297,11 +1587,12 @@ async fn rfc9728_resource_challenge_is_not_added_to_sts_as_endpoints() {
     let revoke_response = post_form_to_uri(state.clone(), "/revoke", "token=x".to_string()).await;
     assert_no_resource_metadata_challenge(&revoke_response);
 
-    let jwks_response = get_path(state.clone(), "/jwks").await;
+    let jwks_response = get_path(state.clone(), "/jwks").await?;
     assert_no_resource_metadata_challenge(&jwks_response);
 
-    let metadata_response = get_path(state, "/.well-known/oauth-authorization-server").await;
+    let metadata_response = get_path(state, "/.well-known/oauth-authorization-server").await?;
     assert_no_resource_metadata_challenge(&metadata_response);
+    Ok(())
 }
 
 #[tokio::test]
@@ -1360,7 +1651,7 @@ async fn rfc7662_introspection_active_impersonation_token_omits_act() {
 }
 
 #[tokio::test]
-async fn rfc7662_introspection_rejects_missing_or_bad_client_auth() {
+async fn rfc7662_introspection_rejects_missing_or_bad_client_auth() -> TestResult {
     let (state, _, _, client_signer) = test_state();
     let no_auth = post_introspect_form(state.clone(), "token=opaque".to_string()).await;
     assert_eq!(no_auth.status(), StatusCode::UNAUTHORIZED);
@@ -1374,8 +1665,7 @@ async fn rfc7662_introspection_rejects_missing_or_bad_client_auth() {
             ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
             ("client_assertion", "not-a-jwt"),
             ("client_id", "chat-mcp"),
-        ])
-        .expect("form"),
+        ])?,
     )
     .await;
     assert_eq!(bad_auth.status(), StatusCode::UNAUTHORIZED);
@@ -1390,13 +1680,13 @@ async fn rfc7662_introspection_rejects_missing_or_bad_client_auth() {
             ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
             ("client_assertion", client_assertion.as_str()),
             ("client_id", "chat-mcp"),
-        ])
-        .expect("form"),
+        ])?,
     )
     .await;
     assert_eq!(missing_token.status(), StatusCode::BAD_REQUEST);
     let missing_token_body = read_json(missing_token).await;
     assert_eq!(missing_token_body["error"], "invalid_request");
+    Ok(())
 }
 
 #[tokio::test]
@@ -1456,7 +1746,7 @@ async fn rfc7662_introspection_inactive_cases_are_minimal() {
 }
 
 #[tokio::test]
-async fn rfc7662_introspection_ignores_hint_and_unknown_params_safely() {
+async fn rfc7662_introspection_ignores_hint_and_unknown_params_safely() -> TestResult {
     let (state, subject_signer, actor_signer, client_signer) = test_state();
     let token = minted_delegation_token(
         state.clone(),
@@ -1474,23 +1764,24 @@ async fn rfc7662_introspection_ignores_hint_and_unknown_params_safely() {
         ("client_assertion", client_assertion.as_str()),
         ("client_id", "chat-mcp"),
         ("unknown_parameter", "ignored"),
-    ])
-    .expect("form");
+    ])?;
 
     let response = post_introspect_form(state, body).await;
     assert_eq!(response.status(), StatusCode::OK);
     let body = read_json(response).await;
     assert_eq!(body["active"], true);
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc7662_introspection_rejects_wrong_content_type() {
+async fn rfc7662_introspection_rejects_wrong_content_type() -> TestResult {
     let (state, _, _, _) = test_state();
     let response =
-        post_raw_to_uri(state, "/introspect", "token=opaque", Some("application/json")).await;
+        post_raw_to_uri(state, "/introspect", "token=opaque", Some("application/json")).await?;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_request");
+    Ok(())
 }
 
 #[tokio::test]
@@ -1605,7 +1896,7 @@ async fn rfc7009_cross_client_revoke_is_refused() {
 }
 
 #[tokio::test]
-async fn rfc7009_revocation_unknown_malformed_and_repeated_are_successful() {
+async fn rfc7009_revocation_unknown_malformed_and_repeated_are_successful() -> TestResult {
     let (state, subject_signer, actor_signer, client_signer) = test_state();
     let token =
         minted_delegation_token(state.clone(), &subject_signer, &actor_signer, "actor-revoke-2")
@@ -1627,15 +1918,15 @@ async fn rfc7009_revocation_unknown_malformed_and_repeated_are_successful() {
             ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
             ("client_assertion", client_assertion.as_str()),
             ("client_id", "chat-mcp"),
-        ])
-        .expect("form");
+        ])?;
         let response = post_revoke_form(state.clone(), body).await;
         assert_eq!(response.status(), StatusCode::OK, "{name}");
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn rfc7009_revocation_request_validation_and_client_auth() {
+async fn rfc7009_revocation_request_validation_and_client_auth() -> TestResult {
     let (state, _, _, client_signer) = test_state();
     let no_auth = post_revoke_form(state.clone(), "token=opaque".to_string()).await;
     assert_eq!(no_auth.status(), StatusCode::UNAUTHORIZED);
@@ -1649,8 +1940,7 @@ async fn rfc7009_revocation_request_validation_and_client_auth() {
             ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
             ("client_assertion", "not-a-jwt"),
             ("client_id", "chat-mcp"),
-        ])
-        .expect("form"),
+        ])?,
     )
     .await;
     assert_eq!(bad_auth.status(), StatusCode::UNAUTHORIZED);
@@ -1665,8 +1955,7 @@ async fn rfc7009_revocation_request_validation_and_client_auth() {
             ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
             ("client_assertion", client_assertion.as_str()),
             ("client_id", "chat-mcp"),
-        ])
-        .expect("form"),
+        ])?,
     )
     .await;
     assert_eq!(missing_token.status(), StatusCode::BAD_REQUEST);
@@ -1674,14 +1963,15 @@ async fn rfc7009_revocation_request_validation_and_client_auth() {
     assert_eq!(missing_token_body["error"], "invalid_request");
 
     let wrong_content_type =
-        post_raw_to_uri(state, "/revoke", "token=opaque", Some("application/json")).await;
+        post_raw_to_uri(state, "/revoke", "token=opaque", Some("application/json")).await?;
     assert_eq!(wrong_content_type.status(), StatusCode::BAD_REQUEST);
     let wrong_content_type_body = read_json(wrong_content_type).await;
     assert_eq!(wrong_content_type_body["error"], "invalid_request");
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_path_bearing_issuer_advertised_endpoints_are_live() {
+async fn contract_path_bearing_issuer_advertised_endpoints_are_live() -> TestResult {
     let state = path_bearing_state();
     let app = router(state.clone());
 
@@ -1691,11 +1981,9 @@ async fn contract_path_bearing_issuer_advertised_endpoints_are_live() {
             Request::builder()
                 .method(Method::GET)
                 .uri("/.well-known/oauth-authorization-server/tenant1")
-                .body(Body::empty())
-                .unwrap(),
+                .body(Body::empty())?,
         )
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(metadata_response.status(), StatusCode::OK);
     let metadata = read_json(metadata_response).await;
     assert_eq!(metadata["issuer"], "https://sts.example/tenant1");
@@ -1706,15 +1994,8 @@ async fn contract_path_bearing_issuer_advertised_endpoints_are_live() {
 
     let jwks_response = app
         .clone()
-        .oneshot(
-            Request::builder()
-                .method(Method::GET)
-                .uri("/tenant1/jwks")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+        .oneshot(Request::builder().method(Method::GET).uri("/tenant1/jwks").body(Body::empty())?)
+        .await?;
     assert_eq!(jwks_response.status(), StatusCode::OK);
     assert_eq!(
         jwks_response.headers().get(CACHE_CONTROL).and_then(|value| value.to_str().ok()),
@@ -1759,28 +2040,26 @@ async fn contract_path_bearing_issuer_advertised_endpoints_are_live() {
             Request::builder()
                 .method(Method::GET)
                 .uri("/.well-known/oauth-protected-resource/tenant1")
-                .body(Body::empty())
-                .unwrap(),
+                .body(Body::empty())?,
         )
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(resource_metadata_response.status(), StatusCode::OK);
     let resource_metadata = read_json(resource_metadata_response).await;
     assert_eq!(resource_metadata["resource"], "https://sts.example/tenant1");
     assert_eq!(resource_metadata["authorization_servers"], json!(["https://sts.example/tenant1"]));
 
     let root_jwks_response = router(state.clone())
-        .oneshot(Request::builder().method(Method::GET).uri("/jwks").body(Body::empty()).unwrap())
-        .await
-        .unwrap();
+        .oneshot(Request::builder().method(Method::GET).uri("/jwks").body(Body::empty())?)
+        .await?;
     assert_eq!(root_jwks_response.status(), StatusCode::OK);
 
     let root_token_response = post_form_to_uri(state, "/token", "grant_type=x".to_string()).await;
     assert_ne!(root_token_response.status(), StatusCode::NOT_FOUND);
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_metadata_is_public_and_get_only() {
+async fn contract_metadata_is_public_and_get_only() -> TestResult {
     let (state, _, _, _) = test_state();
 
     let response = router(state.clone())
@@ -1789,11 +2068,9 @@ async fn contract_metadata_is_public_and_get_only() {
                 .method(Method::GET)
                 .uri("/.well-known/oauth-authorization-server")
                 .header(AUTHORIZATION, "Bearer ignored")
-                .body(Body::empty())
-                .unwrap(),
+                .body(Body::empty())?,
         )
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(response.status(), StatusCode::OK);
 
     let response = router(state)
@@ -1802,21 +2079,20 @@ async fn contract_metadata_is_public_and_get_only() {
                 .method(Method::POST)
                 .uri("/.well-known/oauth-authorization-server")
                 .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(Body::from("grant_type=x"))
-                .unwrap(),
+                .body(Body::from("grant_type=x"))?,
         )
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_dpop_delegation_binds_token_and_returns_dpop_type() {
+async fn contract_dpop_delegation_binds_token_and_returns_dpop_type() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let subject_token = signed_subject_token(&subject_signer, now);
     let actor_token = signed_assertion(&actor_signer, now, "actor-dpop-contract-1");
-    let proof = dpop_proof(now, "dpop-contract-1", "POST", "https://sts.example/token?ignored=1");
+    let proof = dpop_proof(now, "dpop-contract-1", "POST", "https://sts.example/token?ignored=1")?;
     let body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
         ("subject_token", subject_token.as_str()),
@@ -1825,21 +2101,21 @@ async fn contract_dpop_delegation_binds_token_and_returns_dpop_type() {
         ("actor_token_type", JWT_TOKEN_TYPE),
         ("audience", "api://chat-mcp"),
         ("scope", "chat.read"),
-    ])
-    .expect("form");
+    ])?;
 
     let response = post_token_form_with_dpop_values(state, body, &[&proof]).await;
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     assert_eq!(response_body["token_type"], "DPoP");
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     assert!(payload["cnf"]["jkt"].as_str().is_some_and(|value| !value.is_empty()));
     assert!(payload.get("cnf_jkt").is_none());
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_dpop_method_and_path_mismatch_are_invalid_dpop_proof() {
+async fn contract_dpop_method_and_path_mismatch_are_invalid_dpop_proof() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let cases = [
@@ -1850,7 +2126,7 @@ async fn contract_dpop_method_and_path_mismatch_are_invalid_dpop_proof() {
     for (proof_jti, htm, htu, expected_description) in cases {
         let subject_token = signed_subject_token(&subject_signer, now);
         let actor_token = signed_assertion(&actor_signer, now, proof_jti);
-        let proof = dpop_proof(now, proof_jti, htm, htu);
+        let proof = dpop_proof(now, proof_jti, htm, htu)?;
         let response = post_token_form_with_dpop_values(
             state.clone(),
             delegation_form(&subject_token, &actor_token),
@@ -1866,13 +2142,14 @@ async fn contract_dpop_method_and_path_mismatch_are_invalid_dpop_proof() {
         );
         assert!(body.get("access_token").is_none(), "{proof_jti}");
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_dpop_replay_reuses_holder_key_and_jti_fail_closed() {
+async fn contract_dpop_replay_reuses_holder_key_and_jti_fail_closed() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
-    let proof = dpop_proof(now, "dpop-contract-replay", "POST", "https://sts.example/token");
+    let proof = dpop_proof(now, "dpop-contract-replay", "POST", "https://sts.example/token")?;
 
     for actor_jti in ["actor-dpop-replay-1", "actor-dpop-replay-2"] {
         let subject_token = signed_subject_token(&subject_signer, now);
@@ -1885,8 +2162,7 @@ async fn contract_dpop_replay_reuses_holder_key_and_jti_fail_closed() {
             ("actor_token_type", JWT_TOKEN_TYPE),
             ("audience", "api://chat-mcp"),
             ("scope", "chat.read"),
-        ])
-        .expect("form");
+        ])?;
         let response = post_token_form_with_dpop_values(state.clone(), body, &[&proof]).await;
         if actor_jti.ends_with("-1") {
             assert_eq!(response.status(), StatusCode::OK);
@@ -1897,6 +2173,7 @@ async fn contract_dpop_replay_reuses_holder_key_and_jti_fail_closed() {
             assert!(body["error_description"].as_str().unwrap_or("").contains("replay"));
         }
     }
+    Ok(())
 }
 
 #[tokio::test]
@@ -1933,7 +2210,7 @@ async fn contract_actor_replay_is_shared_across_file_backed_replicas() {
 }
 
 #[tokio::test]
-async fn contract_dpop_replay_is_shared_across_file_backed_replicas() {
+async fn contract_dpop_replay_is_shared_across_file_backed_replicas() -> TestResult {
     let (mut replica1, subject_signer, actor_signer, _) = test_state();
     let mut replica2 = replica1.clone();
     let dir = unique_test_dir("dpop-shared-replay");
@@ -1942,7 +2219,7 @@ async fn contract_dpop_replay_is_shared_across_file_backed_replicas() {
     replica2.replay =
         Arc::new(ReplayPolicy::new(FileReplayStore::new(&dir, 64, 1).expect("replica2 replay")));
     let now = unix_now();
-    let proof = dpop_proof(now, "dpop-shared-replay", "POST", "https://sts.example/token");
+    let proof = dpop_proof(now, "dpop-shared-replay", "POST", "https://sts.example/token")?;
 
     for (state, actor_jti, expected) in [
         (replica1, "actor-dpop-shared-1", StatusCode::OK),
@@ -1958,8 +2235,7 @@ async fn contract_dpop_replay_is_shared_across_file_backed_replicas() {
             ("actor_token_type", JWT_TOKEN_TYPE),
             ("audience", "api://chat-mcp"),
             ("scope", "chat.read"),
-        ])
-        .expect("form");
+        ])?;
         let response = post_token_form_with_dpop_values(state, body, &[&proof]).await;
         assert_eq!(response.status(), expected);
         if expected == StatusCode::BAD_REQUEST {
@@ -1969,10 +2245,11 @@ async fn contract_dpop_replay_is_shared_across_file_backed_replicas() {
         }
     }
     let _ = std::fs::remove_dir_all(dir);
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_dpop_duplicate_or_malformed_header_is_invalid_dpop_proof() {
+async fn contract_dpop_duplicate_or_malformed_header_is_invalid_dpop_proof() -> TestResult {
     let (state, _, _, _) = test_state();
     let body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
@@ -1981,9 +2258,8 @@ async fn contract_dpop_duplicate_or_malformed_header_is_invalid_dpop_proof() {
         ("actor_token", "bad-actor"),
         ("actor_token_type", JWT_TOKEN_TYPE),
         ("audience", "api://chat-mcp"),
-    ])
-    .expect("form");
-    let proof = dpop_proof(unix_now(), "dpop-duplicate", "POST", "https://sts.example/token");
+    ])?;
+    let proof = dpop_proof(unix_now(), "dpop-duplicate", "POST", "https://sts.example/token")?;
     let response =
         post_token_form_with_dpop_values(state.clone(), body.clone(), &[&proof, &proof]).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
@@ -1994,6 +2270,7 @@ async fn contract_dpop_duplicate_or_malformed_header_is_invalid_dpop_proof() {
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body_json = read_json(response).await;
     assert_eq!(body_json["error"], "invalid_dpop_proof");
+    Ok(())
 }
 
 fn unique_test_dir(label: &str) -> std::path::PathBuf {
@@ -2001,7 +2278,7 @@ fn unique_test_dir(label: &str) -> std::path::PathBuf {
 }
 
 #[tokio::test]
-async fn contract_delegation_token_matches_python_oracle_wire_shape() {
+async fn contract_delegation_token_matches_python_oracle_wire_shape() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let subject_token = signed_subject_token(&subject_signer, now);
@@ -2033,8 +2310,8 @@ async fn contract_delegation_token_matches_python_oracle_wire_shape() {
     assert_eq!(response_body["scope"], "chat.read");
 
     let token = response_body["access_token"].as_str().expect("access token");
-    let header = jwt_segment(token, 0);
-    let payload = jwt_segment(token, 1);
+    let header = jwt_segment(token, 0)?;
+    let payload = jwt_segment(token, 1)?;
     assert_eq!(header["typ"], "at+jwt");
     assert_eq!(header["alg"], "RS256");
     assert_eq!(header["kid"], "sts-kid");
@@ -2047,10 +2324,11 @@ async fn contract_delegation_token_matches_python_oracle_wire_shape() {
     assert!(payload.get("auth_time").is_none());
     assert!(payload.get("acr").is_none());
     assert!(payload.get("amr").is_none());
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_delegation_preserves_sanitized_nested_prior_act_chain() {
+async fn contract_delegation_preserves_sanitized_nested_prior_act_chain() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let subject_token = signed_subject_token_with_act(
@@ -2076,7 +2354,7 @@ async fn contract_delegation_preserves_sanitized_nested_prior_act_chain() {
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     assert_eq!(
         payload["act"],
         json!({
@@ -2091,10 +2369,11 @@ async fn contract_delegation_preserves_sanitized_nested_prior_act_chain() {
             }
         })
     );
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_malformed_prior_act_does_not_burn_actor_replay() {
+async fn contract_malformed_prior_act_does_not_burn_actor_replay() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let actor_token = signed_assertion(&actor_signer, now, "actor-prior-act-retry");
@@ -2119,8 +2398,9 @@ async fn contract_malformed_prior_act_does_not_burn_actor_replay() {
     );
     let response_body = read_json(accepted).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     assert_eq!(payload["act"], json!({"sub": "chat-mcp", "act": {"sub": "gateway"}}));
+    Ok(())
 }
 
 #[tokio::test]
@@ -2164,7 +2444,8 @@ async fn contract_prior_act_chain_rejects_missing_sub_and_excessive_depth() {
 }
 
 #[tokio::test]
-async fn contract_may_act_allows_matching_actor_and_does_not_burn_replay_on_failure() {
+async fn contract_may_act_allows_matching_actor_and_does_not_burn_replay_on_failure() -> TestResult
+{
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let actor_token = signed_assertion(&actor_signer, now, "actor-may-act-retry");
@@ -2194,8 +2475,9 @@ async fn contract_may_act_allows_matching_actor_and_does_not_burn_replay_on_fail
     );
     let response_body = read_json(accepted).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     assert_eq!(payload["act"], json!({"sub": "chat-mcp"}));
+    Ok(())
 }
 
 #[tokio::test]
@@ -2231,7 +2513,7 @@ async fn contract_may_act_rejects_malformed_empty_and_issuer_mismatch() {
 }
 
 #[tokio::test]
-async fn contract_auth_context_claims_carry_from_subject_token_when_present() {
+async fn contract_auth_context_claims_carry_from_subject_token_when_present() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let subject_token = signed_subject_token_with_auth_context(&subject_signer, now);
@@ -2251,7 +2533,7 @@ async fn contract_auth_context_claims_carry_from_subject_token_when_present() {
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     assert_eq!(payload["auth_time"], now - 120);
     assert_eq!(payload["acr"], "urn:mace:incommon:iap:silver");
     assert_eq!(payload["amr"], json!(["mfa", "otp"]));
@@ -2273,14 +2555,15 @@ async fn contract_auth_context_claims_carry_from_subject_token_when_present() {
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     assert!(payload.get("auth_time").is_none());
     assert!(payload.get("acr").is_none());
     assert!(payload.get("amr").is_none());
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_delegation_lifetime_is_capped_by_subject_and_actor_exp() {
+async fn contract_delegation_lifetime_is_capped_by_subject_and_actor_exp() -> TestResult {
     let (mut state, subject_signer, actor_signer, client_signer) = test_state();
     let now = unix_now();
 
@@ -2301,10 +2584,10 @@ async fn contract_delegation_lifetime_is_capped_by_subject_and_actor_exp() {
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     let exp = payload["exp"].as_i64().expect("exp");
     assert!(exp <= now + 30, "subject exp must cap minted token exp");
-    assert_expires_in_matches_payload_lifetime(&response_body, &payload);
+    assert_expires_in_matches_payload_lifetime(&response_body, &payload)?;
 
     let subject_token = signed_subject_token(&subject_signer, now);
     let actor_limited_token =
@@ -2324,10 +2607,10 @@ async fn contract_delegation_lifetime_is_capped_by_subject_and_actor_exp() {
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     let exp = payload["exp"].as_i64().expect("exp");
     assert!(exp <= now + 40, "actor exp must cap delegated token exp");
-    assert_expires_in_matches_payload_lifetime(&response_body, &payload);
+    assert_expires_in_matches_payload_lifetime(&response_body, &payload)?;
 
     let mut ttl_limited_state = state.clone();
     ttl_limited_state.config.scoped_token_ttl = 25;
@@ -2348,11 +2631,11 @@ async fn contract_delegation_lifetime_is_capped_by_subject_and_actor_exp() {
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     let exp = payload["exp"].as_i64().expect("exp");
     let iat = payload["iat"].as_i64().expect("iat");
     assert!(exp <= iat + 25, "configured TTL must cap delegated token exp");
-    assert_expires_in_matches_payload_lifetime(&response_body, &payload);
+    assert_expires_in_matches_payload_lifetime(&response_body, &payload)?;
 
     state.config.token_exchange_mode = TokenExchangeMode::Impersonation;
     allow_impersonation_anywhere(&mut state, "chat-mcp");
@@ -2375,11 +2658,12 @@ async fn contract_delegation_lifetime_is_capped_by_subject_and_actor_exp() {
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     let exp = payload["exp"].as_i64().expect("exp");
     assert!(exp <= now + 35, "subject exp must cap impersonation token exp");
     assert!(payload.get("act").is_none(), "impersonation must omit act");
-    assert_expires_in_matches_payload_lifetime(&response_body, &payload);
+    assert_expires_in_matches_payload_lifetime(&response_body, &payload)?;
+    Ok(())
 }
 
 #[tokio::test]
@@ -2451,7 +2735,7 @@ async fn contract_requested_token_type_matches_python_oracle() {
 }
 
 #[tokio::test]
-async fn contract_impersonation_omits_act_claim() {
+async fn contract_impersonation_omits_act_claim() -> TestResult {
     let (mut state, subject_signer, _, client_signer) = test_state();
     state.config.token_exchange_mode = TokenExchangeMode::Impersonation;
     allow_impersonation_anywhere(&mut state, "chat-mcp");
@@ -2474,10 +2758,11 @@ async fn contract_impersonation_omits_act_claim() {
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     assert_eq!(payload["sub"], "alice@example.com");
     assert_eq!(payload["client_id"], "chat-mcp");
     assert!(payload.get("act").is_none(), "impersonation must omit act");
+    Ok(())
 }
 
 // RFC 8693 §4.4: a `may_act` claim in the subject token names the party the
@@ -2512,7 +2797,7 @@ async fn contract_impersonation_rejects_client_not_authorized_by_may_act() {
 // The complementary allow case: when `may_act` names the requesting client, the
 // impersonation exchange succeeds.
 #[tokio::test]
-async fn contract_impersonation_allows_client_authorized_by_may_act() {
+async fn contract_impersonation_allows_client_authorized_by_may_act() -> TestResult {
     let (mut state, subject_signer, _, client_signer) = test_state();
     state.config.token_exchange_mode = TokenExchangeMode::Impersonation;
     allow_impersonation_anywhere(&mut state, "chat-mcp");
@@ -2527,14 +2812,15 @@ async fn contract_impersonation_allows_client_authorized_by_may_act() {
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     assert_eq!(payload["sub"], "alice@example.com");
     assert_eq!(payload["client_id"], "chat-mcp");
     assert!(payload.get("act").is_none(), "impersonation must omit act");
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_both_mode_dispatches_by_actor_token_presence() {
+async fn contract_both_mode_dispatches_by_actor_token_presence() -> TestResult {
     let (mut state, subject_signer, actor_signer, client_signer) = test_state();
     state.config.token_exchange_mode = TokenExchangeMode::Both;
     let now = unix_now();
@@ -2556,7 +2842,7 @@ async fn contract_both_mode_dispatches_by_actor_token_presence() {
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     assert_eq!(payload["act"], json!({"sub": "chat-mcp"}));
 
     let mut impersonation_state = state.clone();
@@ -2580,7 +2866,7 @@ async fn contract_both_mode_dispatches_by_actor_token_presence() {
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     assert_eq!(payload["client_id"], "chat-mcp");
     assert!(payload.get("act").is_none(), "impersonation must omit act");
 
@@ -2608,10 +2894,11 @@ async fn contract_both_mode_dispatches_by_actor_token_presence() {
         body.get("access_token").is_none(),
         "malformed delegation-shaped request must not mint an impersonation token"
     );
+    Ok(())
 }
 
 #[tokio::test]
-async fn contract_dpop_impersonation_binds_token_without_act_claim() {
+async fn contract_dpop_impersonation_binds_token_without_act_claim() -> TestResult {
     let (mut state, subject_signer, _, client_signer) = test_state();
     state.config.token_exchange_mode = TokenExchangeMode::Impersonation;
     allow_impersonation_anywhere(&mut state, "chat-mcp");
@@ -2619,7 +2906,7 @@ async fn contract_dpop_impersonation_binds_token_without_act_claim() {
     let subject_token = signed_subject_token(&subject_signer, now);
     let client_assertion = signed_assertion(&client_signer, now, "client-dpop-contract-1");
     let proof =
-        dpop_proof(now, "dpop-impersonation-contract-1", "POST", "https://sts.example/token");
+        dpop_proof(now, "dpop-impersonation-contract-1", "POST", "https://sts.example/token")?;
     let body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
         ("subject_token", subject_token.as_str()),
@@ -2629,19 +2916,19 @@ async fn contract_dpop_impersonation_binds_token_without_act_claim() {
         ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
         ("client_assertion", client_assertion.as_str()),
         ("client_id", "chat-mcp"),
-    ])
-    .expect("form");
+    ])?;
 
     let response = post_token_form_with_dpop_values(state, body, &[&proof]).await;
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await;
     assert_eq!(response_body["token_type"], "DPoP");
     let token = response_body["access_token"].as_str().expect("access token");
-    let payload = jwt_segment(token, 1);
+    let payload = jwt_segment(token, 1)?;
     assert_eq!(payload["sub"], "alice@example.com");
     assert_eq!(payload["client_id"], "chat-mcp");
     assert!(payload.get("act").is_none(), "impersonation must omit act");
     assert!(payload["cnf"]["jkt"].as_str().is_some_and(|value| !value.is_empty()));
+    Ok(())
 }
 
 #[tokio::test]
@@ -2779,9 +3066,9 @@ async fn contract_unexpected_signing_failure_is_clean_server_error() {
 }
 
 #[tokio::test]
-async fn contract_token_errors_are_oauth_json_and_no_store() {
+async fn contract_token_errors_are_oauth_json_and_no_store() -> TestResult {
     let (state, _, _, _) = test_state();
-    let body = serde_urlencoded::to_string([("grant_type", "bad")]).expect("form");
+    let body = serde_urlencoded::to_string([("grant_type", "bad")])?;
     let response = post_token_form(state, body).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     assert_eq!(
@@ -2795,6 +3082,7 @@ async fn contract_token_errors_are_oauth_json_and_no_store() {
     let body = read_json(response).await;
     assert_eq!(body["error"], "unsupported_grant_type");
     assert!(body["error_description"].as_str().unwrap_or("").contains(TOKEN_EXCHANGE_GRANT_TYPE));
+    Ok(())
 }
 
 // Regression test for bug #150: actor assertion with iss/sub NOT in ACTOR_IDS must be rejected.
@@ -2802,23 +3090,21 @@ async fn contract_token_errors_are_oauth_json_and_no_store() {
 // Before the fix, `_expected_issuer` discards the issuer check result and only `iss == sub` is
 // verified (which passes for self-issued assertions), allowing any key in the JWKS file to act.
 #[tokio::test]
-async fn bug_150_actor_iss_not_in_actor_ids_is_rejected() {
+async fn bug_150_actor_iss_not_in_actor_ids_is_rejected() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state();
     let now = unix_now();
     let subject_token = signed_subject_token(&subject_signer, now);
 
     // Actor assertion signed with the registered key, but claiming iss/sub = "evil-actor"
     // (not in ACTOR_IDS which is "chat-mcp"). Should be rejected as invalid_client.
-    let evil_actor_assertion = actor_signer
-        .sign_json_claims(&AssertionWireClaims {
-            iss: "evil-actor".to_string(),
-            sub: "evil-actor".to_string(),
-            aud: "https://sts.example".to_string(),
-            exp: now + 300,
-            iat: now,
-            jti: "bug-150-evil-jti".to_string(),
-        })
-        .expect("evil assertion");
+    let evil_actor_assertion = actor_signer.sign_json_claims(&AssertionWireClaims {
+        iss: "evil-actor".to_string(),
+        sub: "evil-actor".to_string(),
+        aud: "https://sts.example".to_string(),
+        exp: now + 300,
+        iat: now,
+        jti: "bug-150-evil-jti".to_string(),
+    })?;
 
     let body = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
@@ -2828,8 +3114,7 @@ async fn bug_150_actor_iss_not_in_actor_ids_is_rejected() {
         ("actor_token_type", JWT_TOKEN_TYPE),
         ("audience", "api://chat-mcp"),
         ("scope", "chat.read"),
-    ])
-    .expect("form");
+    ])?;
 
     let response = post_token_form(state, body).await;
     // Must be 401 invalid_client — actor not in allowed ACTOR_IDS
@@ -2840,13 +3125,14 @@ async fn bug_150_actor_iss_not_in_actor_ids_is_rejected() {
     );
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_client", "must be invalid_client for actor auth failure");
+    Ok(())
 }
 
 // Regression test for #158 (RFC 8693 §2.1): when the client omits `scope` AND the
 // target has allowed_scopes but no default_scopes, the AS MUST fall back to the
 // target's default grant (its allowed_scopes) — NOT reject with invalid_scope.
 #[tokio::test]
-async fn contract_absent_scope_falls_back_to_target_allowed_scopes() {
+async fn contract_absent_scope_falls_back_to_target_allowed_scopes() -> TestResult {
     let (mut state, _, subject_signer, actor_signer, _) = test_state_with_sts_signer();
     // Remove default_scopes from the target so the only fallback is allowed_scopes.
     if let Some(policy) = state.config.target_policy.targets.get_mut("api://chat-mcp") {
@@ -2864,8 +3150,7 @@ async fn contract_absent_scope_falls_back_to_target_allowed_scopes() {
         ("actor_token", actor_token.as_str()),
         ("actor_token_type", JWT_TOKEN_TYPE),
         ("audience", "api://chat-mcp"),
-    ])
-    .expect("form");
+    ])?;
 
     let response = post_token_form(state, body).await;
     assert_eq!(
@@ -2878,6 +3163,7 @@ async fn contract_absent_scope_falls_back_to_target_allowed_scopes() {
     // Falls back to the target's allowed grant (chat.read chat.write), intersected
     // with the subject token's scopes (chat.read chat.write) → non-empty.
     assert!(!scope.is_empty(), "minted token must carry the fallback scope");
+    Ok(())
 }
 
 // #216: RFC 8693 §2.2.1 — "if either the subject_token or actor_token are invalid

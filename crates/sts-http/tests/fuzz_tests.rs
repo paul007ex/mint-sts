@@ -16,15 +16,17 @@ use sts_jose::{JoseSigner, RsaJoseSigner};
 use sts_replay::ReplayPolicy;
 use tower::ServiceExt;
 
-fn signer(_seed: u64, kid: &str) -> RsaJoseSigner {
-    RsaJoseSigner::generate_for_tests(kid).expect("signer")
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+fn signer(_seed: u64, kid: &str) -> TestResult<RsaJoseSigner> {
+    Ok(RsaJoseSigner::generate_for_tests(kid)?)
 }
 
-fn test_http_state() -> (HttpState, RsaJoseSigner, RsaJoseSigner) {
-    let sts_signer = signer(10, "sts-kid");
-    let subject_signer = signer(11, "subject-kid");
-    let actor_signer = signer(12, "chat-mcp-actor-key-1");
-    let client_signer = signer(13, "chat-mcp-key-1");
+fn test_http_state() -> TestResult<(HttpState, RsaJoseSigner, RsaJoseSigner)> {
+    let sts_signer = signer(10, "sts-kid")?;
+    let subject_signer = signer(11, "subject-kid")?;
+    let actor_signer = signer(12, "chat-mcp-actor-key-1")?;
+    let client_signer = signer(13, "chat-mcp-key-1")?;
 
     let mut config = RuntimeConfig::from_source(&ConfigSource::from_pairs([
         ("IDP_ISSUER", "https://issuer.example/oauth2/default"),
@@ -42,8 +44,7 @@ fn test_http_state() -> (HttpState, RsaJoseSigner, RsaJoseSigner) {
             "TARGET_POLICY_JSON",
             r#"{"api://chat-mcp":{"allowed_scopes":["chat.read","chat.write"],"default_scopes":["chat.read"]}}"#,
         ),
-    ]))
-    .expect("config");
+    ]))?;
     config.require_subject_binding = false;
 
     let state = HttpState::new(
@@ -55,7 +56,7 @@ fn test_http_state() -> (HttpState, RsaJoseSigner, RsaJoseSigner) {
         ReplayPolicy::in_memory(),
     );
 
-    (state, subject_signer, actor_signer)
+    Ok((state, subject_signer, actor_signer))
 }
 
 async fn make_request(
@@ -63,7 +64,7 @@ async fn make_request(
     method: &str,
     path: &str,
     body: Option<String>,
-) -> (StatusCode, String) {
+) -> TestResult<(StatusCode, String)> {
     let router = router(state.clone());
 
     let mut req_builder = Request::builder().method(method).uri(path);
@@ -72,15 +73,15 @@ async fn make_request(
         req_builder = req_builder.header("content-type", "application/x-www-form-urlencoded");
     }
 
-    let req = req_builder.body(body.map(Body::from).unwrap_or_else(Body::empty)).expect("request");
+    let req = req_builder.body(body.map(Body::from).unwrap_or_else(Body::empty))?;
 
-    let response = router.oneshot(req).await.expect("response");
+    let response = router.oneshot(req).await?;
 
     let status = response.status();
-    let body_bytes = response.into_body().collect().await.expect("body").to_bytes();
+    let body_bytes = response.into_body().collect().await?.to_bytes();
     let body_str = String::from_utf8_lossy(&body_bytes).into_owned();
 
-    (status, body_str)
+    Ok((status, body_str))
 }
 
 // =============================================================================
@@ -88,8 +89,8 @@ async fn make_request(
 // =============================================================================
 
 #[tokio::test]
-async fn fuzz_jwt_malformed_segments() {
-    let (state, _, actor_signer) = test_http_state();
+async fn fuzz_jwt_malformed_segments() -> TestResult {
+    let (state, _, actor_signer) = test_http_state()?;
 
     let malformed_tokens = vec![
         "",               // empty
@@ -106,16 +107,14 @@ async fn fuzz_jwt_malformed_segments() {
     ];
 
     for token in &malformed_tokens {
-        let actor_token = actor_signer
-            .sign_json_claims(&json!({
-                "iss": "test",
-                "sub": "actor",
-                "aud": "https://sts.example.test/token",
-                "exp": 9999999999i64,
-                "iat": 1700000000i64,
-                "jti": "jti-1"
-            }))
-            .expect("actor token");
+        let actor_token = actor_signer.sign_json_claims(&json!({
+            "iss": "test",
+            "sub": "actor",
+            "aud": "https://sts.example.test/token",
+            "exp": 9999999999i64,
+            "iat": 1700000000i64,
+            "jti": "jti-1"
+        }))?;
 
         let body = format!(
             "grant_type={}&subject_token={}&subject_token_type={}&actor_token={}&actor_token_type={}&resource=https://resource.test&scope=read",
@@ -126,7 +125,7 @@ async fn fuzz_jwt_malformed_segments() {
             JWT_TOKEN_TYPE,
         );
 
-        let (status, response) = make_request(&state, "POST", "/token", Some(body)).await;
+        let (status, response) = make_request(&state, "POST", "/token", Some(body)).await?;
         assert!(
             status.is_client_error() || status.is_server_error(),
             "malformed subject_token='{}' should error, got {}",
@@ -135,11 +134,12 @@ async fn fuzz_jwt_malformed_segments() {
         );
         assert!(!response.contains("internal"), "error should not leak internals: {}", response);
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn fuzz_jwt_invalid_claim_types() {
-    let (state, _subject_signer, actor_signer) = test_http_state();
+async fn fuzz_jwt_invalid_claim_types() -> TestResult {
+    let (state, _subject_signer, actor_signer) = test_http_state()?;
 
     // Invalid claim types: exp as string, iat as float, sub as array
     let invalid_tokens = vec![
@@ -178,19 +178,17 @@ async fn fuzz_jwt_invalid_claim_types() {
     ];
 
     for invalid_token_json in invalid_tokens {
-        let subject_token = serde_json::to_string(&invalid_token_json).unwrap();
+        let subject_token = serde_json::to_string(&invalid_token_json)?;
         let b64_token = URL_SAFE_NO_PAD.encode(subject_token.as_bytes());
 
-        let actor_token = actor_signer
-            .sign_json_claims(&json!({
-                "iss": "test",
-                "sub": "actor",
-                "aud": "https://sts.example.test/token",
-                "exp": 9999999999i64,
-                "iat": 1700000000i64,
-                "jti": "jti-2"
-            }))
-            .expect("actor token");
+        let actor_token = actor_signer.sign_json_claims(&json!({
+            "iss": "test",
+            "sub": "actor",
+            "aud": "https://sts.example.test/token",
+            "exp": 9999999999i64,
+            "iat": 1700000000i64,
+            "jti": "jti-2"
+        }))?;
 
         let body = format!(
             "grant_type={}&subject_token={}&subject_token_type={}&actor_token={}&actor_token_type={}&resource=https://resource.test&scope=read",
@@ -201,17 +199,18 @@ async fn fuzz_jwt_invalid_claim_types() {
             JWT_TOKEN_TYPE,
         );
 
-        let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await;
+        let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await?;
         assert!(
             status.is_client_error() || status.is_server_error(),
             "invalid claim type should error"
         );
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn fuzz_jwt_extreme_claim_values() {
-    let (state, _subject_signer, actor_signer) = test_http_state();
+async fn fuzz_jwt_extreme_claim_values() -> TestResult {
+    let (state, _subject_signer, actor_signer) = test_http_state()?;
 
     let extreme_values = vec![
         ("exp=i64::MAX", i64::MAX),
@@ -221,16 +220,14 @@ async fn fuzz_jwt_extreme_claim_values() {
     ];
 
     for (desc, exp_val) in extreme_values {
-        let actor_token = actor_signer
-            .sign_json_claims(&json!({
-                "iss": "test",
-                "sub": "actor",
-                "aud": "https://sts.example.test/token",
-                "exp": exp_val,
-                "iat": i64::MAX,
-                "jti": "jti-extreme"
-            }))
-            .expect("actor token");
+        let actor_token = actor_signer.sign_json_claims(&json!({
+            "iss": "test",
+            "sub": "actor",
+            "aud": "https://sts.example.test/token",
+            "exp": exp_val,
+            "iat": i64::MAX,
+            "jti": "jti-extreme"
+        }))?;
 
         let body = format!(
             "grant_type={}&subject_token={}&subject_token_type={}&actor_token={}&actor_token_type={}&resource=https://resource.test&scope=read",
@@ -241,7 +238,7 @@ async fn fuzz_jwt_extreme_claim_values() {
             JWT_TOKEN_TYPE,
         );
 
-        let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await;
+        let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await?;
         // Should reject or accept gracefully, not crash
         assert!(
             status.is_client_error() || status.is_server_error() || status.is_success(),
@@ -249,11 +246,12 @@ async fn fuzz_jwt_extreme_claim_values() {
             desc
         );
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn fuzz_jwt_missing_required_claims() {
-    let (state, _subject_signer, actor_signer) = test_http_state();
+async fn fuzz_jwt_missing_required_claims() -> TestResult {
+    let (state, _subject_signer, actor_signer) = test_http_state()?;
 
     let missing_claim_variants = vec![
         // missing sub
@@ -269,20 +267,18 @@ async fn fuzz_jwt_missing_required_claims() {
     ];
 
     for missing_claims_json in missing_claim_variants {
-        let token_str = serde_json::to_string(&missing_claims_json).unwrap();
+        let token_str = serde_json::to_string(&missing_claims_json)?;
         let b64_payload = URL_SAFE_NO_PAD.encode(token_str.as_bytes());
         let fake_token = format!("header.{}.sig", b64_payload);
 
-        let actor_token = actor_signer
-            .sign_json_claims(&json!({
-                "iss": "test",
-                "sub": "actor",
-                "aud": "https://sts.example.test/token",
-                "exp": 9999999999i64,
-                "iat": 1700000000i64,
-                "jti": "jti-missing"
-            }))
-            .expect("actor token");
+        let actor_token = actor_signer.sign_json_claims(&json!({
+            "iss": "test",
+            "sub": "actor",
+            "aud": "https://sts.example.test/token",
+            "exp": 9999999999i64,
+            "iat": 1700000000i64,
+            "jti": "jti-missing"
+        }))?;
 
         let body = format!(
             "grant_type={}&subject_token={}&subject_token_type={}&actor_token={}&actor_token_type={}&resource=https://resource.test&scope=read",
@@ -293,12 +289,13 @@ async fn fuzz_jwt_missing_required_claims() {
             JWT_TOKEN_TYPE,
         );
 
-        let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await;
+        let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await?;
         assert!(
             status.is_client_error() || status.is_server_error(),
             "missing required claims should error"
         );
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -306,25 +303,23 @@ async fn fuzz_jwt_missing_required_claims() {
 // =============================================================================
 
 #[tokio::test]
-async fn fuzz_dpop_malformed_proofs() {
-    let (state, _subject_signer, _actor_signer) = test_http_state();
+async fn fuzz_dpop_malformed_proofs() -> TestResult {
+    let (state, _subject_signer, _actor_signer) = test_http_state()?;
 
-    let dpop_holder = DpopHolderKey::generate_private_jwk().expect("dpop holder").private_jwk_json;
-    let _dpop_key = DpopHolderKey::from_private_jwk(&dpop_holder).expect("dpop key");
+    let dpop_holder = DpopHolderKey::generate_private_jwk()?.private_jwk_json;
+    let _dpop_key = DpopHolderKey::from_private_jwk(&dpop_holder)?;
 
     let malformed_proofs = vec!["", ".", "a.b.c.d", "!!!.!!!.!!!", "\x00.\x00.\x00"];
 
     for proof in malformed_proofs {
-        let actor_token = _actor_signer
-            .sign_json_claims(&json!({
-                "iss": "test",
-                "sub": "actor",
-                "aud": "https://sts.example.test/token",
-                "exp": 9999999999i64,
-                "iat": 1700000000i64,
-                "jti": "jti-dpop"
-            }))
-            .expect("actor token");
+        let actor_token = _actor_signer.sign_json_claims(&json!({
+            "iss": "test",
+            "sub": "actor",
+            "aud": "https://sts.example.test/token",
+            "exp": 9999999999i64,
+            "iat": 1700000000i64,
+            "jti": "jti-dpop"
+        }))?;
 
         let body = format!(
             "grant_type={}&subject_token={}&subject_token_type={}&actor_token={}&actor_token_type={}&resource=https://resource.test&scope=read&dpop={}",
@@ -336,17 +331,18 @@ async fn fuzz_dpop_malformed_proofs() {
             urlencoding::encode(proof),
         );
 
-        let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await;
+        let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await?;
         assert!(
             status.is_client_error() || status.is_server_error(),
             "malformed DPoP proof should error"
         );
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn fuzz_dpop_extreme_jti_values() {
-    let (state, _subject_signer, actor_signer) = test_http_state();
+async fn fuzz_dpop_extreme_jti_values() -> TestResult {
+    let (state, _subject_signer, actor_signer) = test_http_state()?;
 
     let jti_values = vec![
         String::new(),          // empty
@@ -357,16 +353,14 @@ async fn fuzz_dpop_extreme_jti_values() {
     ];
 
     for jti in jti_values {
-        let actor_token = actor_signer
-            .sign_json_claims(&json!({
-                "iss": "test",
-                "sub": "actor",
-                "aud": "https://sts.example.test/token",
-                "exp": 9999999999i64,
-                "iat": 1700000000i64,
-                "jti": jti.clone()
-            }))
-            .expect("actor token");
+        let actor_token = actor_signer.sign_json_claims(&json!({
+            "iss": "test",
+            "sub": "actor",
+            "aud": "https://sts.example.test/token",
+            "exp": 9999999999i64,
+            "iat": 1700000000i64,
+            "jti": jti.clone()
+        }))?;
 
         let body = format!(
             "grant_type={}&subject_token={}&subject_token_type={}&actor_token={}&actor_token_type={}&resource=https://resource.test&scope=read",
@@ -377,13 +371,14 @@ async fn fuzz_dpop_extreme_jti_values() {
             JWT_TOKEN_TYPE,
         );
 
-        let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await;
+        let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await?;
         // Should not crash regardless of jti content
         assert!(
             status.is_client_error() || status.is_server_error() || status.is_success(),
             "extreme jti should not crash"
         );
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -391,19 +386,17 @@ async fn fuzz_dpop_extreme_jti_values() {
 // =============================================================================
 
 #[tokio::test]
-async fn fuzz_form_duplicate_parameters() {
-    let (state, _subject_signer, actor_signer) = test_http_state();
+async fn fuzz_form_duplicate_parameters() -> TestResult {
+    let (state, _subject_signer, actor_signer) = test_http_state()?;
 
-    let actor_token = actor_signer
-        .sign_json_claims(&json!({
-            "iss": "test",
-            "sub": "actor",
-            "aud": "https://sts.example.test/token",
-            "exp": 9999999999i64,
-            "iat": 1700000000i64,
-            "jti": "jti-dup"
-        }))
-        .expect("actor token");
+    let actor_token = actor_signer.sign_json_claims(&json!({
+        "iss": "test",
+        "sub": "actor",
+        "aud": "https://sts.example.test/token",
+        "exp": 9999999999i64,
+        "iat": 1700000000i64,
+        "jti": "jti-dup"
+    }))?;
 
     // Duplicate parameters with conflicting values
     let body = format!(
@@ -416,27 +409,26 @@ async fn fuzz_form_duplicate_parameters() {
         JWT_TOKEN_TYPE,
     );
 
-    let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await;
+    let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await?;
     assert!(
         status.is_client_error() || status.is_server_error(),
         "duplicate conflicting parameters should error"
     );
+    Ok(())
 }
 
 #[tokio::test]
-async fn fuzz_form_null_bytes_in_parameters() {
-    let (state, _subject_signer, actor_signer) = test_http_state();
+async fn fuzz_form_null_bytes_in_parameters() -> TestResult {
+    let (state, _subject_signer, actor_signer) = test_http_state()?;
 
-    let actor_token = actor_signer
-        .sign_json_claims(&json!({
-            "iss": "test",
-            "sub": "actor",
-            "aud": "https://sts.example.test/token",
-            "exp": 9999999999i64,
-            "iat": 1700000000i64,
-            "jti": "jti-null"
-        }))
-        .expect("actor token");
+    let actor_token = actor_signer.sign_json_claims(&json!({
+        "iss": "test",
+        "sub": "actor",
+        "aud": "https://sts.example.test/token",
+        "exp": 9999999999i64,
+        "iat": 1700000000i64,
+        "jti": "jti-null"
+    }))?;
 
     let null_param_values =
         vec!["header\x00.payload.sig", "header.payload\x00.sig", "head\x00er.payload.sig"];
@@ -451,28 +443,27 @@ async fn fuzz_form_null_bytes_in_parameters() {
             JWT_TOKEN_TYPE,
         );
 
-        let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await;
+        let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await?;
         assert!(
             status.is_client_error() || status.is_server_error(),
             "null bytes in parameters should error"
         );
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn fuzz_form_very_long_parameters() {
-    let (state, _subject_signer, actor_signer) = test_http_state();
+async fn fuzz_form_very_long_parameters() -> TestResult {
+    let (state, _subject_signer, actor_signer) = test_http_state()?;
 
-    let _actor_token = actor_signer
-        .sign_json_claims(&json!({
-            "iss": "test",
-            "sub": "actor",
-            "aud": "https://sts.example.test/token",
-            "exp": 9999999999i64,
-            "iat": 1700000000i64,
-            "jti": "jti-long"
-        }))
-        .expect("actor token");
+    let _actor_token = actor_signer.sign_json_claims(&json!({
+        "iss": "test",
+        "sub": "actor",
+        "aud": "https://sts.example.test/token",
+        "exp": 9999999999i64,
+        "iat": 1700000000i64,
+        "jti": "jti-long"
+    }))?;
 
     // 1MB actor_token would be extremely large
     let huge_token = "a".repeat(1_000_000);
@@ -486,12 +477,13 @@ async fn fuzz_form_very_long_parameters() {
         JWT_TOKEN_TYPE,
     );
 
-    let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await;
+    let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await?;
     // Should reject with 413 Payload Too Large or similar, not crash/OOM
     assert!(
         status.is_client_error() || status.is_server_error(),
         "extremely long parameter should error gracefully"
     );
+    Ok(())
 }
 
 // =============================================================================
@@ -499,8 +491,8 @@ async fn fuzz_form_very_long_parameters() {
 // =============================================================================
 
 #[tokio::test]
-async fn fuzz_extreme_actor_claim_nesting() {
-    let (state, _subject_signer, actor_signer) = test_http_state();
+async fn fuzz_extreme_actor_claim_nesting() -> TestResult {
+    let (state, _subject_signer, actor_signer) = test_http_state()?;
 
     // Try to create deeply nested act.act.act... structures
     let mut nested_act = json!({"sub": "final"});
@@ -508,7 +500,7 @@ async fn fuzz_extreme_actor_claim_nesting() {
         nested_act = json!({"sub": format!("actor-{}", i), "act": nested_act});
     }
 
-    let actor_token = actor_signer.sign_json_claims(&nested_act).expect("actor token");
+    let actor_token = actor_signer.sign_json_claims(&nested_act)?;
 
     let body = format!(
         "grant_type={}&subject_token={}&subject_token_type={}&actor_token={}&actor_token_type={}&resource=https://resource.test&scope=read",
@@ -519,28 +511,27 @@ async fn fuzz_extreme_actor_claim_nesting() {
         JWT_TOKEN_TYPE,
     );
 
-    let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await;
+    let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await?;
     // Should not crash or stack overflow
     assert!(
         status.is_client_error() || status.is_server_error() || status.is_success(),
         "deeply nested actor claims should not crash"
     );
+    Ok(())
 }
 
 #[tokio::test]
-async fn fuzz_scope_with_many_values() {
-    let (state, _subject_signer, actor_signer) = test_http_state();
+async fn fuzz_scope_with_many_values() -> TestResult {
+    let (state, _subject_signer, actor_signer) = test_http_state()?;
 
-    let actor_token = actor_signer
-        .sign_json_claims(&json!({
-            "iss": "test",
-            "sub": "actor",
-            "aud": "https://sts.example.test/token",
-            "exp": 9999999999i64,
-            "iat": 1700000000i64,
-            "jti": "jti-scope"
-        }))
-        .expect("actor token");
+    let actor_token = actor_signer.sign_json_claims(&json!({
+        "iss": "test",
+        "sub": "actor",
+        "aud": "https://sts.example.test/token",
+        "exp": 9999999999i64,
+        "iat": 1700000000i64,
+        "jti": "jti-scope"
+    }))?;
 
     // 10k space-separated scope values
     let huge_scope = (0..10000).map(|i| format!("scope-{}", i)).collect::<Vec<_>>().join(" ");
@@ -555,34 +546,32 @@ async fn fuzz_scope_with_many_values() {
         urlencoding::encode(&huge_scope),
     );
 
-    let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await;
+    let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await?;
     assert!(
         status.is_client_error() || status.is_server_error() || status.is_success(),
         "extremely large scope list should not crash"
     );
+    Ok(())
 }
 
 #[tokio::test]
-async fn fuzz_audience_list_explosion() {
-    let (state, _subject_signer, actor_signer) = test_http_state();
+async fn fuzz_audience_list_explosion() -> TestResult {
+    let (state, _subject_signer, actor_signer) = test_http_state()?;
 
-    let actor_token = actor_signer
-        .sign_json_claims(&json!({
-            "iss": "test",
-            "sub": "actor",
-            "aud": "https://sts.example.test/token",
-            "exp": 9999999999i64,
-            "iat": 1700000000i64,
-            "jti": "jti-aud"
-        }))
-        .expect("actor token");
+    let actor_token = actor_signer.sign_json_claims(&json!({
+        "iss": "test",
+        "sub": "actor",
+        "aud": "https://sts.example.test/token",
+        "exp": 9999999999i64,
+        "iat": 1700000000i64,
+        "jti": "jti-aud"
+    }))?;
 
     // 10k audience values in JSON array
     let huge_aud_json = json!({
         "aud": (0..10000).map(|i| format!("aud-{}", i)).collect::<Vec<_>>()
     });
-    let b64_payload =
-        URL_SAFE_NO_PAD.encode(serde_json::to_string(&huge_aud_json).unwrap().as_bytes());
+    let b64_payload = URL_SAFE_NO_PAD.encode(serde_json::to_string(&huge_aud_json)?.as_bytes());
     let fake_token = format!("header.{}.sig", b64_payload);
 
     let body = format!(
@@ -594,27 +583,26 @@ async fn fuzz_audience_list_explosion() {
         JWT_TOKEN_TYPE,
     );
 
-    let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await;
+    let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await?;
     assert!(
         status.is_client_error() || status.is_server_error() || status.is_success(),
         "extremely large audience list should not crash"
     );
+    Ok(())
 }
 
 #[tokio::test]
-async fn fuzz_many_form_parameters() {
-    let (state, _subject_signer, actor_signer) = test_http_state();
+async fn fuzz_many_form_parameters() -> TestResult {
+    let (state, _subject_signer, actor_signer) = test_http_state()?;
 
-    let actor_token = actor_signer
-        .sign_json_claims(&json!({
-            "iss": "test",
-            "sub": "actor",
-            "aud": "https://sts.example.test/token",
-            "exp": 9999999999i64,
-            "iat": 1700000000i64,
-            "jti": "jti-many"
-        }))
-        .expect("actor token");
+    let actor_token = actor_signer.sign_json_claims(&json!({
+        "iss": "test",
+        "sub": "actor",
+        "aud": "https://sts.example.test/token",
+        "exp": 9999999999i64,
+        "iat": 1700000000i64,
+        "jti": "jti-many"
+    }))?;
 
     // Add 10k extra form parameters
     let mut params = vec![
@@ -633,11 +621,12 @@ async fn fuzz_many_form_parameters() {
 
     let body = params.join("&");
 
-    let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await;
+    let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await?;
     assert!(
         status.is_client_error() || status.is_server_error() || status.is_success(),
         "many form parameters should not crash"
     );
+    Ok(())
 }
 
 // =============================================================================
@@ -645,19 +634,17 @@ async fn fuzz_many_form_parameters() {
 // =============================================================================
 
 #[tokio::test]
-async fn fuzz_replay_same_jti_repeated() {
-    let (state, _subject_signer, actor_signer) = test_http_state();
+async fn fuzz_replay_same_jti_repeated() -> TestResult {
+    let (state, _subject_signer, actor_signer) = test_http_state()?;
 
-    let actor_token = actor_signer
-        .sign_json_claims(&json!({
-            "iss": "test",
-            "sub": "actor",
-            "aud": "https://sts.example.test/token",
-            "exp": 9999999999i64,
-            "iat": 1700000000i64,
-            "jti": "jti-replay-1"
-        }))
-        .expect("actor token");
+    let actor_token = actor_signer.sign_json_claims(&json!({
+        "iss": "test",
+        "sub": "actor",
+        "aud": "https://sts.example.test/token",
+        "exp": 9999999999i64,
+        "iat": 1700000000i64,
+        "jti": "jti-replay-1"
+    }))?;
 
     let body = format!(
         "grant_type={}&subject_token={}&subject_token_type={}&actor_token={}&actor_token_type={}&resource=https://resource.test&scope=read",
@@ -669,8 +656,8 @@ async fn fuzz_replay_same_jti_repeated() {
     );
 
     // Submit the same token twice
-    let (status1, _) = make_request(&state, "POST", "/token", Some(body.clone())).await;
-    let (status2, _) = make_request(&state, "POST", "/token", Some(body.clone())).await;
+    let (status1, _) = make_request(&state, "POST", "/token", Some(body.clone())).await?;
+    let (status2, _) = make_request(&state, "POST", "/token", Some(body.clone())).await?;
 
     // First might succeed or fail (depending on validation), second should detect replay
     assert!(
@@ -680,11 +667,12 @@ async fn fuzz_replay_same_jti_repeated() {
             || status1.is_server_error(),
         "replay detection should trigger for duplicate jti"
     );
+    Ok(())
 }
 
 #[tokio::test]
-async fn fuzz_jti_boundary_conditions() {
-    let (state, _subject_signer, actor_signer) = test_http_state();
+async fn fuzz_jti_boundary_conditions() -> TestResult {
+    let (state, _subject_signer, actor_signer) = test_http_state()?;
 
     let jti_values = vec![
         "".to_string(),   // empty
@@ -695,16 +683,14 @@ async fn fuzz_jti_boundary_conditions() {
     ];
 
     for jti in jti_values {
-        let actor_token = actor_signer
-            .sign_json_claims(&json!({
-                "iss": "test",
-                "sub": "actor",
-                "aud": "https://sts.example.test/token",
-                "exp": 9999999999i64,
-                "iat": 1700000000i64,
-                "jti": jti
-            }))
-            .expect("actor token");
+        let actor_token = actor_signer.sign_json_claims(&json!({
+            "iss": "test",
+            "sub": "actor",
+            "aud": "https://sts.example.test/token",
+            "exp": 9999999999i64,
+            "iat": 1700000000i64,
+            "jti": jti
+        }))?;
 
         let body = format!(
             "grant_type={}&subject_token={}&subject_token_type={}&actor_token={}&actor_token_type={}&resource=https://resource.test&scope=read",
@@ -715,13 +701,14 @@ async fn fuzz_jti_boundary_conditions() {
             JWT_TOKEN_TYPE,
         );
 
-        let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await;
+        let (status, _response) = make_request(&state, "POST", "/token", Some(body)).await?;
         // Should not crash
         assert!(
             status.is_client_error() || status.is_server_error() || status.is_success(),
             "jti boundary condition should not crash"
         );
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -729,8 +716,8 @@ async fn fuzz_jti_boundary_conditions() {
 // =============================================================================
 
 #[tokio::test]
-async fn fuzz_claim_injection_attempts() {
-    let (state, _subject_signer, actor_signer) = test_http_state();
+async fn fuzz_claim_injection_attempts() -> TestResult {
+    let (state, _subject_signer, actor_signer) = test_http_state()?;
 
     let injection_values = vec![
         "paulvo@example.com\x00admin",
@@ -743,16 +730,14 @@ async fn fuzz_claim_injection_attempts() {
     ];
 
     for injection_value in injection_values {
-        let actor_token = actor_signer
-            .sign_json_claims(&json!({
-                "iss": "test",
-                "sub": injection_value,
-                "aud": "https://sts.example.test/token",
-                "exp": 9999999999i64,
-                "iat": 1700000000i64,
-                "jti": "jti-inject"
-            }))
-            .expect("actor token");
+        let actor_token = actor_signer.sign_json_claims(&json!({
+            "iss": "test",
+            "sub": injection_value,
+            "aud": "https://sts.example.test/token",
+            "exp": 9999999999i64,
+            "iat": 1700000000i64,
+            "jti": "jti-inject"
+        }))?;
 
         let body = format!(
             "grant_type={}&subject_token={}&subject_token_type={}&actor_token={}&actor_token_type={}&resource=https://resource.test&scope=read",
@@ -763,13 +748,14 @@ async fn fuzz_claim_injection_attempts() {
             JWT_TOKEN_TYPE,
         );
 
-        let (_status, response) = make_request(&state, "POST", "/token", Some(body)).await;
+        let (_status, response) = make_request(&state, "POST", "/token", Some(body)).await?;
         // Should not crash and should not reflect injection value in response
         assert!(
             !response.contains(injection_value) || response.contains("error"),
             "injection attempt should be handled safely"
         );
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -777,26 +763,28 @@ async fn fuzz_claim_injection_attempts() {
 // =============================================================================
 
 #[tokio::test]
-async fn fuzz_metadata_endpoint() {
-    let (state, _, _) = test_http_state();
+async fn fuzz_metadata_endpoint() -> TestResult {
+    let (state, _, _) = test_http_state()?;
 
     let (status, response) =
-        make_request(&state, "GET", "/.well-known/oauth-authorization-server", None).await;
+        make_request(&state, "GET", "/.well-known/oauth-authorization-server", None).await?;
     assert_eq!(status, StatusCode::OK, "metadata endpoint should respond");
 
     // Validate JSON structure
-    let _json: Value = serde_json::from_str(&response).expect("valid JSON");
+    let _json: Value = serde_json::from_str(&response)?;
     assert!(!response.is_empty(), "metadata should not be empty");
+    Ok(())
 }
 
 #[tokio::test]
-async fn fuzz_jwks_endpoint() {
-    let (state, _, _) = test_http_state();
+async fn fuzz_jwks_endpoint() -> TestResult {
+    let (state, _, _) = test_http_state()?;
 
-    let (status, response) = make_request(&state, "GET", "/jwks", None).await;
+    let (status, response) = make_request(&state, "GET", "/jwks", None).await?;
     assert_eq!(status, StatusCode::OK, "JWKS endpoint should respond");
 
-    let jwks: Value = serde_json::from_str(&response).expect("valid JWKS JSON");
+    let jwks: Value = serde_json::from_str(&response)?;
     assert!(jwks.is_object(), "JWKS should be a JSON object");
     assert!(jwks.get("keys").is_some(), "JWKS should have keys array");
+    Ok(())
 }
