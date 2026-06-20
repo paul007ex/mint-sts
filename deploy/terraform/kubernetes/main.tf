@@ -84,6 +84,9 @@ resource "kubernetes_deployment_v1" "this" {
     template {
       metadata {
         labels = local.labels
+        annotations = {
+          "qumint-sts.io/secret-revision" = var.sts_secret_revision
+        }
       }
 
       spec {

@@ -14,6 +14,8 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: qumint-sts
+      annotations:
+        qumint-sts.io/secret-revision: "REPLACE_ON_SECRET_ROTATION"
     spec:
       securityContext:
         runAsNonRoot: true

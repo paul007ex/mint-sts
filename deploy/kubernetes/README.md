@@ -47,6 +47,15 @@ kubectl -n qumint-sts create secret generic qumint-sts-secrets \
 If live IdP JWKS retrieval is intended instead of `IDP_JWKS_FILE`, remove the
 `IDP_JWKS_FILE` env entry and set `IDP_JWKS_URI` in the ConfigMap.
 
+## Secret Rotation
+
+The STS loads signing key and JWKS material at process startup. Kubernetes may
+project changed Secret files into a running Pod, but that does not change the
+active in-memory signer or trust anchors. When key or JWKS material changes,
+update `qumint-sts-secrets`, change the Pod template annotation
+`qumint-sts.io/secret-revision`, and apply the Deployment so Kubernetes rolls
+the Pod intentionally.
+
 ## Render And Apply
 
 ```bash

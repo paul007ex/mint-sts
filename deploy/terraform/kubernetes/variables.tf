@@ -67,6 +67,16 @@ variable "sts_signing_kid" {
   type        = string
 }
 
+variable "sts_secret_revision" {
+  description = "Opaque operator-owned revision for mounted STS key/JWKS secrets. Change this value whenever mounted secret material changes to force a Pod rollout."
+  type        = string
+
+  validation {
+    condition     = trimspace(var.sts_secret_revision) != ""
+    error_message = "sts_secret_revision must be non-empty and must change when STS key/JWKS secrets rotate."
+  }
+}
+
 variable "sts_signing_alg" {
   description = "STS signing algorithm for the mounted signing key."
   type        = string

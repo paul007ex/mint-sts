@@ -72,3 +72,13 @@ fn no_stale_probe_paths_remain() -> Result<(), Box<dyn std::error::Error>> {
     );
     Ok(())
 }
+
+#[test]
+fn pod_template_has_secret_revision_rollout_annotation() -> Result<(), Box<dyn std::error::Error>> {
+    let manifest = deployment_manifest()?;
+    assert!(
+        manifest.contains("qumint-sts.io/secret-revision:"),
+        "key/JWKS Secret rotation must have an explicit Pod-template revision annotation"
+    );
+    Ok(())
+}

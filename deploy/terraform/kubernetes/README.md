@@ -36,6 +36,7 @@ terraform -chdir=deploy/terraform/kubernetes plan \
   -var='gateway_actor_id=chat-mcp' \
   -var='sts_signing_provider=file' \
   -var='sts_signing_kid=sts-key-2026-06' \
+  -var='sts_secret_revision=sts-secrets-2026-06-20' \
   -var='sts_signing_alg=RS256' \
   -var='sts_pqc_preferred=false' \
   -var='sts_allow_non_pqc=true' \
@@ -58,3 +59,13 @@ terraform -chdir=deploy/terraform/kubernetes plan \
 
 Do not paste real bearer tokens, assertions, private JWK members, Authorization
 headers, raw JWTs, raw `jti` values, or tenant secrets into issue evidence.
+
+## Secret Rotation
+
+The STS loads signing key and JWKS material at process startup. Kubernetes may
+project changed Secret files into a running Pod, but that does not change the
+active in-memory signer or trust anchors. When mounted key or JWKS material
+changes, update the Secret and change `sts_secret_revision` in the same Terraform
+apply. The module writes that revision to the Pod template annotation
+`qumint-sts.io/secret-revision`, which forces a rollout without publishing a
+hash of private key material.
