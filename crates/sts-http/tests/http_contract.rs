@@ -8,7 +8,7 @@ use p256::ecdsa::SigningKey;
 use p256::pkcs8::EncodePrivateKey;
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use sts_config::{
     ConfigSource, ImpersonationPolicyEntry, ImpersonationSelector, RuntimeConfig, TokenExchangeMode,
@@ -18,6 +18,7 @@ use sts_http::{HttpState, router};
 use sts_jose::{JoseError, JoseErrorKind, JoseSigner, JwksDocument, RsaJoseSigner};
 use sts_replay::{FileReplayStore, ReplayPolicy};
 use tower::ServiceExt;
+use url::Url;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -492,6 +493,293 @@ async fn contract_openapi_json_is_curated_and_docs_are_absent_by_default() -> Te
     assert_eq!(get_path(state.clone(), "/docs").await?.status(), StatusCode::NOT_FOUND);
     assert_eq!(get_path(state, "/redoc").await?.status(), StatusCode::NOT_FOUND);
     Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RouteClass {
+    DocumentedProtocol,
+    Operational,
+    DynamicPathBearing,
+    ProtectedResourceChallenge,
+}
+
+#[derive(Debug)]
+struct RouteSpec {
+    path: String,
+    spec: &'static str,
+    class: RouteClass,
+    documented_in_openapi: bool,
+}
+
+#[derive(Debug)]
+struct RouteTemplate<'a> {
+    path: &'a str,
+    spec: &'static str,
+    class: RouteClass,
+    documented_in_openapi: bool,
+}
+
+fn route_traceability_matrix(include_metrics: bool, issuer_path: Option<&str>) -> Vec<RouteSpec> {
+    const BASE_ROUTES: [RouteTemplate<'static>; 11] = [
+        RouteTemplate {
+            path: "/token",
+            spec: "RFC 8693 (Token Exchange)",
+            class: RouteClass::DocumentedProtocol,
+            documented_in_openapi: true,
+        },
+        RouteTemplate {
+            path: "/introspect",
+            spec: "RFC 7662 (Token Introspection)",
+            class: RouteClass::DocumentedProtocol,
+            documented_in_openapi: true,
+        },
+        RouteTemplate {
+            path: "/revoke",
+            spec: "RFC 7009 (Token Revocation)",
+            class: RouteClass::DocumentedProtocol,
+            documented_in_openapi: true,
+        },
+        RouteTemplate {
+            path: "/jwks",
+            spec: "JOSE/JWK/JWKS",
+            class: RouteClass::DocumentedProtocol,
+            documented_in_openapi: true,
+        },
+        RouteTemplate {
+            path: "/.well-known/oauth-authorization-server",
+            spec: "RFC 8414 (OAuth 2.0 AS Metadata)",
+            class: RouteClass::DocumentedProtocol,
+            documented_in_openapi: true,
+        },
+        RouteTemplate {
+            path: "/.well-known/oauth-protected-resource",
+            spec: "RFC 9728 (Protected Resource Metadata)",
+            class: RouteClass::DocumentedProtocol,
+            documented_in_openapi: true,
+        },
+        RouteTemplate {
+            path: "/mcp",
+            spec: "RFC 9728 (MCP/Protected-Resource Challenge)",
+            class: RouteClass::ProtectedResourceChallenge,
+            documented_in_openapi: true,
+        },
+        RouteTemplate {
+            path: "/{resource}/mcp",
+            spec: "RFC 9728 (Path-bearing MCP Challenge)",
+            class: RouteClass::ProtectedResourceChallenge,
+            documented_in_openapi: true,
+        },
+        RouteTemplate {
+            path: "/.well-known/oauth-protected-resource/{*resource}",
+            spec: "RFC 9728 (Path-bearing Protected-Resource Metadata)",
+            class: RouteClass::DynamicPathBearing,
+            documented_in_openapi: false,
+        },
+        RouteTemplate {
+            path: "/livez",
+            spec: "Operational health check",
+            class: RouteClass::Operational,
+            documented_in_openapi: false,
+        },
+        RouteTemplate {
+            path: "/readyz",
+            spec: "Operational readiness check",
+            class: RouteClass::Operational,
+            documented_in_openapi: false,
+        },
+    ];
+
+    const ISSUER_PREFIX_ROUTES: [RouteTemplate<'static>; 7] = [
+        RouteTemplate {
+            path: "{path}/token",
+            spec: "RFC 8693 (Token Exchange)",
+            class: RouteClass::DynamicPathBearing,
+            documented_in_openapi: false,
+        },
+        RouteTemplate {
+            path: "{path}/introspect",
+            spec: "RFC 7662 (Token Introspection)",
+            class: RouteClass::DynamicPathBearing,
+            documented_in_openapi: false,
+        },
+        RouteTemplate {
+            path: "{path}/revoke",
+            spec: "RFC 7009 (Token Revocation)",
+            class: RouteClass::DynamicPathBearing,
+            documented_in_openapi: false,
+        },
+        RouteTemplate {
+            path: "{path}/jwks",
+            spec: "JOSE/JWK/JWKS",
+            class: RouteClass::DynamicPathBearing,
+            documented_in_openapi: false,
+        },
+        RouteTemplate {
+            path: "/.well-known/oauth-authorization-server{path}",
+            spec: "RFC 8414 (OAuth 2.0 AS Metadata)",
+            class: RouteClass::DynamicPathBearing,
+            documented_in_openapi: false,
+        },
+        RouteTemplate {
+            path: "{path}/mcp",
+            spec: "RFC 9728 (Path-bearing MCP Challenge)",
+            class: RouteClass::DynamicPathBearing,
+            documented_in_openapi: false,
+        },
+        RouteTemplate {
+            path: "/.well-known/oauth-protected-resource{path}",
+            spec: "RFC 9728 (Path-bearing Protected-Resource Metadata)",
+            class: RouteClass::DynamicPathBearing,
+            documented_in_openapi: false,
+        },
+    ];
+
+    const ISSUER_PREFIX_RESOURCE_ROUTES: [RouteTemplate<'static>; 1] = [RouteTemplate {
+        path: "{path}/{resource}/mcp",
+        spec: "RFC 9728 (Path-bearing MCP Challenge)",
+        class: RouteClass::DynamicPathBearing,
+        documented_in_openapi: false,
+    }];
+
+    let mut routes = Vec::new();
+    for route in BASE_ROUTES {
+        routes.push(RouteSpec {
+            path: route.path.to_string(),
+            spec: route.spec,
+            class: route.class,
+            documented_in_openapi: route.documented_in_openapi,
+        });
+    }
+    if include_metrics {
+        routes.push(RouteSpec {
+            path: "/metrics".to_string(),
+            spec: "Operational Prometheus surface",
+            class: RouteClass::Operational,
+            documented_in_openapi: false,
+        });
+    }
+
+    if let Some(path) = issuer_path {
+        for route in ISSUER_PREFIX_ROUTES {
+            routes.push(RouteSpec {
+                path: route.path.replace("{path}", path),
+                spec: route.spec,
+                class: route.class,
+                documented_in_openapi: route.documented_in_openapi,
+            });
+        }
+        for route in ISSUER_PREFIX_RESOURCE_ROUTES {
+            routes.push(RouteSpec {
+                path: route.path.replace("{path}", path),
+                spec: route.spec,
+                class: route.class,
+                documented_in_openapi: route.documented_in_openapi,
+            });
+        }
+    }
+
+    routes
+}
+
+fn route_with_path_from_issuer(issuer: &str) -> Option<String> {
+    let parsed = Url::parse(issuer).ok()?;
+    let path = parsed.path().trim_end_matches('/');
+    if path.is_empty() { None } else { Some(path.to_string()) }
+}
+
+#[tokio::test]
+async fn contract_openapi_router_classification_matrix() -> TestResult {
+    let mut state = test_state_with_sts_signer().0;
+    let openapi: serde_json::Value = serde_json::from_str(include_str!("../openapi.json"))
+        .map_err(|err| format!("openapi.json parse failure: {err}"))?;
+    let openapi_paths: BTreeSet<String> = openapi
+        .get("paths")
+        .and_then(|paths| paths.as_object())
+        .ok_or("openapi.json missing paths object")?
+        .keys()
+        .map(|path| path.to_string())
+        .collect();
+
+    let mut route_matrix = route_traceability_matrix(false, None);
+    route_matrix.extend(route_traceability_matrix(false, Some("/tenant1")));
+    let route_paths: BTreeSet<String> =
+        route_matrix.iter().map(|entry| entry.path.clone()).collect();
+    assert!(!route_paths.is_empty());
+
+    for path in openapi_paths.iter() {
+        assert!(
+            route_paths.contains(path),
+            "openapi route '{path}' is not represented in router surface expectations",
+        );
+    }
+
+    let documented_routes_by_spec: BTreeMap<&str, usize> = route_matrix
+        .iter()
+        .filter(|entry| entry.documented_in_openapi)
+        .fold(BTreeMap::new(), |mut acc, entry| {
+            *acc.entry(entry.spec).or_insert(0) += 1;
+            acc
+        });
+    assert!(!documented_routes_by_spec.is_empty());
+
+    for route in route_matrix {
+        let in_openapi = openapi_paths.contains(&route.path);
+        if route.documented_in_openapi {
+            assert!(
+                in_openapi,
+                "route '{}' ({}) is marked documented but absent from openapi.json",
+                route.path, route.spec
+            );
+        } else {
+            match route.class {
+                RouteClass::Operational
+                | RouteClass::DynamicPathBearing
+                | RouteClass::ProtectedResourceChallenge => {
+                    if in_openapi {
+                        panic!(
+                            "route '{}' ({}) appears in openapi.json but is intentionally classified {}",
+                            route.path,
+                            route.spec,
+                            route.class.as_str()
+                        );
+                    }
+                }
+                RouteClass::DocumentedProtocol => {
+                    if !in_openapi {
+                        panic!(
+                            "route '{}' ({}) is treated as documented protocol but is missing from openapi.json",
+                            route.path, route.spec
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    state.config.enable_metrics = true;
+    let metric_routes = route_traceability_matrix(
+        true,
+        route_with_path_from_issuer("https://sts.example/tenant1").as_deref(),
+    );
+    assert!(
+        metric_routes
+            .iter()
+            .any(|entry| entry.path == "/metrics" && entry.class == RouteClass::Operational),
+        "metrics route should be operational when enabled"
+    );
+
+    Ok(())
+}
+
+impl RouteClass {
+    fn as_str(self) -> &'static str {
+        match self {
+            RouteClass::DocumentedProtocol => "documented_protocol",
+            RouteClass::Operational => "operational",
+            RouteClass::DynamicPathBearing => "dynamic_path_bearing",
+            RouteClass::ProtectedResourceChallenge => "protected_resource_challenge",
+        }
+    }
 }
 
 #[tokio::test]
