@@ -11,6 +11,9 @@ Current safety scope:
   merged and configured separately.
 - ingress TLS is expected at the cluster edge; the Pod binds HTTP only inside the
   cluster.
+- `sts_issuer` must be the public HTTPS STS issuer. Do not set it to an
+  in-cluster `http://*.svc.cluster.local` Service URL; the runtime rejects
+  non-loopback HTTP issuers.
 - secret values are sensitive Terraform variables and must not be committed.
 
 ## Validate
@@ -28,6 +31,24 @@ terraform -chdir=deploy/terraform/kubernetes plan \
   -var='idp_issuer=https://your-idp.example.invalid/oauth2/default' \
   -var='expected_subject_aud=api://chat-mcp' \
   -var='sts_issuer=https://sts.example.invalid' \
+  -var='actor_ids=chat-mcp' \
+  -var='client_ids=chat-mcp' \
+  -var='gateway_actor_id=chat-mcp' \
+  -var='sts_signing_provider=file' \
+  -var='sts_signing_kid=sts-key-2026-06' \
+  -var='sts_signing_alg=RS256' \
+  -var='sts_pqc_preferred=false' \
+  -var='sts_allow_non_pqc=true' \
+  -var='sts_inbound_pqc_preferred=false' \
+  -var='sts_allow_non_pqc_inbound=true' \
+  -var='sts_inbound_assertion_algs=RS256' \
+  -var='token_exchange_mode=delegation' \
+  -var='client_auth_policy=auto' \
+  -var='sts_replay_backend=memory' \
+  -var='sts_revocation_backend=memory' \
+  -var='log_level=info' \
+  -var='log_format=json' \
+  -var='target_policy_json={"api://chat-mcp":{"allowed_scopes":["chat.read"],"default_scopes":["chat.read"]}}' \
   -var='obo_sts_private_key_json=<redacted>' \
   -var='actor_jwks_json=<redacted>' \
   -var='client_jwks_json=<redacted>' \

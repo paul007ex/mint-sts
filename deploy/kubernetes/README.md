@@ -11,7 +11,10 @@ The manifests keep runtime configuration and key material outside the image:
 - the container binds on `0.0.0.0:8888` inside the Pod, so the deployment sets
   `ALLOW_INSECURE_HTTP_BIND=true`; external traffic must terminate TLS before it
   reaches the Service;
-- readiness probes call discovery metadata and liveness probes call `/jwks`.
+- `OBO_STS_ISSUER` is the public HTTPS STS issuer. Do not set it to an
+  in-cluster `http://*.svc.cluster.local` Service URL; the runtime rejects
+  non-loopback HTTP issuers.
+- readiness probes call `/readyz` and liveness probes call `/livez`.
 
 The raw manifests intentionally set `replicas: 1`. Multi-replica deployments need
 a shared replay backend such as PR #63 before replay is correct across replicas.
@@ -27,6 +30,9 @@ Create the namespace and non-secret config:
 kubectl apply -f deploy/kubernetes/namespace.yaml
 kubectl apply -f deploy/kubernetes/configmap.yaml
 ```
+
+Before applying `configmap.yaml`, replace example IDs, issuer, signing key ID,
+and policy values with the deployment-owned values for the tenant.
 
 Create the secret from local files. Do not commit the rendered secret:
 

@@ -17,6 +17,10 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -68,6 +72,9 @@ spec:
               memory: 512Mi
           securityContext:
             allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
             capabilities:
               drop: ["ALL"]
             readOnlyRootFilesystem: true
@@ -75,4 +82,4 @@ spec:
         - name: sts-secrets
           secret:
             secretName: qumint-sts-secrets
-            defaultMode: 0400
+            defaultMode: 0440

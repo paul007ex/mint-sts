@@ -38,31 +38,153 @@ variable "expected_subject_aud" {
 }
 
 variable "sts_issuer" {
-  description = "Public issuer URL for this STS."
+  description = "Public HTTPS issuer URL for this STS. Do not use in-cluster http service names."
   type        = string
+
+  validation {
+    condition     = can(regex("^https://", var.sts_issuer))
+    error_message = "sts_issuer must be an HTTPS public issuer URL. The runtime rejects non-loopback HTTP issuers."
+  }
 }
 
 variable "actor_ids" {
   description = "Comma-separated actor identities accepted by this deployment."
   type        = string
-  default     = "chat-mcp"
+}
+
+variable "client_ids" {
+  description = "Comma-separated OAuth client identities accepted by this deployment."
+  type        = string
+}
+
+variable "gateway_actor_id" {
+  description = "Actor identity used by this gateway deployment for signing/audit context."
+  type        = string
+}
+
+variable "sts_signing_kid" {
+  description = "Active STS signing key identifier published in STS-issued tokens."
+  type        = string
+}
+
+variable "sts_signing_alg" {
+  description = "STS signing algorithm for the mounted signing key."
+  type        = string
+
+  validation {
+    condition     = contains(["RS256", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"], var.sts_signing_alg)
+    error_message = "sts_signing_alg must be one of RS256, ML-DSA-44, ML-DSA-65, or ML-DSA-87."
+  }
+}
+
+variable "sts_pqc_preferred" {
+  description = "Whether STS-issued tokens prefer PQC signing algorithms."
+  type        = bool
+}
+
+variable "sts_allow_non_pqc" {
+  description = "Whether non-PQC STS signing is allowed when PQC is preferred or unavailable."
+  type        = bool
+
+  validation {
+    condition     = var.sts_signing_alg != "RS256" || var.sts_allow_non_pqc
+    error_message = "sts_allow_non_pqc must be true when sts_signing_alg=RS256."
+  }
+}
+
+variable "sts_inbound_pqc_preferred" {
+  description = "Whether inbound subject/actor/client assertions prefer PQC algorithms."
+  type        = bool
+}
+
+variable "sts_allow_non_pqc_inbound" {
+  description = "Whether non-PQC inbound assertions are allowed."
+  type        = bool
+}
+
+variable "sts_inbound_assertion_algs" {
+  description = "Comma-separated inbound assertion algorithms accepted by the deployment."
+  type        = string
+
+  validation {
+    condition     = !can(regex("(^|,)RS256(,|$)", var.sts_inbound_assertion_algs)) || var.sts_allow_non_pqc_inbound
+    error_message = "sts_allow_non_pqc_inbound must be true when sts_inbound_assertion_algs includes RS256."
+  }
+}
+
+variable "sts_signing_provider" {
+  description = "Signing provider used by this reference module. The current module mounts a file-backed signing key."
+  type        = string
+
+  validation {
+    condition     = var.sts_signing_provider == "file"
+    error_message = "This reference module currently supports sts_signing_provider=file only."
+  }
+}
+
+variable "token_exchange_mode" {
+  description = "Token exchange mode enabled for this deployment."
+  type        = string
+
+  validation {
+    condition     = contains(["delegation", "impersonation", "both"], var.token_exchange_mode)
+    error_message = "token_exchange_mode must be delegation, impersonation, or both."
+  }
+}
+
+variable "client_auth_policy" {
+  description = "Client authentication policy for token exchange."
+  type        = string
+
+  validation {
+    condition     = contains(["auto", "actor_token_allowed", "private_key_jwt_required"], var.client_auth_policy)
+    error_message = "client_auth_policy must be auto, actor_token_allowed, or private_key_jwt_required."
+  }
+}
+
+variable "sts_replay_backend" {
+  description = "Replay backend for this single-replica reference deployment."
+  type        = string
+
+  validation {
+    condition     = var.sts_replay_backend == "memory"
+    error_message = "The current reference module supports sts_replay_backend=memory only and enforces replicas=1."
+  }
+}
+
+variable "sts_revocation_backend" {
+  description = "Revocation backend for this single-replica reference deployment."
+  type        = string
+
+  validation {
+    condition     = var.sts_revocation_backend == "memory"
+    error_message = "The current reference module supports sts_revocation_backend=memory only and enforces replicas=1."
+  }
+}
+
+variable "log_level" {
+  description = "STS log level."
+  type        = string
+
+  validation {
+    condition     = contains(["trace", "debug", "info", "warn", "error"], var.log_level)
+    error_message = "log_level must be trace, debug, info, warn, or error."
+  }
+}
+
+variable "log_format" {
+  description = "STS log format."
+  type        = string
+
+  validation {
+    condition     = contains(["json", "text"], var.log_format)
+    error_message = "log_format must be json or text."
+  }
 }
 
 variable "target_policy_json" {
   description = "Target policy JSON using allowed_scopes/default_scopes entries."
   type        = string
-  default     = <<-EOT
-    {
-      "api://databricks-mcp": {
-        "allowed_scopes": ["databricks.read"],
-        "default_scopes": ["databricks.read"]
-      },
-      "api://servicenow-mcp": {
-        "allowed_scopes": ["servicenow.read"],
-        "default_scopes": ["servicenow.read"]
-      }
-    }
-  EOT
 }
 
 variable "obo_sts_private_key_json" {
