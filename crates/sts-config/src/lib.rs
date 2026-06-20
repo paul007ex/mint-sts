@@ -19,17 +19,12 @@ mod policy;
 use helpers::*;
 pub use policy::load_target_policy_from_env;
 
-const DEFAULT_ISSUER: &str = "http://localhost:8888/";
-const DEFAULT_KID: &str = "qumint-sts-key-1";
-const DEFAULT_SECRETS_DIR: &str = "./secrets";
-const DEFAULT_HTTP_ADDR: &str = "127.0.0.1:8888";
 const DEFAULT_CLOCK_SKEW_LEEWAY: i64 = 30;
 const DEFAULT_SCOPED_TOKEN_TTL: i64 = 300;
 const DEFAULT_JWKS_CACHE_MAX_AGE: i64 = 300;
 const DEFAULT_ASSERTION_MAX_TTL: i64 = 300;
 const DEFAULT_MAX_SEEN_JTI: usize = 100_000;
 const DEFAULT_MAX_TOKEN_LEN: usize = 8_192;
-pub const DEFAULT_STS_SIGNING_ALG: &str = "ML-DSA-65";
 const DEFAULT_PQC_PREFERRED_ALGS: &str = "ML-DSA-65,ML-DSA-87,ML-DSA-44";
 const DEFAULT_PQC_PREFERRED: bool = true;
 const DEFAULT_INBOUND_ASSERTION_ALG: &str = "ML-DSA-65";
@@ -279,22 +274,9 @@ impl RuntimeConfig {
     pub fn from_source(source: &ConfigSource) -> Result<Self, ConfigError> {
         let idp_issuer = require_issuer(source)?;
         let expected_subject_aud = require_expected_aud(source)?;
-        let sts_secrets_dir = PathBuf::from(
-            source
-                .get("STS_SECRETS_DIR")
-                .map(str::to_string)
-                .unwrap_or_else(|| default_secrets_dir().display().to_string()),
-        );
-        let actor_jwks_file = PathBuf::from(
-            source
-                .get("ACTOR_JWKS_FILE")
-                .map(str::to_string)
-                .unwrap_or_else(|| sts_secrets_dir.join("actor_jwks.json").display().to_string()),
-        );
-        let obo_sts_key_file =
-            PathBuf::from(source.get("OBO_STS_KEY_FILE").map(str::to_string).unwrap_or_else(
-                || sts_secrets_dir.join("obo_sts_private_key.json").display().to_string(),
-            ));
+        let sts_secrets_dir = require_file_path(source, "STS_SECRETS_DIR")?;
+        let actor_jwks_file = require_file_path(source, "ACTOR_JWKS_FILE")?;
+        let obo_sts_key_file = require_file_path(source, "OBO_STS_KEY_FILE")?;
         let idp_jwks_file = source
             .get("IDP_JWKS_FILE")
             .map(str::trim)
@@ -306,12 +288,7 @@ impl RuntimeConfig {
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(ToString::to_string);
-        let client_jwks_file = PathBuf::from(
-            source
-                .get("CLIENT_JWKS_FILE")
-                .map(str::to_string)
-                .unwrap_or_else(|| actor_jwks_file.display().to_string()),
-        );
+        let client_jwks_file = require_file_path(source, "CLIENT_JWKS_FILE")?;
         let obo_sts_extra_jwks_file = source
             .get("OBO_STS_EXTRA_JWKS_FILE")
             .map(str::trim)
@@ -319,21 +296,12 @@ impl RuntimeConfig {
             .map(PathBuf::from);
 
         let actor_ids = parse_actor_ids(source)?;
-        let actor_id = source
-            .get("GATEWAY_ACTOR_ID")
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(ToString::to_string)
-            .unwrap_or_else(|| actor_ids.iter().next().cloned().unwrap_or_default());
-        if actor_id.is_empty() {
-            return Err(ConfigError::new(
-                ConfigErrorKind::MissingEnv,
-                Some("ACTOR_IDS".to_string()),
-                "no actor identities configured",
-            ));
-        }
-
-        let client_ids = parse_client_ids(source, &actor_ids);
+        let actor_id = require_value(
+            source,
+            "GATEWAY_ACTOR_ID",
+            "set GATEWAY_ACTOR_ID to the signing/auditing actor identity",
+        )?;
+        let client_ids = parse_client_ids(source)?;
 
         let inbound_pqc_preferred =
             parse_bool(source, "STS_INBOUND_PQC_PREFERRED", DEFAULT_INBOUND_PQC_PREFERRED);
@@ -344,16 +312,12 @@ impl RuntimeConfig {
         Ok(Self {
             idp_issuer,
             expected_subject_aud,
-            our_issuer: validate_issuer(
-                source.get("OBO_STS_ISSUER").unwrap_or(DEFAULT_ISSUER),
-                "OBO_STS_ISSUER",
+            our_issuer: require_gateway_issuer(source)?,
+            our_kid: require_value(
+                source,
+                "STS_SIGNING_KID",
+                "set STS_SIGNING_KID to the active signing key identifier",
             )?,
-            our_kid: source
-                .get("STS_SIGNING_KID")
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .unwrap_or(DEFAULT_KID)
-                .to_string(),
             sts_secrets_dir,
             obo_sts_key_file,
             idp_jwks_file,
@@ -368,23 +332,14 @@ impl RuntimeConfig {
             client_auth_policy: parse_client_auth_policy(source)?,
             impersonation_policy: policy::parse_impersonation_policy(source)?,
             target_policy: policy::load_target_policy_from_source(source)?,
-            sts_signing_alg: source
-                .get("STS_SIGNING_ALG")
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .unwrap_or(DEFAULT_STS_SIGNING_ALG)
-                .to_string(),
+            sts_signing_alg: parse_sts_signing_alg(source)?,
             pqc_preferred: parse_bool(source, "STS_PQC_PREFERRED", DEFAULT_PQC_PREFERRED),
             allow_non_pqc: parse_allow_non_pqc(source),
             pqc_preferred_algs: parse_pqc_preferred_algs(source)?,
             inbound_pqc_preferred,
             allow_non_pqc_inbound,
             inbound_assertion_algs,
-            sts_signing_provider: source
-                .get("STS_SIGNING_PROVIDER")
-                .unwrap_or("file")
-                .trim()
-                .to_ascii_lowercase(),
+            sts_signing_provider: require_signing_provider(source)?,
             sts_signing_public_jwks_file: source
                 .get("STS_SIGNING_PUBLIC_JWKS_FILE")
                 .map(str::trim)
@@ -460,19 +415,12 @@ impl RuntimeConfig {
                 .get("CLIENT_JWKS_SHA256")
                 .map(str::trim)
                 .filter(|v| !v.is_empty())
-                .map(ToString::to_string)
-                .or_else(|| {
-                    source
-                        .get("ACTOR_JWKS_SHA256")
-                        .map(str::trim)
-                        .filter(|v| !v.is_empty())
-                        .map(ToString::to_string)
-                }),
-            http_addr: source.get("STS_HTTP_ADDR").unwrap_or(DEFAULT_HTTP_ADDR).trim().to_string(),
+                .map(ToString::to_string),
+            http_addr: require_http_addr(source)?,
             enable_metrics: parse_bool(source, "STS_ENABLE_METRICS", false),
             log_format_json: parse_bool(source, "LOG_FORMAT_JSON", false)
                 || source.get("LOG_FORMAT").is_some_and(|v| v.trim().eq_ignore_ascii_case("json")),
-            log_level: parse_log_level(source),
+            log_level: parse_log_level(source)?,
             audit_hash_chain: parse_bool(source, "STS_AUDIT_HASH_CHAIN", false),
         })
     }

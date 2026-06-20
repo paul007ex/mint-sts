@@ -146,6 +146,9 @@ fn parse_impersonation_selector(
             format!("impersonation policy {field} must be a JSON array of strings or \"*\""),
         ));
     };
+    if values.len() == 1 && values[0].as_str().is_some_and(|value| value.trim() == "*") {
+        return Ok(ImpersonationSelector::Any);
+    }
     let mut parsed = BTreeSet::new();
     for item in values {
         let Some(item) = item.as_str() else {

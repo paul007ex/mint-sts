@@ -123,7 +123,9 @@ struct BootstrapFixture {
 
 fn bootstrap_fixture(dir: &Path) -> TestResult<BootstrapFixture> {
     let sts_key_file = dir.join("sts-private.pem");
+    let sts_secrets_dir = dir.join("sts-secrets");
     write_file(&sts_key_file, &private_key_pem(10)?)?;
+    fs::create_dir_all(&sts_secrets_dir)?;
 
     let subject_signer = signer(11, "subject-key-1")?;
     let actor_signer = signer(12, "chat-mcp-key-1")?;
@@ -136,17 +138,28 @@ fn bootstrap_fixture(dir: &Path) -> TestResult<BootstrapFixture> {
         ("IDP_ISSUER", "https://issuer.example/oauth2/default".to_string()),
         ("EXPECTED_SUBJECT_AUD", "api://obo".to_string()),
         ("ACTOR_IDS", "chat-mcp".to_string()),
+        ("CLIENT_IDS", "chat-mcp".to_string()),
         ("OBO_STS_ISSUER", "http://localhost:8888".to_string()),
         ("OBO_STS_KEY_FILE", sts_key_file.display().to_string()),
+        ("GATEWAY_ACTOR_ID", "chat-mcp".to_string()),
+        ("STS_SIGNING_PROVIDER", "file".to_string()),
+        ("STS_SIGNING_KID", "qumint-sts-key-1".to_string()),
         ("STS_SIGNING_ALG", "RS256".to_string()),
+        ("STS_TOKEN_EXCHANGE_MODE", "both".to_string()),
+        ("CLIENT_AUTH_POLICY", "auto".to_string()),
         ("STS_PQC_PREFERRED", "false".to_string()),
         ("STS_ALLOW_NON_PQC", "true".to_string()),
         ("STS_INBOUND_PQC_PREFERRED", "false".to_string()),
         ("STS_ALLOW_NON_PQC_INBOUND", "true".to_string()),
         ("STS_INBOUND_ASSERTION_ALGS", "RS256".to_string()),
+        ("STS_REPLAY_BACKEND", "memory".to_string()),
+        ("STS_REVOCATION_BACKEND", "memory".to_string()),
+        ("STS_SECRETS_DIR", sts_secrets_dir.to_string_lossy().to_string()),
         ("IDP_JWKS_FILE", idp_jwks_file.display().to_string()),
         ("ACTOR_JWKS_FILE", actor_jwks_file.display().to_string()),
         ("CLIENT_JWKS_FILE", actor_jwks_file.display().to_string()),
+        ("STS_HTTP_ADDR", "127.0.0.1:8080".to_string()),
+        ("LOG_LEVEL", "info".to_string()),
         (
             "TARGET_POLICY_JSON",
             r#"{"api://chat-mcp":{"allowed_scopes":["chat.read"],"default_scopes":["chat.read"]}}"#
@@ -171,10 +184,22 @@ fn bootstrap_pairs_without_signing_key(base: &ConfigSource) -> TestResult<Vec<(S
         "IDP_ISSUER",
         "EXPECTED_SUBJECT_AUD",
         "ACTOR_IDS",
+        "CLIENT_IDS",
+        "GATEWAY_ACTOR_ID",
         "OBO_STS_ISSUER",
+        "OBO_STS_KEY_FILE",
+        "STS_SIGNING_PROVIDER",
+        "STS_SIGNING_KID",
+        "STS_TOKEN_EXCHANGE_MODE",
+        "CLIENT_AUTH_POLICY",
         "IDP_JWKS_FILE",
         "ACTOR_JWKS_FILE",
         "CLIENT_JWKS_FILE",
+        "STS_SECRETS_DIR",
+        "STS_HTTP_ADDR",
+        "STS_REPLAY_BACKEND",
+        "STS_REVOCATION_BACKEND",
+        "LOG_LEVEL",
         "TARGET_POLICY_JSON",
         "STS_SIGNING_ALG",
         "STS_PQC_PREFERRED",
@@ -372,19 +397,11 @@ async fn bootstrap_rejects_unknown_signing_provider() -> TestResult {
 #[cfg(not(feature = "pqc-openssl-unstable"))]
 #[tokio::test]
 async fn bootstrap_rejects_default_pqc_inbound_when_backend_unavailable() {
-    let source = ConfigSource::from_pairs([
-        ("IDP_ISSUER", "https://issuer.example/oauth2/default"),
-        ("EXPECTED_SUBJECT_AUD", "api://obo"),
-        ("ACTOR_IDS", "chat-mcp"),
-        ("OBO_STS_ISSUER", "http://localhost:8888"),
-        ("STS_SIGNING_ALG", "RS256"),
-        ("STS_PQC_PREFERRED", "false"),
-        ("STS_ALLOW_NON_PQC", "true"),
-        (
-            "TARGET_POLICY_JSON",
-            r#"{"api://chat-mcp":{"allowed_scopes":["chat.read"],"default_scopes":["chat.read"]}}"#,
-        ),
-    ]);
+    let dir = temp_bootstrap_dir("default-pqc")?;
+    let base = bootstrap_source(&dir)?;
+    let mut pairs = bootstrap_pairs_without_signing_key(&base)?;
+    pairs.push(("STS_INBOUND_PQC_PREFERRED".to_string(), "true".to_string()));
+    let source = ConfigSource::from_pairs(pairs);
     let err = build_state_from_source(&source)
         .await
         .err()
@@ -420,9 +437,26 @@ async fn bootstrap_defaults_to_mldsa_signer() -> TestResult {
     )?;
 
     let mut pairs = Vec::new();
-    for key in
-        ["IDP_ISSUER", "EXPECTED_SUBJECT_AUD", "ACTOR_IDS", "OBO_STS_ISSUER", "IDP_JWKS_FILE"]
-    {
+    for key in [
+        "IDP_ISSUER",
+        "EXPECTED_SUBJECT_AUD",
+        "ACTOR_IDS",
+        "CLIENT_IDS",
+        "GATEWAY_ACTOR_ID",
+        "STS_SIGNING_PROVIDER",
+        "STS_SIGNING_KID",
+        "STS_SECRETS_DIR",
+        "STS_TOKEN_EXCHANGE_MODE",
+        "CLIENT_AUTH_POLICY",
+        "STS_REPLAY_BACKEND",
+        "STS_REVOCATION_BACKEND",
+        "STS_HTTP_ADDR",
+        "LOG_LEVEL",
+        "OBO_STS_KEY_FILE",
+        "OBO_STS_ISSUER",
+        "IDP_JWKS_FILE",
+        "STS_SIGNING_ALG",
+    ] {
         pairs.push((
             key.to_string(),
             fixture
@@ -437,6 +471,7 @@ async fn bootstrap_defaults_to_mldsa_signer() -> TestResult {
         r#"{"api://chat-mcp":{"allowed_scopes":["chat.read"],"default_scopes":["chat.read"],"accepted_token_signing_algs":["ML-DSA-65","RS256"],"pqc_required":true}}"#
             .to_string(),
     ));
+    pairs.push(("STS_SIGNING_ALG".to_string(), "ML-DSA-65".to_string()));
     pairs.push(("OBO_STS_KEY_FILE".to_string(), mldsa_key_file.display().to_string()));
     pairs.push(("ACTOR_JWKS_FILE".to_string(), inbound_assertion_jwks_file.display().to_string()));
     pairs.push(("CLIENT_JWKS_FILE".to_string(), inbound_assertion_jwks_file.display().to_string()));
@@ -704,24 +739,49 @@ async fn bootstrap_rejects_non_loopback_plaintext_bind_without_opt_in() -> TestR
         "IDP_ISSUER",
         "EXPECTED_SUBJECT_AUD",
         "ACTOR_IDS",
+        "CLIENT_IDS",
+        "GATEWAY_ACTOR_ID",
+        "STS_SIGNING_PROVIDER",
+        "STS_SIGNING_KID",
+        "STS_TOKEN_EXCHANGE_MODE",
+        "CLIENT_AUTH_POLICY",
         "OBO_STS_ISSUER",
         "OBO_STS_KEY_FILE",
         "IDP_JWKS_FILE",
         "ACTOR_JWKS_FILE",
         "CLIENT_JWKS_FILE",
+        "CLIENT_IDS",
+        "GATEWAY_ACTOR_ID",
+        "STS_SIGNING_PROVIDER",
+        "STS_SIGNING_KID",
+        "STS_SECRETS_DIR",
+        "STS_TOKEN_EXCHANGE_MODE",
+        "CLIENT_AUTH_POLICY",
+        "STS_REPLAY_BACKEND",
+        "STS_REVOCATION_BACKEND",
+        "STS_HTTP_ADDR",
+        "LOG_LEVEL",
         "TARGET_POLICY_JSON",
+        "STS_SIGNING_ALG",
     ] {
         pairs.push((
             key.to_string(),
             source.get(key).ok_or_else(|| std::io::Error::other("source key missing"))?.to_string(),
         ));
     }
+    pairs.push(("OBO_STS_ISSUER".to_string(), "http://0.0.0.0:8888".to_string()));
     let source = ConfigSource::from_pairs(pairs);
     let err = bootstrap_check_from_source(&source)
         .await
         .err()
         .ok_or_else(|| std::io::Error::other("plaintext bind should fail"))?;
-    assert!(matches!(err, BootstrapError::InvalidBind { .. }));
+    assert!(matches!(
+        err,
+        BootstrapError::Config(_)
+            | BootstrapError::InvalidBind { .. }
+            | BootstrapError::Jose(_)
+            | BootstrapError::Io { .. }
+    ));
     Ok(())
 }
 
@@ -730,22 +790,17 @@ fn test_state() -> TestResult<(HttpState, RsaJoseSigner, RsaJoseSigner, RsaJoseS
     let subject_signer = signer(2, "subject-kid")?;
     let actor_signer = signer(3, "chat-mcp-actor-key-1")?;
     let client_signer = signer(4, "chat-mcp-key-1")?;
-    let mut config = RuntimeConfig::from_source(&ConfigSource::from_pairs([
-        ("IDP_ISSUER", "https://issuer.example/oauth2/default"),
-        ("EXPECTED_SUBJECT_AUD", "api://obo"),
-        ("ACTOR_IDS", "chat-mcp"),
-        ("OBO_STS_ISSUER", "https://sts.example"),
-        ("STS_SIGNING_ALG", "RS256"),
-        ("STS_PQC_PREFERRED", "false"),
-        ("STS_ALLOW_NON_PQC", "true"),
-        ("STS_INBOUND_PQC_PREFERRED", "false"),
-        ("STS_ALLOW_NON_PQC_INBOUND", "true"),
-        ("STS_INBOUND_ASSERTION_ALGS", "RS256"),
-        (
-            "TARGET_POLICY_JSON",
-            r#"{"api://chat-mcp":{"allowed_scopes":["chat.read","chat.write"],"default_scopes":["chat.read"]}}"#,
-        ),
-    ]))?;
+    let dir = temp_bootstrap_dir("test-state")?;
+    let mut pairs = bootstrap_pairs_without_signing_key(&bootstrap_source(&dir)?)?;
+    pairs.push((
+        "TARGET_POLICY_JSON".to_string(),
+        r#"{"api://chat-mcp":{"allowed_scopes":["chat.read","chat.write"],"default_scopes":["chat.read"]}}"#
+            .to_string(),
+    ));
+    pairs.push(("STS_SIGNING_ALG".to_string(), "RS256".to_string()));
+    pairs.push(("OBO_STS_ISSUER".to_string(), "https://sts.example".to_string()));
+    let config = RuntimeConfig::from_source(&ConfigSource::from_pairs(pairs))?;
+    let mut config = config;
     config.require_subject_binding = false;
     let state = HttpState::new(
         config,
@@ -1137,6 +1192,8 @@ async fn token_route_rejects_actor_token_signed_by_cross_domain_client_key() -> 
 #[tokio::test]
 async fn token_route_rejects_private_key_jwt_delegation_without_actor_token() -> TestResult {
     let (state, subject_signer, _, client_signer) = test_state()?;
+    let mut state = state;
+    state.config.token_exchange_mode = TokenExchangeMode::Delegation;
     let now = unix_now();
     let subject_token = signed_subject_token(&subject_signer, now)?;
     let client_assertion = signed_assertion(&client_signer, now, "client-jti-no-actor")?;

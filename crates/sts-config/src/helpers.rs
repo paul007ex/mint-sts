@@ -5,12 +5,63 @@ use url::{Host, Url};
 
 use super::{
     ClientAuthPolicy, ConfigError, ConfigErrorKind, ConfigSource, DEFAULT_INBOUND_ASSERTION_ALG,
-    DEFAULT_PQC_PREFERRED, DEFAULT_PQC_PREFERRED_ALGS, DEFAULT_SECRETS_DIR, ReplayBackend,
-    RevocationBackend, TokenExchangeMode,
+    DEFAULT_PQC_PREFERRED, DEFAULT_PQC_PREFERRED_ALGS, ReplayBackend, RevocationBackend,
+    TokenExchangeMode,
 };
 
-pub(crate) fn default_secrets_dir() -> PathBuf {
-    PathBuf::from(DEFAULT_SECRETS_DIR)
+pub(crate) fn require_value(
+    source: &ConfigSource,
+    key: &str,
+    message: &str,
+) -> Result<String, ConfigError> {
+    source
+        .get(key)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToString::to_string)
+        .ok_or_else(|| {
+            ConfigError::new(
+                ConfigErrorKind::MissingEnv,
+                Some(key.to_string()),
+                message.to_string(),
+            )
+        })
+}
+
+pub(crate) fn require_gateway_issuer(source: &ConfigSource) -> Result<String, ConfigError> {
+    require_issuer_var(source, "OBO_STS_ISSUER", "set OBO_STS_ISSUER to the public STS issuer")
+}
+
+fn require_issuer_var(
+    source: &ConfigSource,
+    key: &str,
+    message: &str,
+) -> Result<String, ConfigError> {
+    if let Some(value) = source.get(key) {
+        return validate_issuer(value, key);
+    }
+    Err(ConfigError::new(ConfigErrorKind::MissingEnv, Some(key.to_string()), message.to_string()))
+}
+
+pub(crate) fn require_http_addr(source: &ConfigSource) -> Result<String, ConfigError> {
+    require_value(
+        source,
+        "STS_HTTP_ADDR",
+        "set STS_HTTP_ADDR to the bind host:port for the STS server",
+    )
+}
+
+pub(crate) fn require_file_path(source: &ConfigSource, key: &str) -> Result<PathBuf, ConfigError> {
+    Ok(PathBuf::from(require_value(source, key, &format!("set {key} to a local file path"))?))
+}
+
+pub(crate) fn require_signing_provider(source: &ConfigSource) -> Result<String, ConfigError> {
+    require_value(
+        source,
+        "STS_SIGNING_PROVIDER",
+        "set STS_SIGNING_PROVIDER to one of: file, mock-external, aws-kms, gcp-kms, pkcs11",
+    )
+    .map(|value| value.trim().to_ascii_lowercase())
 }
 
 pub(crate) fn require_issuer(source: &ConfigSource) -> Result<String, ConfigError> {
@@ -100,37 +151,47 @@ pub(crate) fn validate_issuer(value: &str, key: &str) -> Result<String, ConfigEr
 }
 
 pub(crate) fn parse_actor_ids(source: &ConfigSource) -> Result<BTreeSet<String>, ConfigError> {
-    let mut ids = split_csv_set(source.get("ACTOR_IDS").unwrap_or(""));
-    if let Some(single) =
-        source.get("GATEWAY_ACTOR_ID").map(str::trim).filter(|value| !value.is_empty())
-    {
-        ids.insert(single.to_string());
-    }
+    let ids = split_csv_set(
+        require_value(source, "ACTOR_IDS", "set ACTOR_IDS to at least one actor identity")?
+            .as_str(),
+    );
     if ids.is_empty() {
         return Err(ConfigError::new(
             ConfigErrorKind::MissingEnv,
             Some("ACTOR_IDS".to_string()),
-            "set ACTOR_IDS (or GATEWAY_ACTOR_ID) to at least one actor identity",
+            "set ACTOR_IDS to at least one actor identity",
         ));
     }
     Ok(ids)
 }
 
-pub(crate) fn parse_client_ids(
-    source: &ConfigSource,
-    actor_ids: &BTreeSet<String>,
-) -> BTreeSet<String> {
-    let mut ids = split_csv_set(source.get("CLIENT_IDS").unwrap_or(""));
+pub(crate) fn parse_client_ids(source: &ConfigSource) -> Result<BTreeSet<String>, ConfigError> {
+    let ids = split_csv_set(
+        require_value(
+            source,
+            "CLIENT_IDS",
+            "set CLIENT_IDS to at least one OAuth client identity",
+        )?
+        .as_str(),
+    );
     if ids.is_empty() {
-        ids.extend(actor_ids.iter().cloned());
+        return Err(ConfigError::new(
+            ConfigErrorKind::MissingEnv,
+            Some("CLIENT_IDS".to_string()),
+            "set CLIENT_IDS to at least one OAuth client identity",
+        ));
     }
-    ids
+    Ok(ids)
 }
 
 pub(crate) fn parse_token_exchange_mode(
     source: &ConfigSource,
 ) -> Result<TokenExchangeMode, ConfigError> {
-    let raw = source.get("STS_TOKEN_EXCHANGE_MODE").unwrap_or("delegation");
+    let raw = require_value(
+        source,
+        "STS_TOKEN_EXCHANGE_MODE",
+        "set STS_TOKEN_EXCHANGE_MODE to delegation, impersonation, or both",
+    )?;
     match raw.trim().to_ascii_lowercase().as_str() {
         "delegation" => Ok(TokenExchangeMode::Delegation),
         "impersonation" => Ok(TokenExchangeMode::Impersonation),
@@ -146,7 +207,11 @@ pub(crate) fn parse_token_exchange_mode(
 pub(crate) fn parse_client_auth_policy(
     source: &ConfigSource,
 ) -> Result<ClientAuthPolicy, ConfigError> {
-    let raw = source.get("CLIENT_AUTH_POLICY").unwrap_or("auto");
+    let raw = require_value(
+        source,
+        "CLIENT_AUTH_POLICY",
+        "set CLIENT_AUTH_POLICY to auto, actor_token_allowed, or private_key_jwt_required",
+    )?;
     match raw.trim().to_ascii_lowercase().as_str() {
         "auto" | "actor_token_allowed" => Ok(ClientAuthPolicy::Auto),
         "private_key_jwt_required" => Ok(ClientAuthPolicy::PrivateKeyJwtRequired),
@@ -161,9 +226,10 @@ pub(crate) fn parse_client_auth_policy(
 }
 
 pub(crate) fn parse_replay_backend(source: &ConfigSource) -> Result<ReplayBackend, ConfigError> {
-    let raw = source.get("STS_REPLAY_BACKEND").unwrap_or("memory");
+    let raw =
+        require_value(source, "STS_REPLAY_BACKEND", "set STS_REPLAY_BACKEND to memory or file")?;
     match raw.trim().to_ascii_lowercase().as_str() {
-        "" | "memory" | "in_memory" => Ok(ReplayBackend::Memory),
+        "memory" | "in_memory" => Ok(ReplayBackend::Memory),
         "file" => {
             let raw_dir = source
                 .get("STS_REPLAY_DIR")
@@ -189,9 +255,13 @@ pub(crate) fn parse_replay_backend(source: &ConfigSource) -> Result<ReplayBacken
 pub(crate) fn parse_revocation_backend(
     source: &ConfigSource,
 ) -> Result<RevocationBackend, ConfigError> {
-    let raw = source.get("STS_REVOCATION_BACKEND").unwrap_or("memory");
+    let raw = require_value(
+        source,
+        "STS_REVOCATION_BACKEND",
+        "set STS_REVOCATION_BACKEND to memory or file",
+    )?;
     match raw.trim().to_ascii_lowercase().as_str() {
-        "" | "memory" | "in_memory" => Ok(RevocationBackend::Memory),
+        "memory" | "in_memory" => Ok(RevocationBackend::Memory),
         "file" => {
             let raw_dir = source
                 .get("STS_REVOCATION_DIR")
@@ -214,8 +284,16 @@ pub(crate) fn parse_revocation_backend(
     }
 }
 
-pub(crate) fn parse_log_level(source: &ConfigSource) -> String {
-    source.get("LOG_LEVEL").unwrap_or("info").trim().to_string()
+pub(crate) fn parse_log_level(source: &ConfigSource) -> Result<String, ConfigError> {
+    require_value(source, "LOG_LEVEL", "set LOG_LEVEL to trace, debug, info, warn, or error")
+        .and_then(|raw| match raw.trim() {
+            "trace" | "debug" | "info" | "warn" | "error" => Ok(raw),
+            _ => Err(ConfigError::new(
+                ConfigErrorKind::InvalidValue,
+                Some("LOG_LEVEL".to_string()),
+                "LOG_LEVEL must be trace, debug, info, warn, or error",
+            )),
+        })
 }
 
 pub(crate) fn parse_bool(source: &ConfigSource, key: &str, default: bool) -> bool {
@@ -238,6 +316,25 @@ pub(crate) fn parse_pqc_preferred_algs(source: &ConfigSource) -> Result<Vec<Stri
         ));
     }
     Ok(algs)
+}
+
+pub(crate) fn parse_sts_signing_alg(source: &ConfigSource) -> Result<String, ConfigError> {
+    let Some(raw) = source.get("STS_SIGNING_ALG").map(str::trim).filter(|value| !value.is_empty())
+    else {
+        return Err(ConfigError::new(
+            ConfigErrorKind::MissingEnv,
+            Some("STS_SIGNING_ALG".to_string()),
+            "set STS_SIGNING_ALG to RS256 or ML-DSA-65/87/44",
+        ));
+    };
+    if matches!(raw, "RS256" | "ML-DSA-44" | "ML-DSA-65" | "ML-DSA-87") {
+        return Ok(raw.to_string());
+    }
+    Err(ConfigError::new(
+        ConfigErrorKind::InvalidValue,
+        Some("STS_SIGNING_ALG".to_string()),
+        format!("unsupported STS_SIGNING_ALG {raw}; expected RS256 or ML-DSA-65/87/44"),
+    ))
 }
 
 pub(crate) fn parse_allow_non_pqc_inbound(

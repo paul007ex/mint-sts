@@ -3,6 +3,49 @@ use crate::policy::{load_target_policy_from_source, parse_impersonation_policy};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+fn runtime_config_source(overrides: &[(&str, &str)], omitted: &[&str]) -> ConfigSource {
+    let mut pairs: Vec<(&str, String)> = vec![
+        ("IDP_ISSUER", "https://issuer.example/oauth2/default".to_string()),
+        ("EXPECTED_SUBJECT_AUD", "api://obo".to_string()),
+        ("ACTOR_IDS", "chat-mcp".to_string()),
+        ("CLIENT_IDS", "chat-mcp-client".to_string()),
+        ("STS_TOKEN_EXCHANGE_MODE", "both".to_string()),
+        ("CLIENT_AUTH_POLICY", "auto".to_string()),
+        ("STS_REPLAY_BACKEND", "memory".to_string()),
+        ("STS_REVOCATION_BACKEND", "memory".to_string()),
+        ("STS_SIGNING_KID", "qumint-sts-key-1".to_string()),
+        ("STS_SECRETS_DIR", "/tmp/sts-secrets".to_string()),
+        ("ACTOR_JWKS_FILE", "/tmp/actor-jwks.json".to_string()),
+        ("OBO_STS_KEY_FILE", "/tmp/obo-sts-key.pem".to_string()),
+        ("CLIENT_JWKS_FILE", "/tmp/client-jwks.json".to_string()),
+        ("GATEWAY_ACTOR_ID", "chat-mcp".to_string()),
+        ("STS_SIGNING_PROVIDER", "file".to_string()),
+        ("OBO_STS_ISSUER", "https://sts.example".to_string()),
+        ("STS_HTTP_ADDR", "127.0.0.1:8080".to_string()),
+        ("LOG_LEVEL", "info".to_string()),
+        ("STS_SIGNING_ALG", "ML-DSA-65".to_string()),
+        (
+            "TARGET_POLICY_JSON",
+            r#"{"api://chat-mcp":{"allowed_scopes":["chat.read"],"default_scopes":["chat.read"]}}"#
+                .to_string(),
+        ),
+    ];
+
+    for omitted_key in omitted {
+        pairs.retain(|(key, _)| key != omitted_key);
+    }
+
+    for (key, value) in overrides {
+        if let Some(existing) = pairs.iter_mut().find(|(existing_key, _)| existing_key == key) {
+            existing.1 = (*value).to_string();
+        } else {
+            pairs.push((*key, (*value).to_string()));
+        }
+    }
+
+    ConfigSource::from_pairs(pairs)
+}
+
 #[test]
 fn missing_issuer_is_rejected() {
     let source = ConfigSource::from_pairs([
@@ -94,6 +137,34 @@ fn impersonation_policy_parses_star_subjects() -> TestResult {
 }
 
 #[test]
+fn impersonation_policy_parses_star_subjects_array() -> TestResult {
+    let source = ConfigSource::from_pairs([(
+        "IMPERSONATION_POLICY_JSON",
+        r#"{"chat-mcp":{"targets":["api://tool"],"subjects":["*"]}}"#,
+    )]);
+    let policy = parse_impersonation_policy(&source)?;
+    let entry = policy.clients.get("chat-mcp").ok_or("entry missing")?;
+    assert!(entry.subjects.allows("anyone@example.com"));
+    assert!(entry.targets.allows("api://tool"));
+    Ok(())
+}
+
+#[test]
+fn impersonation_policy_parses_mixed_star_as_literal_entries() -> TestResult {
+    let source = ConfigSource::from_pairs([(
+        "IMPERSONATION_POLICY_JSON",
+        r#"{"chat-mcp":{"targets":["api://tool","*"],"subjects":["alice","*","bob"]}}"#,
+    )]);
+    let policy = parse_impersonation_policy(&source)?;
+    let entry = policy.clients.get("chat-mcp").ok_or("entry missing")?;
+    assert!(entry.targets.allows("api://tool"));
+    assert!(!entry.targets.allows("api://other"));
+    assert!(entry.subjects.allows("alice"));
+    assert!(!entry.subjects.allows("carol"));
+    Ok(())
+}
+
+#[test]
 fn impersonation_policy_rejects_invalid_entry_type() {
     let source = ConfigSource::from_pairs([("IMPERSONATION_POLICY_JSON", r#"{"chat-mcp":"bad"}"#)]);
     let err = parse_impersonation_policy(&source).unwrap_err();
@@ -102,24 +173,16 @@ fn impersonation_policy_rejects_invalid_entry_type() {
 
 #[test]
 fn runtime_config_loads_a_minimal_valid_env() -> TestResult {
-    let source = ConfigSource::from_pairs([
-        ("IDP_ISSUER", "https://issuer.example/oauth2/default"),
-        ("EXPECTED_SUBJECT_AUD", "api://obo"),
-        ("ACTOR_IDS", "chat-mcp"),
-        (
-            "TARGET_POLICY_JSON",
-            r#"{"api://chat-mcp":{"allowed_scopes":["chat.read"],"default_scopes":["chat.read"]}}"#,
-        ),
-    ]);
+    let source = runtime_config_source(&[], &[]);
     let cfg = RuntimeConfig::from_source(&source)?;
     assert_eq!(cfg.idp_issuer, "https://issuer.example/oauth2/default");
     assert!(cfg.expected_subject_aud.contains("api://obo"));
     assert_eq!(cfg.actor_id, "chat-mcp");
     assert_eq!(cfg.target_policy.targets.len(), 1);
     assert_eq!(cfg.client_ids.len(), 1);
-    assert_eq!(cfg.our_kid, DEFAULT_KID);
+    assert_eq!(cfg.our_kid, "qumint-sts-key-1");
     assert_eq!(cfg.sts_signing_provider, "file");
-    assert_eq!(cfg.sts_signing_alg, DEFAULT_STS_SIGNING_ALG);
+    assert_eq!(cfg.sts_signing_alg, "ML-DSA-65");
     assert!(cfg.pqc_preferred);
     assert!(!cfg.allow_non_pqc);
     assert_eq!(cfg.pqc_preferred_algs, vec!["ML-DSA-65", "ML-DSA-87", "ML-DSA-44"]);
@@ -133,18 +196,34 @@ fn runtime_config_loads_a_minimal_valid_env() -> TestResult {
 }
 
 #[test]
+fn runtime_config_rejects_missing_sts_signing_alg() {
+    let source = runtime_config_source(&[], &["STS_SIGNING_ALG"]);
+    let err = RuntimeConfig::from_source(&source).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::MissingEnv);
+    assert_eq!(err.key.as_deref(), Some("STS_SIGNING_ALG"));
+}
+
+#[test]
+fn runtime_config_rejects_unsupported_sts_signing_alg() {
+    let source = runtime_config_source(&[("STS_SIGNING_ALG", "HS256")], &[]);
+    let err = RuntimeConfig::from_source(&source).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::InvalidValue);
+    assert_eq!(err.key.as_deref(), Some("STS_SIGNING_ALG"));
+}
+
+#[test]
 fn runtime_config_allows_explicit_classical_compatibility_override() -> TestResult {
-    let source = ConfigSource::from_pairs([
-        ("IDP_ISSUER", "https://issuer.example/oauth2/default"),
-        ("EXPECTED_SUBJECT_AUD", "api://obo"),
-        ("ACTOR_IDS", "chat-mcp"),
-        ("STS_SIGNING_ALG", "RS256"),
-        ("STS_PQC_PREFERRED", "false"),
-        ("STS_ALLOW_NON_PQC", "true"),
-        ("STS_INBOUND_PQC_PREFERRED", "false"),
-        ("STS_ALLOW_NON_PQC_INBOUND", "true"),
-        ("STS_INBOUND_ASSERTION_ALGS", "RS256"),
-    ]);
+    let source = runtime_config_source(
+        &[
+            ("STS_SIGNING_ALG", "RS256"),
+            ("STS_PQC_PREFERRED", "false"),
+            ("STS_ALLOW_NON_PQC", "true"),
+            ("STS_INBOUND_PQC_PREFERRED", "false"),
+            ("STS_ALLOW_NON_PQC_INBOUND", "true"),
+            ("STS_INBOUND_ASSERTION_ALGS", "RS256"),
+        ],
+        &[],
+    );
     let cfg = RuntimeConfig::from_source(&source)?;
     assert_eq!(cfg.sts_signing_alg, "RS256");
     assert!(!cfg.pqc_preferred);
@@ -157,13 +236,10 @@ fn runtime_config_allows_explicit_classical_compatibility_override() -> TestResu
 
 #[test]
 fn runtime_config_pqc_preferred_defaults_to_no_non_pqc_downgrade() -> TestResult {
-    let source = ConfigSource::from_pairs([
-        ("IDP_ISSUER", "https://issuer.example/oauth2/default"),
-        ("EXPECTED_SUBJECT_AUD", "api://obo"),
-        ("ACTOR_IDS", "chat-mcp"),
-        ("STS_PQC_PREFERRED", "true"),
-        ("STS_PQC_PREFERRED_ALGS", "ML-DSA-87,ML-DSA-65"),
-    ]);
+    let source = runtime_config_source(
+        &[("STS_PQC_PREFERRED", "true"), ("STS_PQC_PREFERRED_ALGS", "ML-DSA-87,ML-DSA-65")],
+        &[],
+    );
     let cfg = RuntimeConfig::from_source(&source)?;
     assert!(cfg.pqc_preferred);
     assert!(!cfg.allow_non_pqc);
@@ -173,13 +249,8 @@ fn runtime_config_pqc_preferred_defaults_to_no_non_pqc_downgrade() -> TestResult
 
 #[test]
 fn runtime_config_can_explicitly_allow_non_pqc_fallback() -> TestResult {
-    let source = ConfigSource::from_pairs([
-        ("IDP_ISSUER", "https://issuer.example/oauth2/default"),
-        ("EXPECTED_SUBJECT_AUD", "api://obo"),
-        ("ACTOR_IDS", "chat-mcp"),
-        ("STS_PQC_PREFERRED", "true"),
-        ("STS_ALLOW_NON_PQC", "true"),
-    ]);
+    let source =
+        runtime_config_source(&[("STS_PQC_PREFERRED", "true"), ("STS_ALLOW_NON_PQC", "true")], &[]);
     let cfg = RuntimeConfig::from_source(&source)?;
     assert!(cfg.pqc_preferred);
     assert!(cfg.allow_non_pqc);
@@ -188,13 +259,13 @@ fn runtime_config_can_explicitly_allow_non_pqc_fallback() -> TestResult {
 
 #[test]
 fn runtime_config_parses_pqc_inbound_assertion_policy() -> TestResult {
-    let source = ConfigSource::from_pairs([
-        ("IDP_ISSUER", "https://issuer.example/oauth2/default"),
-        ("EXPECTED_SUBJECT_AUD", "api://obo"),
-        ("ACTOR_IDS", "chat-mcp"),
-        ("STS_ALLOW_NON_PQC_INBOUND", "true"),
-        ("STS_INBOUND_ASSERTION_ALGS", "ML-DSA-65,RS256,ML-DSA-65"),
-    ]);
+    let source = runtime_config_source(
+        &[
+            ("STS_ALLOW_NON_PQC_INBOUND", "true"),
+            ("STS_INBOUND_ASSERTION_ALGS", "ML-DSA-65,RS256,ML-DSA-65"),
+        ],
+        &[],
+    );
     let cfg = RuntimeConfig::from_source(&source)?;
     assert!(cfg.inbound_pqc_preferred);
     assert!(cfg.allow_non_pqc_inbound);
@@ -204,12 +275,7 @@ fn runtime_config_parses_pqc_inbound_assertion_policy() -> TestResult {
 
 #[test]
 fn runtime_config_rejects_rs256_inbound_without_explicit_compatibility() {
-    let source = ConfigSource::from_pairs([
-        ("IDP_ISSUER", "https://issuer.example/oauth2/default"),
-        ("EXPECTED_SUBJECT_AUD", "api://obo"),
-        ("ACTOR_IDS", "chat-mcp"),
-        ("STS_INBOUND_ASSERTION_ALGS", "RS256"),
-    ]);
+    let source = runtime_config_source(&[("STS_INBOUND_ASSERTION_ALGS", "RS256")], &[]);
     let err = RuntimeConfig::from_source(&source).unwrap_err();
     assert_eq!(err.kind, ConfigErrorKind::InvalidValue);
     assert_eq!(err.key.as_deref(), Some("STS_INBOUND_ASSERTION_ALGS"));
@@ -218,15 +284,15 @@ fn runtime_config_rejects_rs256_inbound_without_explicit_compatibility() {
 
 #[test]
 fn runtime_config_parses_external_signing_metadata() -> TestResult {
-    let source = ConfigSource::from_pairs([
-        ("IDP_ISSUER", "https://issuer.example/oauth2/default"),
-        ("EXPECTED_SUBJECT_AUD", "api://obo"),
-        ("ACTOR_IDS", "chat-mcp"),
-        ("STS_SIGNING_PROVIDER", "mock-external"),
-        ("STS_SIGNING_KID", "external-kid-1"),
-        ("STS_SIGNING_PUBLIC_JWKS_FILE", "/run/sts/signing-public.json"),
-        ("STS_MOCK_EXTERNAL_SIGNER_KEY_FILE", "/run/sts/mock-private.json"),
-    ]);
+    let source = runtime_config_source(
+        &[
+            ("STS_SIGNING_PROVIDER", "mock-external"),
+            ("STS_SIGNING_KID", "external-kid-1"),
+            ("STS_SIGNING_PUBLIC_JWKS_FILE", "/run/sts/signing-public.json"),
+            ("STS_MOCK_EXTERNAL_SIGNER_KEY_FILE", "/run/sts/mock-private.json"),
+        ],
+        &[],
+    );
     let cfg = RuntimeConfig::from_source(&source)?;
     assert_eq!(cfg.sts_signing_provider, "mock-external");
     assert_eq!(cfg.our_kid, "external-kid-1");
@@ -262,13 +328,10 @@ fn replay_backend_file_parses_directory() -> TestResult {
 
 #[test]
 fn runtime_config_parses_replay_backend_from_full_config() -> TestResult {
-    let source = ConfigSource::from_pairs([
-        ("IDP_ISSUER", "https://issuer.example/oauth2/default"),
-        ("EXPECTED_SUBJECT_AUD", "api://obo"),
-        ("ACTOR_IDS", "chat-mcp"),
-        ("STS_REPLAY_BACKEND", "file"),
-        ("STS_REPLAY_DIR", "/var/lib/qumint-sts/replay"),
-    ]);
+    let source = runtime_config_source(
+        &[("STS_REPLAY_BACKEND", "file"), ("STS_REPLAY_DIR", "/var/lib/qumint-sts/replay")],
+        &[],
+    );
     let cfg = RuntimeConfig::from_source(&source)?;
     assert_eq!(
         cfg.replay_backend,
@@ -278,12 +341,7 @@ fn runtime_config_parses_replay_backend_from_full_config() -> TestResult {
 }
 
 fn minimal_source_with_sts_issuer(issuer: &str) -> ConfigSource {
-    ConfigSource::from_pairs([
-        ("IDP_ISSUER", "https://issuer.example/oauth2/default"),
-        ("EXPECTED_SUBJECT_AUD", "api://obo"),
-        ("ACTOR_IDS", "chat-mcp"),
-        ("OBO_STS_ISSUER", issuer),
-    ])
+    runtime_config_source(&[("OBO_STS_ISSUER", issuer)], &[])
 }
 
 #[test]
