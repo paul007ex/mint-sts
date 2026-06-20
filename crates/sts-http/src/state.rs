@@ -1,5 +1,113 @@
 use super::*;
 
+/// Shared HTTP runtime state.
+#[derive(Clone)]
+pub struct HttpState {
+    pub config: RuntimeConfig,
+    pub signer: Arc<dyn JoseSigner>,
+    pub published_jwks: JwksDocument,
+    pub subject_jwks: JwksDocument,
+    pub actor_jwks: JwksDocument,
+    pub client_jwks: JwksDocument,
+    pub replay: Arc<ReplayPolicy>,
+    pub(crate) revocations: Arc<RevocationState>,
+    pub(crate) metrics: Arc<MetricsState>,
+}
+
+impl HttpState {
+    pub fn new<S>(
+        config: RuntimeConfig,
+        signer: S,
+        subject_jwks: JwksDocument,
+        actor_jwks: JwksDocument,
+        client_jwks: JwksDocument,
+        replay: ReplayPolicy,
+    ) -> Self
+    where
+        S: JoseSigner + 'static,
+    {
+        let published_jwks = signer.public_jwks();
+        Self::new_with_published_jwks(
+            config,
+            signer,
+            published_jwks,
+            subject_jwks,
+            actor_jwks,
+            client_jwks,
+            replay,
+        )
+    }
+
+    pub fn new_with_published_jwks<S>(
+        config: RuntimeConfig,
+        signer: S,
+        published_jwks: JwksDocument,
+        subject_jwks: JwksDocument,
+        actor_jwks: JwksDocument,
+        client_jwks: JwksDocument,
+        replay: ReplayPolicy,
+    ) -> Self
+    where
+        S: JoseSigner + 'static,
+    {
+        Self::new_with_signer_arc(
+            config,
+            Arc::new(signer),
+            published_jwks,
+            subject_jwks,
+            actor_jwks,
+            client_jwks,
+            replay,
+        )
+    }
+
+    pub fn new_with_signer_arc(
+        config: RuntimeConfig,
+        signer: Arc<dyn JoseSigner>,
+        published_jwks: JwksDocument,
+        subject_jwks: JwksDocument,
+        actor_jwks: JwksDocument,
+        client_jwks: JwksDocument,
+        replay: ReplayPolicy,
+    ) -> Self {
+        Self {
+            config,
+            signer,
+            published_jwks,
+            subject_jwks,
+            actor_jwks,
+            client_jwks,
+            replay: Arc::new(replay),
+            // Default to in-process revocation; build_state_from_config swaps in
+            // the configured (possibly shared/file) backend for production (#62).
+            revocations: Arc::new(RevocationState::new(RevocationPolicy::in_memory())),
+            metrics: Arc::new(MetricsState::default()),
+        }
+    }
+
+    pub(crate) fn token_endpoint(&self) -> String {
+        format!("{}/token", self.config.our_issuer.trim_end_matches('/'))
+    }
+
+    pub(crate) fn jwks_uri(&self) -> String {
+        format!("{}/jwks", self.config.our_issuer.trim_end_matches('/'))
+    }
+
+    pub(crate) fn introspection_endpoint(&self) -> String {
+        format!("{}/introspect", self.config.our_issuer.trim_end_matches('/'))
+    }
+
+    pub(crate) fn revocation_endpoint(&self) -> String {
+        format!("{}/revoke", self.config.our_issuer.trim_end_matches('/'))
+    }
+
+    pub(crate) fn issuer_path(&self) -> Option<String> {
+        let parsed = Url::parse(&self.config.our_issuer).ok()?;
+        let path = parsed.path().trim_end_matches('/');
+        (!path.is_empty()).then(|| path.to_string())
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EffectiveExchangeMode {
     Delegation,
