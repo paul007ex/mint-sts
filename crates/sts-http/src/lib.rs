@@ -16,9 +16,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::body::Bytes;
-use axum::extract::{OriginalUri, State};
+use axum::extract::State;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, get, post};
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use http::header::{
@@ -69,13 +69,11 @@ pub use bootstrap::{
     build_state_from_env, build_state_from_source, load_public_jwks_file, serve_from_env,
 };
 use exchange::{introspect, revoke, token};
-pub use metadata::{
-    AuthorizationServerMetadata, HttpError, ProtectedResourceMetadata, TokenResponse,
-};
+pub use metadata::{AuthorizationServerMetadata, HttpError, TokenResponse};
 use metadata::{
     OnlineTokenForm, jwks, livez, metadata, method_not_allowed, metrics, openapi,
-    parse_online_token_form, parse_token_form, protected_resource_challenge,
-    protected_resource_metadata, readyz, required_online_token, token_method_not_allowed,
+    parse_online_token_form, parse_token_form, readyz, required_online_token,
+    token_method_not_allowed,
 };
 pub use router::router;
 use state::{
@@ -197,39 +195,6 @@ impl HttpState {
         let parsed = Url::parse(&self.config.our_issuer).ok()?;
         let path = parsed.path().trim_end_matches('/');
         (!path.is_empty()).then(|| path.to_string())
-    }
-
-    fn issuer_origin(&self) -> String {
-        let Ok(parsed) = Url::parse(&self.config.our_issuer) else {
-            return self.config.our_issuer.trim_end_matches('/').to_string();
-        };
-        let Some(host) = parsed.host_str() else {
-            return self.config.our_issuer.trim_end_matches('/').to_string();
-        };
-        let mut origin = format!("{}://{}", parsed.scheme(), host);
-        if let Some(port) = parsed.port() {
-            origin.push(':');
-            origin.push_str(&port.to_string());
-        }
-        origin
-    }
-
-    fn resource_identifier_for_metadata_path(&self, request_path: &str) -> String {
-        let suffix =
-            request_path.strip_prefix("/.well-known/oauth-protected-resource").unwrap_or("");
-        let resource_path = suffix.trim_matches('/');
-        if !resource_path.is_empty() {
-            return format!("{}/{}", self.issuer_origin(), resource_path);
-        }
-        self.issuer_origin()
-    }
-
-    fn resource_metadata_url_for_resource_path(&self, request_path: &str) -> String {
-        let resource_path = request_path.trim_matches('/');
-        if resource_path.is_empty() {
-            return format!("{}/.well-known/oauth-protected-resource", self.issuer_origin());
-        }
-        format!("{}/.well-known/oauth-protected-resource/{}", self.issuer_origin(), resource_path)
     }
 }
 

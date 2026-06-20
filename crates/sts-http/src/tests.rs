@@ -967,7 +967,7 @@ async fn metadata_route_advertises_the_public_contract() -> TestResult {
     assert_eq!(body["introspection_endpoint"], "https://sts.example/introspect");
     assert_eq!(body["revocation_endpoint"], "https://sts.example/revoke");
     assert_eq!(body["subject_token_signing_alg_values_supported"], serde_json::json!(["RS256"]));
-    assert_eq!(body["protected_resources"], serde_json::json!(["https://sts.example"]));
+    assert!(body.get("protected_resources").is_none());
     assert!(body.get("response_types_supported").is_none());
     Ok(())
 }

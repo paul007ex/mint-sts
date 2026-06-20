@@ -19,20 +19,6 @@ pub struct AuthorizationServerMetadata {
     pub revocation_endpoint_auth_methods_supported: Vec<String>,
     pub revocation_endpoint_auth_signing_alg_values_supported: Vec<String>,
     pub dpop_signing_alg_values_supported: Vec<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub protected_resources: Vec<String>,
-}
-
-/// RFC 9728 protected resource metadata for STS-protected APIs/resources.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProtectedResourceMetadata {
-    pub resource: String,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub authorization_servers: Vec<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub scopes_supported: Vec<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub bearer_methods_supported: Vec<String>,
 }
 
 /// OAuth token response for RFC 8693 token exchange.
@@ -445,51 +431,6 @@ pub(crate) async fn metadata(State(state): State<HttpState>) -> impl IntoRespons
             .iter()
             .map(|alg| (*alg).to_string())
             .collect(),
-        protected_resources: vec![state.config.our_issuer.clone()],
-    };
-    (public_cache_headers(state.config.jwks_cache_max_age), Json(document))
-}
-
-/// RFC 9728 bearer challenge for protected-resource business endpoints.
-///
-/// The STS/AS endpoints keep their own OAuth/client-auth errors; only resource
-/// server style paths use `resource_metadata` discovery challenges.
-pub(crate) async fn protected_resource_challenge(
-    OriginalUri(uri): OriginalUri,
-    State(state): State<HttpState>,
-) -> Result<Response, HttpError> {
-    let resource_metadata = state.resource_metadata_url_for_resource_path(uri.path());
-    let challenge = format!(r#"Bearer resource_metadata="{resource_metadata}""#);
-    let challenge = HeaderValue::from_str(&challenge).map_err(|_| {
-        HttpError::server_error("resource metadata challenge could not be rendered")
-    })?;
-    let mut headers = token_headers();
-    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    headers.insert(WWW_AUTHENTICATE, challenge);
-    Ok((
-        StatusCode::UNAUTHORIZED,
-        headers,
-        Json(serde_json::json!({
-            "error": "invalid_token",
-            "error_description": "valid bearer token required",
-        })),
-    )
-        .into_response())
-}
-
-pub(crate) async fn protected_resource_metadata(
-    OriginalUri(uri): OriginalUri,
-    State(state): State<HttpState>,
-) -> impl IntoResponse {
-    let mut scopes = BTreeSet::new();
-    for target in state.config.target_policy.targets.values() {
-        scopes.extend(target.allowed_scopes.iter().cloned());
-    }
-    let document = ProtectedResourceMetadata {
-        resource: state.resource_identifier_for_metadata_path(uri.path()),
-        authorization_servers: vec![state.config.our_issuer.clone()],
-        scopes_supported: scopes.into_iter().collect(),
-        bearer_methods_supported: vec!["header".to_string()],
     };
     (public_cache_headers(state.config.jwks_cache_max_age), Json(document))
 }

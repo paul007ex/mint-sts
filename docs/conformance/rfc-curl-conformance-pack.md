@@ -46,7 +46,7 @@ qumint-sts-cli serve &
 | R-023B | 7662 §2.1 | `/introspect` requires client auth | `POST /introspect token=x` (no client_assertion) | ✅ 401 `invalid_client` |
 | R-023B-ct | 7662 §2.1 | `/introspect` rejects wrong content-type | `POST /introspect` JSON body | ✅ 400 |
 | R-023C | 7009 §2.1 | `/revoke` requires client auth | `POST /revoke token=x` (no client_assertion) | ✅ 401 `invalid_client` |
-| R-023D | 9728 §3 | Protected-resource metadata served | `GET /.well-known/oauth-protected-resource` | ✅ 200 (resource + AS + scopes) |
+| R-023D | 9728 §3 | Protected-resource metadata is gateway-owned | `GET /.well-known/oauth-protected-resource` on STS | Out of STS scope; QuGateway owns RFC 9728 |
 | R-HAPPY | 8693 §2.1/§4.1 | Full delegation issues an `act`-claim token | full exchange → decode JWT: `sub=user`, `act.sub=actor` | ✅ `sub=alice@corp act.sub=chat-mcp` |
 
 ## Representative captured transcripts

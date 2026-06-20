@@ -16,17 +16,7 @@ pub fn router(state: HttpState) -> Router {
         .route("/readyz", get(readyz))
         .route("/jwks", get(jwks))
         .route("/openapi.json", get(openapi))
-        .route("/.well-known/oauth-authorization-server", get(metadata))
-        .route("/mcp", any(protected_resource_challenge))
-        .route("/{resource}/mcp", any(protected_resource_challenge))
-        .route(
-            "/.well-known/oauth-protected-resource",
-            get(protected_resource_metadata).post(method_not_allowed),
-        )
-        .route(
-            "/.well-known/oauth-protected-resource/{*resource}",
-            get(protected_resource_metadata).post(method_not_allowed),
-        );
+        .route("/.well-known/oauth-authorization-server", get(metadata));
 
     if state.config.enable_metrics {
         app = app.route("/metrics", get(metrics));
@@ -38,13 +28,7 @@ pub fn router(state: HttpState) -> Router {
             .route(&format!("{path}/introspect"), post(introspect).get(method_not_allowed))
             .route(&format!("{path}/revoke"), post(revoke).get(method_not_allowed))
             .route(&format!("{path}/jwks"), get(jwks))
-            .route(&format!("/.well-known/oauth-authorization-server{path}"), get(metadata))
-            .route(&format!("{path}/mcp"), any(protected_resource_challenge))
-            .route(&format!("{path}/{{resource}}/mcp"), any(protected_resource_challenge))
-            .route(
-                &format!("/.well-known/oauth-protected-resource{path}"),
-                get(protected_resource_metadata).post(method_not_allowed),
-            );
+            .route(&format!("/.well-known/oauth-authorization-server{path}"), get(metadata));
     }
 
     app.with_state(state)

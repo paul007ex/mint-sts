@@ -501,7 +501,9 @@ async fn contract_openapi_json_is_curated_and_docs_are_absent_by_default() -> Te
     assert!(paths.contains_key("/revoke"));
     assert!(paths.contains_key("/jwks"));
     assert!(paths.contains_key("/.well-known/oauth-authorization-server"));
-    assert!(paths.contains_key("/.well-known/oauth-protected-resource"));
+    assert!(!paths.contains_key("/.well-known/oauth-protected-resource"));
+    assert!(!paths.contains_key("/mcp"));
+    assert!(!paths.contains_key("/{resource}/mcp"));
     assert!(!paths.contains_key("/exchange"));
     assert!(!paths.contains_key("/metrics"));
 
@@ -515,7 +517,6 @@ enum RouteClass {
     DocumentedProtocol,
     Operational,
     DynamicPathBearing,
-    ProtectedResourceChallenge,
 }
 
 #[derive(Debug)]
@@ -535,7 +536,7 @@ struct RouteTemplate<'a> {
 }
 
 fn route_traceability_matrix(include_metrics: bool, issuer_path: Option<&str>) -> Vec<RouteSpec> {
-    const BASE_ROUTES: [RouteTemplate<'static>; 11] = [
+    const BASE_ROUTES: [RouteTemplate<'static>; 7] = [
         RouteTemplate {
             path: "/token",
             spec: "RFC 8693 (Token Exchange)",
@@ -567,30 +568,6 @@ fn route_traceability_matrix(include_metrics: bool, issuer_path: Option<&str>) -
             documented_in_openapi: true,
         },
         RouteTemplate {
-            path: "/.well-known/oauth-protected-resource",
-            spec: "RFC 9728 (Protected Resource Metadata)",
-            class: RouteClass::DocumentedProtocol,
-            documented_in_openapi: true,
-        },
-        RouteTemplate {
-            path: "/mcp",
-            spec: "RFC 9728 (MCP/Protected-Resource Challenge)",
-            class: RouteClass::ProtectedResourceChallenge,
-            documented_in_openapi: true,
-        },
-        RouteTemplate {
-            path: "/{resource}/mcp",
-            spec: "RFC 9728 (Path-bearing MCP Challenge)",
-            class: RouteClass::ProtectedResourceChallenge,
-            documented_in_openapi: true,
-        },
-        RouteTemplate {
-            path: "/.well-known/oauth-protected-resource/{*resource}",
-            spec: "RFC 9728 (Path-bearing Protected-Resource Metadata)",
-            class: RouteClass::DynamicPathBearing,
-            documented_in_openapi: false,
-        },
-        RouteTemplate {
             path: "/livez",
             spec: "Operational health check",
             class: RouteClass::Operational,
@@ -604,7 +581,7 @@ fn route_traceability_matrix(include_metrics: bool, issuer_path: Option<&str>) -
         },
     ];
 
-    const ISSUER_PREFIX_ROUTES: [RouteTemplate<'static>; 7] = [
+    const ISSUER_PREFIX_ROUTES: [RouteTemplate<'static>; 5] = [
         RouteTemplate {
             path: "{path}/token",
             spec: "RFC 8693 (Token Exchange)",
@@ -635,26 +612,7 @@ fn route_traceability_matrix(include_metrics: bool, issuer_path: Option<&str>) -
             class: RouteClass::DynamicPathBearing,
             documented_in_openapi: false,
         },
-        RouteTemplate {
-            path: "{path}/mcp",
-            spec: "RFC 9728 (Path-bearing MCP Challenge)",
-            class: RouteClass::DynamicPathBearing,
-            documented_in_openapi: false,
-        },
-        RouteTemplate {
-            path: "/.well-known/oauth-protected-resource{path}",
-            spec: "RFC 9728 (Path-bearing Protected-Resource Metadata)",
-            class: RouteClass::DynamicPathBearing,
-            documented_in_openapi: false,
-        },
     ];
-
-    const ISSUER_PREFIX_RESOURCE_ROUTES: [RouteTemplate<'static>; 1] = [RouteTemplate {
-        path: "{path}/{resource}/mcp",
-        spec: "RFC 9728 (Path-bearing MCP Challenge)",
-        class: RouteClass::DynamicPathBearing,
-        documented_in_openapi: false,
-    }];
 
     let mut routes = Vec::new();
     for route in BASE_ROUTES {
@@ -676,14 +634,6 @@ fn route_traceability_matrix(include_metrics: bool, issuer_path: Option<&str>) -
 
     if let Some(path) = issuer_path {
         for route in ISSUER_PREFIX_ROUTES {
-            routes.push(RouteSpec {
-                path: route.path.replace("{path}", path),
-                spec: route.spec,
-                class: route.class,
-                documented_in_openapi: route.documented_in_openapi,
-            });
-        }
-        for route in ISSUER_PREFIX_RESOURCE_ROUTES {
             routes.push(RouteSpec {
                 path: route.path.replace("{path}", path),
                 spec: route.spec,
@@ -747,9 +697,7 @@ async fn contract_openapi_router_classification_matrix() -> TestResult {
             );
         } else {
             match route.class {
-                RouteClass::Operational
-                | RouteClass::DynamicPathBearing
-                | RouteClass::ProtectedResourceChallenge => {
+                RouteClass::Operational | RouteClass::DynamicPathBearing => {
                     if in_openapi {
                         panic!(
                             "route '{}' ({}) appears in openapi.json but is intentionally classified {}",
@@ -792,7 +740,6 @@ impl RouteClass {
             RouteClass::DocumentedProtocol => "documented_protocol",
             RouteClass::Operational => "operational",
             RouteClass::DynamicPathBearing => "dynamic_path_bearing",
-            RouteClass::ProtectedResourceChallenge => "protected_resource_challenge",
         }
     }
 }
@@ -1416,7 +1363,7 @@ async fn contract_discovery_and_jwks_match_python_oracle_shape() -> TestResult {
     );
     assert_eq!(metadata["revocation_endpoint_auth_methods_supported"], json!(["private_key_jwt"]));
     assert_eq!(metadata["revocation_endpoint_auth_signing_alg_values_supported"], json!(["RS256"]));
-    assert_eq!(metadata["protected_resources"], json!(["https://sts.example"]));
+    assert!(metadata.get("protected_resources").is_none());
     let dpop_algs = metadata["dpop_signing_alg_values_supported"]
         .as_array()
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing DPoP algs"))?;
@@ -1460,131 +1407,29 @@ async fn rfc8414_omits_zero_element_metadata_arrays() -> TestResult {
 }
 
 #[tokio::test]
-async fn rfc9728_protected_resource_metadata_advertises_target_policy() -> TestResult {
+async fn gateway_resource_routes_are_absent_from_thin_sts_http() -> TestResult {
     let (state, _, _, _) = test_state();
-    let response = router(state)
-        .oneshot(
-            Request::builder()
-                .method(Method::GET)
-                .uri("/.well-known/oauth-protected-resource")
-                .body(Body::empty())?,
-        )
-        .await?;
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(
-        response.headers().get(CACHE_CONTROL).and_then(|value| value.to_str().ok()),
-        Some("public, max-age=300")
-    );
-    assert_eq!(
-        response.headers().get(CONTENT_TYPE).and_then(|value| value.to_str().ok()),
-        Some("application/json")
-    );
-    let metadata = read_json(response).await;
-    assert_eq!(metadata["resource"], "https://sts.example");
-    assert_eq!(metadata["authorization_servers"], json!(["https://sts.example"]));
-    assert_eq!(metadata["bearer_methods_supported"], json!(["header"]));
-    assert_eq!(metadata["scopes_supported"], json!(["chat.read", "chat.write"]));
-    assert!(metadata.get("authorization_endpoint").is_none());
-    assert!(metadata.get("userinfo_endpoint").is_none());
-    Ok(())
-}
-
-#[tokio::test]
-async fn rfc9728_protected_resource_metadata_is_get_only() -> TestResult {
-    let (state, _, _, _) = test_state();
-    let response = router(state)
-        .oneshot(
-            Request::builder()
-                .method(Method::POST)
-                .uri("/.well-known/oauth-protected-resource")
-                .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(Body::from("token=x"))?,
-        )
-        .await?;
-    assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
-    let body = read_json(response).await;
-    assert_eq!(body["error"], "invalid_request");
-    Ok(())
-}
-
-#[tokio::test]
-async fn rfc9728_resource_challenge_covers_missing_malformed_and_invalid_bearer() -> TestResult {
-    let (state, _, _, _) = test_state();
-    let expected = r#"Bearer resource_metadata="https://sts.example/.well-known/oauth-protected-resource/mcp""#;
     let cases = [
-        (None, ""),
-        (Some("Bearer not-a-jwt"), "not-a-jwt"),
-        (Some("Bearer eyJhbGciOiJSUzI1NiJ9.bad.sig"), "eyJhbGciOiJSUzI1NiJ9.bad.sig"),
+        (Method::GET, "/.well-known/oauth-protected-resource"),
+        (Method::POST, "/.well-known/oauth-protected-resource"),
+        (Method::GET, "/.well-known/oauth-protected-resource/databricks/mcp"),
+        (Method::GET, "/mcp"),
+        (Method::POST, "/mcp"),
+        (Method::GET, "/databricks/mcp"),
+        (Method::POST, "/databricks/mcp"),
     ];
 
-    for (authorization, sensitive_fragment) in cases {
-        let headers =
-            authorization.map_or_else(Vec::new, |value| vec![(AUTHORIZATION.as_str(), value)]);
-        let response = request_path(state.clone(), Method::GET, "/mcp", &headers).await?;
-        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-        assert_eq!(www_authenticate(&response), Some(expected));
-        assert_eq!(
-            response.headers().get(CACHE_CONTROL).and_then(|value| value.to_str().ok()),
-            Some("no-store")
-        );
-        let body = read_json(response).await;
-        assert_eq!(body["error"], "invalid_token");
-        let rendered = body.to_string();
-        assert!(!rendered.contains("Bearer "));
-        if !sensitive_fragment.is_empty() {
-            assert!(!rendered.contains(sensitive_fragment));
-            assert!(!expected.contains(sensitive_fragment));
-        }
+    for (method, path) in cases {
+        let response = request_path(
+            state.clone(),
+            method,
+            path,
+            &[(AUTHORIZATION.as_str(), "Bearer invalid-resource-token")],
+        )
+        .await?;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path} must not be an STS route");
+        assert_no_resource_metadata_challenge(&response);
     }
-    Ok(())
-}
-
-#[tokio::test]
-async fn rfc9728_path_bearing_resource_challenge_uses_exact_metadata_url() -> TestResult {
-    let (state, _, _, _) = test_state();
-    let response = request_path(
-        state.clone(),
-        Method::POST,
-        "/databricks/mcp",
-        &[(AUTHORIZATION.as_str(), "Bearer invalid-resource-token")],
-    )
-    .await?;
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-    assert_eq!(
-        www_authenticate(&response),
-        Some(
-            r#"Bearer resource_metadata="https://sts.example/.well-known/oauth-protected-resource/databricks/mcp""#
-        )
-    );
-    let body = read_json(response).await;
-    assert!(!body.to_string().contains("invalid-resource-token"));
-
-    let metadata =
-        read_json(get_path(state, "/.well-known/oauth-protected-resource/databricks/mcp").await?)
-            .await;
-    assert_eq!(metadata["resource"], "https://sts.example/databricks/mcp");
-    assert_eq!(metadata["authorization_servers"], json!(["https://sts.example"]));
-    Ok(())
-}
-
-#[tokio::test]
-async fn rfc9728_path_bearing_issuer_resource_challenge_uses_exact_metadata_url() -> TestResult {
-    let state = path_bearing_state();
-    let response = request_path(state.clone(), Method::GET, "/tenant1/databricks/mcp", &[]).await?;
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-    assert_eq!(
-        www_authenticate(&response),
-        Some(
-            r#"Bearer resource_metadata="https://sts.example/.well-known/oauth-protected-resource/tenant1/databricks/mcp""#
-        )
-    );
-
-    let metadata = read_json(
-        get_path(state, "/.well-known/oauth-protected-resource/tenant1/databricks/mcp").await?,
-    )
-    .await;
-    assert_eq!(metadata["resource"], "https://sts.example/tenant1/databricks/mcp");
-    assert_eq!(metadata["authorization_servers"], json!(["https://sts.example/tenant1"]));
     Ok(())
 }
 
@@ -2002,7 +1847,7 @@ async fn rfc7009_revocation_request_validation_and_client_auth() -> TestResult {
 }
 
 #[tokio::test]
-async fn contract_path_bearing_issuer_advertised_endpoints_are_live() -> TestResult {
+async fn contract_path_bearing_issuer_sts_endpoints_are_live() -> TestResult {
     let state = path_bearing_state();
     let app = router(state.clone());
 
@@ -2074,10 +1919,20 @@ async fn contract_path_bearing_issuer_advertised_endpoints_are_live() -> TestRes
                 .body(Body::empty())?,
         )
         .await?;
-    assert_eq!(resource_metadata_response.status(), StatusCode::OK);
-    let resource_metadata = read_json(resource_metadata_response).await;
-    assert_eq!(resource_metadata["resource"], "https://sts.example/tenant1");
-    assert_eq!(resource_metadata["authorization_servers"], json!(["https://sts.example/tenant1"]));
+    assert_eq!(resource_metadata_response.status(), StatusCode::NOT_FOUND);
+    assert_no_resource_metadata_challenge(&resource_metadata_response);
+
+    let mcp_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/tenant1/databricks/mcp")
+                .body(Body::empty())?,
+        )
+        .await?;
+    assert_eq!(mcp_response.status(), StatusCode::NOT_FOUND);
+    assert_no_resource_metadata_challenge(&mcp_response);
 
     let root_jwks_response = router(state.clone())
         .oneshot(Request::builder().method(Method::GET).uri("/jwks").body(Body::empty())?)
