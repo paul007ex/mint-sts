@@ -117,7 +117,7 @@ variable "sts_inbound_assertion_algs" {
   type        = string
 
   validation {
-    condition     = !can(regex("(^|,)RS256(,|$)", var.sts_inbound_assertion_algs)) || var.sts_allow_non_pqc_inbound
+    condition     = !contains([for alg in split(",", var.sts_inbound_assertion_algs) : trimspace(alg)], "RS256") || var.sts_allow_non_pqc_inbound
     error_message = "sts_allow_non_pqc_inbound must be true when sts_inbound_assertion_algs includes RS256."
   }
 }
@@ -127,7 +127,7 @@ variable "sts_subject_token_signing_algs" {
   type        = string
 
   validation {
-    condition     = !can(regex("(^|,)RS256(,|$)", var.sts_subject_token_signing_algs)) || var.sts_allow_non_pqc_inbound
+    condition     = !contains([for alg in split(",", var.sts_subject_token_signing_algs) : trimspace(alg)], "RS256") || var.sts_allow_non_pqc_inbound
     error_message = "sts_allow_non_pqc_inbound must be true when sts_subject_token_signing_algs includes RS256."
   }
 }
