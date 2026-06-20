@@ -195,30 +195,72 @@ variable "log_format" {
 variable "target_policy_json" {
   description = "Target policy JSON using allowed_scopes/default_scopes entries."
   type        = string
+
+  validation {
+    condition = (
+      can(keys(jsondecode(var.target_policy_json))) &&
+      length(keys(jsondecode(var.target_policy_json))) > 0 &&
+      alltrue([
+        for entry in values(jsondecode(var.target_policy_json)) : (
+          can(tolist(entry.allowed_scopes)) &&
+          length(tolist(entry.allowed_scopes)) > 0 &&
+          alltrue([for scope in tolist(entry.allowed_scopes) : trimspace(tostring(scope)) != ""]) &&
+          (
+            !can(entry.default_scopes) ||
+            (
+              can(tolist(entry.default_scopes)) &&
+              alltrue([for scope in tolist(entry.default_scopes) : trimspace(tostring(scope)) != ""])
+            )
+          )
+        )
+      ])
+    )
+    error_message = "target_policy_json must be a non-empty JSON object whose entries include non-empty allowed_scopes and optional non-empty default_scopes arrays."
+  }
 }
 
 variable "obo_sts_private_key_json" {
   description = "Private STS signing JWK JSON. Provide from a secret manager or sensitive tfvars."
   type        = string
   sensitive   = true
+
+  validation {
+    condition     = trimspace(var.obo_sts_private_key_json) != "" && can(regex(".+", trimspace(tostring(jsondecode(var.obo_sts_private_key_json).kty))))
+    error_message = "obo_sts_private_key_json must be a non-empty private JWK JSON object with kty."
+  }
 }
 
 variable "actor_jwks_json" {
   description = "Public actor JWKS JSON."
   type        = string
   sensitive   = true
+
+  validation {
+    condition     = trimspace(var.actor_jwks_json) != "" && can(length(jsondecode(var.actor_jwks_json).keys)) && length(jsondecode(var.actor_jwks_json).keys) > 0
+    error_message = "actor_jwks_json must be a non-empty JWKS JSON object with at least one key."
+  }
 }
 
 variable "client_jwks_json" {
   description = "Public client JWKS JSON."
   type        = string
   sensitive   = true
+
+  validation {
+    condition     = trimspace(var.client_jwks_json) != "" && can(length(jsondecode(var.client_jwks_json).keys)) && length(jsondecode(var.client_jwks_json).keys) > 0
+    error_message = "client_jwks_json must be a non-empty JWKS JSON object with at least one key."
+  }
 }
 
 variable "idp_jwks_json" {
   description = "Public IdP JWKS JSON for offline bootstrap."
   type        = string
   sensitive   = true
+
+  validation {
+    condition     = trimspace(var.idp_jwks_json) != "" && can(length(jsondecode(var.idp_jwks_json).keys)) && length(jsondecode(var.idp_jwks_json).keys) > 0
+    error_message = "idp_jwks_json must be a non-empty JWKS JSON object with at least one key."
+  }
 }
 
 variable "ingress_host" {
@@ -231,4 +273,9 @@ variable "ingress_tls_secret_name" {
   description = "TLS secret for ingress_host."
   type        = string
   default     = "qumint-sts-tls"
+
+  validation {
+    condition     = var.ingress_host == "" || trimspace(var.ingress_tls_secret_name) != ""
+    error_message = "ingress_tls_secret_name must be non-empty when ingress_host is set."
+  }
 }
