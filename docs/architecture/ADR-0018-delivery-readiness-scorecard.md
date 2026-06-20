@@ -38,8 +38,8 @@ This scorecard answers that question in concrete terms. The scores are not about
 | Linux CLI tarball | 8 | Same as macOS, with a release archive path and local packaging validation | Clean-host install verification on Linux; explicit architecture coverage for the archive artifacts; optional package-manager path if the product wants one, but not required for 9 |
 | Docker local build | 6 | `Dockerfile`, non-root runtime, port 8888, local smoke script, runtime config mounted externally | Published registry image; multi-arch image build; image digest verification; SBOM/provenance for the image; docs that distinguish local build from published distribution |
 | GHCR published image | 2 | Container build exists, but only locally | GHCR publish workflow, signed release images, attestations, SBOMs, multi-arch publish, `docker pull`/`cosign`/digest verification docs, image tags tied to release tags |
-| Kubernetes / microservice reference | 6 | Terraform module, raw manifests, secret mounting, readiness/liveness probes, ingress TLS expectation, `replicas=1` guard | Shared replay backend; fail-closed multi-replica behavior; rollout strategy; topology spread / anti-affinity; PDB tuned to actual replica count; startup probe or equivalent stronger readiness gate; operator outputs; honest HA wording |
-| Kubernetes / production HA | 2 | A reference deployment exists, but no HA safety proof | Shared replay revocation state; replay tests across independent replicas; rollout safety; failure-mode documentation; multi-replica restore tests; no false claim that scaling is safe until the replay layer is proven |
+| Kubernetes / microservice reference | 6 | Terraform module, raw manifests, secret mounting, readiness/liveness probes, ingress TLS expectation, `replicas=1` guard | Shared replay and revocation backend; fail-closed multi-replica behavior; rollout strategy; topology spread / anti-affinity; PDB tuned to actual replica count; startup probe or equivalent stronger readiness gate; operator outputs; honest HA wording |
+| Kubernetes / production HA | 2 | A reference deployment exists, but no HA safety proof | Shared replay and revocation state; replay/revoke tests across independent replicas; rollout safety; failure-mode documentation; multi-replica restore tests; no false claim that scaling is safe until the shared-state layer is proven |
 | Windows support | 1 | No CI, no artifact, no packaging, no docs | Windows CI lane; native binary or zip artifact; shell-agnostic packaging steps; install verification on Windows; filesystem/path handling tests; platform-specific docs and support statement |
 | PyPI / Python wrapper | 2 | Issue and ADR exist only; no package surface yet | `pyproject.toml`; PyO3 binding crate; maturin wheel build/publish workflow; typed Python exceptions; import tests; wheel matrix; clear statement that Python wraps Rust, not the reverse |
 | TEE / enclave-backed deployment | 1 | No implementation or provider boundary | Provider SPI; attestation verification model; enclave key custody rules; integration tests; runtime docs; explicit supported-provider list; honest threat model and fallbacks |
@@ -53,7 +53,7 @@ These are the current issue-backed workstreams:
 | --- | --- | --- |
 | CLI archive install and verification proof | #218 | archive contents, install flow, provenance, and verification contract |
 | GHCR container publication and image provenance | #219 | local build versus published image, runtime secrets, registry provenance |
-| Kubernetes multi-replica correctness and replay safety | #223 | single-replica reference mode versus shared-state multi-replica operation |
+| Kubernetes multi-replica correctness and shared-state safety | #223/#261 | single-replica reference mode versus shared-state multi-replica operation |
 | Windows build, packaging, and CI support | #221 | Unix-first scripts versus Windows-supported delivery path |
 | PyO3/maturin wrapper and Python packaging boundary | #220 | Rust core versus Python adapter layer |
 | TEE/provider abstraction and attestation model | #222 | ordinary runtime versus attested key-custody provider |
@@ -107,7 +107,7 @@ To reach 9, the registry path needs:
 
 To reach 9, the deployment path needs:
 
-1. a shared replay backend with fail-closed semantics
+1. shared replay and revocation backends with fail-closed semantics
 2. a rollout strategy that does not create transient split-brain behavior
 3. anti-affinity or topology spread to keep replicas from co-locating
 4. a sane PDB keyed to the actual replica strategy

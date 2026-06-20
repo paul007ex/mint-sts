@@ -17,7 +17,8 @@ The manifests keep runtime configuration and key material outside the image:
 - readiness probes call `/readyz` and liveness probes call `/livez`.
 
 The raw manifests intentionally set `replicas: 1`. Multi-replica deployments need
-a shared replay backend such as PR #63 before replay is correct across replicas.
+shared replay and revocation state before replay and revoke/introspect behavior
+are correct across replicas.
 The raw manifests use the file-backed STS signing key path; external key custody
 requires a provider-boundary implementation such as PR #64 plus a concrete
 production provider.

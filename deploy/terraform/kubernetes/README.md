@@ -6,7 +6,8 @@ the image.
 
 Current safety scope:
 
-- `replicas` defaults to `1` until a shared replay backend is merged and enabled.
+- `replicas` defaults to `1` until shared replay and revocation state are merged,
+  enabled, and proven across replicas.
 - signing uses the file-backed STS private JWK path unless an external signer PR is
   merged and configured separately.
 - ingress TLS is expected at the cluster edge; the Pod binds HTTP only inside the

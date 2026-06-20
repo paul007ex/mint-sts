@@ -23,7 +23,8 @@ The current repository already contains pieces of this matrix:
 - `.github/workflows/release.yml` packages Linux and macOS archives
 - `Dockerfile` provides a local container build path
 - `deploy/terraform/kubernetes/` provides a reference Kubernetes deployment
-- `docs/operations/cloud-roadmap.md` tracks KMS/HSM, shared replay, and deploy work
+- `docs/operations/cloud-roadmap.md` tracks KMS/HSM, shared replay/revocation
+  state, and deploy work
 - `docs/architecture/ADR-0011-compliance-and-distribution.md` covers compliance and broad distribution policy
 
 What is missing is an explicit, audience-oriented decision about which delivery path is canonical for which user type, and which channels are deferred or follow-on work.

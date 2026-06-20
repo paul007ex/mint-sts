@@ -90,7 +90,7 @@ KMS/HSM-backed custody is not shipped yet; track it in #43.
 | Scoped token leak | Treat as valid until `exp`; rotate downstream authorization if needed. | Search by safe token fingerprint or decoded non-secret claims, not raw token text. |
 | Actor key compromise | Remove the actor key from `ACTOR_JWKS_FILE`, rotate actor credential, restart/reload deployment, and invalidate affected actor assertions by `jti` horizon. | Review actor audit trail and target policy. |
 | STS signing key compromise | Rotate STS signing key immediately, remove compromised public key from `/jwks` after emergency decision, and notify resource servers. | Consider rejecting tokens signed by the compromised `kid` at resource servers. |
-| Replay backend exhaustion | Fail closed, scale capacity, investigate replay volume. | Multi-replica shared replay remains #44. |
+| Replay/revocation backend exhaustion | Fail closed, scale capacity, investigate replay or revocation volume. | Multi-replica shared state remains #261/#262. |
 | IdP JWKS outage | Do not disable verification. Use cached or mounted JWKS only if that is already configured and trusted. | Restore discovery/JWKS path and rerun real-tenant live acceptance. |
 
 ## Evidence Handling

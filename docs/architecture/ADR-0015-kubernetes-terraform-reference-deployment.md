@@ -22,11 +22,11 @@ The current docs correctly describe this as a reference deployment, not a produc
 
 ## Decision
 
-Keep Kubernetes/Terraform as the honest reference deployment for microservice operators, and do not imply multi-replica safety until shared replay and related safety controls are real.
+Keep Kubernetes/Terraform as the honest reference deployment for microservice operators, and do not imply multi-replica safety until shared replay, shared revocation, and related safety controls are real.
 
 ### Required characteristics
 
-1. `replicas` stays at `1` until shared replay is implemented and proven.
+1. `replicas` stays at `1` until shared replay and revocation are implemented and proven.
 2. Secrets remain external to the image.
 3. The module must show explicit runtime config injection.
 4. Readiness and liveness checks must remain separate and meaningful.
@@ -36,7 +36,8 @@ Keep Kubernetes/Terraform as the honest reference deployment for microservice op
 ### Current scope
 
 - Reference deployment is in scope now.
-- Production HA claims are out of scope until shared replay and rollout safety are implemented.
+- Production HA claims are out of scope until shared replay, shared revocation,
+  and rollout safety are implemented.
 - Helm is separate from this ADR.
 - Cloud-managed service offerings are separate from this ADR.
 
@@ -58,3 +59,4 @@ This ADR is satisfied when the module validates cleanly, the docs describe it as
 - `docs/operations/cloud-roadmap.md`
 - issue #42
 - issue #44
+- issue #261
