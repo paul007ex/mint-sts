@@ -1,5 +1,10 @@
 use super::*;
 
+#[path = "exchange/gates.rs"]
+mod gates;
+
+use gates::apply_common_gates;
+
 pub(crate) async fn introspect(
     headers: HeaderMap,
     State(state): State<HttpState>,
@@ -694,63 +699,6 @@ fn verify_actor_token(
         },
     )
     .map_err(|err| HttpError::invalid_client(err.message))
-}
-
-fn validate_actor_identity(
-    state: &HttpState,
-    actor_claims: &AssertionClaims,
-) -> Result<(), HttpError> {
-    if !state.config.actor_ids.contains(&actor_claims.sub) {
-        return Err(HttpError::invalid_client(format!(
-            "actor identity {:?} not permitted",
-            actor_claims.sub
-        )));
-    }
-    if actor_claims.iss != actor_claims.sub {
-        return Err(HttpError::invalid_client("actor_token iss and sub must match"));
-    }
-    Ok(())
-}
-
-/// Apply exchange-wide authorization gates shared by delegation and impersonation.
-///
-/// This keeps path-specific policy checks in the route handlers while making the
-/// RFC 8693 subject-authorized-actor check run through one helper on both paths.
-fn apply_common_gates(
-    state: &HttpState,
-    exchange: &VerifiedExchange,
-    acting_party: &AssertionClaims,
-    mode: EffectiveExchangeMode,
-) -> Result<(), HttpError> {
-    if mode == EffectiveExchangeMode::Delegation {
-        validate_actor_identity(state, acting_party)?;
-    }
-    gate_may_act(&exchange.subject_claims, acting_party)?;
-    Ok(())
-}
-
-fn gate_may_act(
-    subject_claims: &SubjectTokenClaims,
-    actor_claims: &AssertionClaims,
-) -> Result<(), HttpError> {
-    let Some(may_act) = &subject_claims.may_act else {
-        return Ok(());
-    };
-    let Some(may_act) = may_act.as_object() else {
-        return Err(HttpError::invalid_request("may_act must be a JSON object"));
-    };
-    if may_act.is_empty() {
-        return Err(HttpError::invalid_request("may_act present but empty: no actor authorized"));
-    }
-    if may_act.get("sub").and_then(|value| value.as_str()) != Some(actor_claims.sub.as_str()) {
-        return Err(HttpError::invalid_request("may_act does not authorize this actor"));
-    }
-    if let Some(want_iss) = may_act.get("iss")
-        && want_iss.as_str() != Some(actor_claims.iss.as_str())
-    {
-        return Err(HttpError::invalid_request("may_act issuer does not match this actor"));
-    }
-    Ok(())
 }
 
 pub(crate) fn resolve_target_for_request(

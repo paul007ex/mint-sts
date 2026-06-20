@@ -12,7 +12,7 @@ Mints narrowed, scoped OBO tokens with `act` delegation claim. PQC-first (ML-DSA
 - `sts-verify` - trust anchors, issuer verification, client/actor assertion checks
 - `sts-replay` - jti replay state and sender-constraining replay keys
 - `sts-config` - configuration and bootstrap
-- `sts-http` - `/token`, `/introspect`, `/revoke`, `/jwks`, discovery, protected-resource metadata, and error mapping
+- `sts-http` - `/token`, `/introspect`, `/revoke`, `/jwks`, authorization-server discovery, health/readiness, optional metrics, and error mapping
 - `qumint-sts-cli` - rotation, smoke, RFC 8693 exchange, token verification, and ops helpers
 
 ## Parity rule
