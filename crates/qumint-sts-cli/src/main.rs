@@ -15,8 +15,8 @@ mod util;
 
 #[allow(unused_imports)]
 pub(crate) use commands::{
-    generate_dpop_key, generate_pqc_key, inspect_pqc_key, render_canary_config_status,
-    render_canary_config_status_from_env, rotate_pqc_key, run_pqc_preflight, run_smoke,
+    generate_dpop_key, generate_pqc_key, inspect_pqc_key, rotate_pqc_key, run_pqc_preflight,
+    run_smoke,
 };
 #[allow(unused_imports)]
 pub(crate) use exchange::{run_exchange, verify_token};
@@ -54,11 +54,6 @@ enum Command {
     BootstrapCheck,
     /// Run a local startup smoke check without hidden network access by default.
     Smoke(SmokeArgs),
-    /// Inspect live-canary configuration without printing configured values.
-    Canary {
-        #[command(subcommand)]
-        command: CanaryCommand,
-    },
     /// Inspect public JWKS documents without printing private key material.
     Jwks {
         #[command(subcommand)]
@@ -93,12 +88,6 @@ struct SmokeArgs {
     /// Allow IdP JWKS retrieval over the network during bootstrap.
     #[arg(long)]
     allow_network: bool,
-}
-
-#[derive(Debug, Subcommand)]
-enum CanaryCommand {
-    /// Check required CANARY_* names and report only names/status.
-    CheckConfig,
 }
 
 #[derive(Debug, Subcommand)]
@@ -356,9 +345,6 @@ async fn run(cli: Cli) -> Result<String, CliError> {
             Ok("bootstrap_status=ok\n".to_string())
         }
         Command::Smoke(args) => run_smoke(args).await,
-        Command::Canary { command } => match command {
-            CanaryCommand::CheckConfig => Ok(render_canary_config_status_from_env()),
-        },
         Command::Jwks { command } => match command {
             JwksCommand::Inspect(args) => inspect_file(&args.file, InspectMode::Jwks),
         },

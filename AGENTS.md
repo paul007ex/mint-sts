@@ -12,7 +12,7 @@ small, explicit, and layered. The initial crates are:
 - `sts-jose` for JOSE/JWK/JWKS and signing backend selection
 - `sts-config` for env parsing and resolved startup config
 - `sts-http` for `/token`, `/jwks`, discovery, and error mapping
-- `qumint-sts-cli` for ops/rotation/canary helpers
+- `qumint-sts-cli` for ops, rotation, smoke, exchange, and token-verification helpers
 
 Do not mirror the Python tree one-for-one unless the boundary is actually useful in Rust.
 Prefer small crates with explicit ownership and clear dependency direction.
@@ -40,17 +40,18 @@ release gates, add `--strict-supply-chain`; that mode requires `cargo-audit`,
 Use `scripts/install_supply_chain_tools.sh` to install the pinned local/CI tool
 versions.
 
-For live tenant/MCP evidence, run `python3 scripts/real_tenant_endpoint_loop.py`.
-Use `--mcp-call-mode fastmcp --require-mcp` when proving Claude/MCP client calls
-through the configured `.mcp.json` gateway URLs. Use
-`--mcp-url-set obo-lab-direct` only for the owned-server pattern where the MCP
-servers validate the real Okta user token directly; keep gateway failures tracked
-separately.
-This loop must use a configured real Okta issuer such as `CANARY_IDP_ISSUER` or
-`OKTA_ISSUER`; `example.com`, `issuer.example`, `sts.example`, and `*.example.*`
-are fixture-only and must not be accepted as live proof. Redact bearer tokens,
-subject tokens, assertions, private keys, Authorization headers, and raw replay
-identifiers from logs and issue comments.
+**MUST CONNECT TO REAL TENANT** for live tenant, MCP, resource-server, or
+release-readiness evidence. Use a real configured issuer such as `OKTA_ISSUER`,
+a real authenticated subject token, real MCP/resource-server endpoints, and real
+STS `/token` calls. Synthetic issuers, generated subject tokens, fabricated MCP
+servers, and self-contained canary flows must not be accepted as product proof.
+Interactive reauthentication is allowed and preferred over weak proof. If a live
+token is missing, expired, near expiry, or wrong-audience, stop and reauth
+instead of substituting a fixture. Deterministic unit/contract fixtures are for
+parser, policy, and negative-path coverage only; never present them as
+customer-flow or release-readiness evidence.
+Redact bearer tokens, subject tokens, assertions, private keys, Authorization
+headers, and raw replay identifiers from logs and issue comments.
 
 ## Coding Style & Naming Conventions
 

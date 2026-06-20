@@ -6,10 +6,8 @@ use crate::exchange::write_new_secret_text;
 use crate::util::{sanitize_path, sha256_hex_prefix};
 use crate::{CliError, DpopKeyGenerateArgs, SmokeArgs};
 
-mod canary;
 mod pqc;
 
-pub(crate) use canary::{render_canary_config_status, render_canary_config_status_from_env};
 pub(crate) use pqc::{generate_pqc_key, inspect_pqc_key, rotate_pqc_key, run_pqc_preflight};
 
 pub(crate) async fn run_smoke(args: SmokeArgs) -> Result<String, CliError> {

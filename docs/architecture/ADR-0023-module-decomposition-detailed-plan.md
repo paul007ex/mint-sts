@@ -328,7 +328,7 @@ After each: `cargo test --workspace` = 258, clippy clean, CLI builds.
 ## 4. Phase 3 — remaining large modules (sketch, detail deferred to own ADRs)
 
 - **`qumint-sts-cli/src/main.rs`** → `main.rs` (clap `Command` L37 + dispatch only)
-  + `commands/{jwks,key,pqc,dpop,token,exchange,serve,smoke,canary,bootstrap_check}.rs`.
+  + `commands/{jwks,key,pqc,dpop,token,exchange,serve,smoke,bootstrap_check}.rs`.
   The 11 arg structs (L79-287) move next to their command. `run_pqc_preflight`
   L398 → `commands/pqc.rs`. This is the largest Phase-3 item; gets its own ADR
   with the same fn-level table as §3.2.

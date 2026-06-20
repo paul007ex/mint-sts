@@ -758,36 +758,6 @@ async fn exchange_oauth_error_is_redacted_and_returns_runtime_error() -> TestRes
 }
 
 #[test]
-fn canary_check_config_reports_missing_names_without_values() {
-    let output = render_canary_config_status(|name| name == "CANARY_IDP_ISSUER");
-
-    assert!(output.contains("canary_status=not_configured"));
-    assert!(output.contains("CANARY_STS_BASE_URL"));
-    assert!(output.contains("CANARY_SUBJECT_TOKEN or CANARY_SUBJECT_TOKEN_FILE"));
-    assert!(!output.contains("https://"));
-}
-
-#[test]
-fn canary_check_config_reports_configured_without_values() {
-    let present: BTreeSet<&str> = [
-        "CANARY_STS_BASE_URL",
-        "CANARY_IDP_ISSUER",
-        "CANARY_EXPECTED_SUBJECT_AUD",
-        "CANARY_TARGET_AUDIENCE",
-        "CANARY_TARGET_SCOPE",
-        "CANARY_ACTOR_ID",
-        "CANARY_SUBJECT_TOKEN_FILE",
-        "CANARY_ACTOR_PRIVATE_JWK_FILE",
-    ]
-    .into_iter()
-    .collect();
-
-    let output = render_canary_config_status(|name| present.contains(name));
-
-    assert_eq!(output, "canary_status=configured\nnetwork=disabled\n");
-}
-
-#[test]
 fn jwks_inspection_rejects_non_public_key_material_without_printing_value() {
     let raw = format!(
         r#"{{"keys":[{{"kty":"RSA","kid":"public","n":"AQAB","e":"AQAB","{}":""}}]}}"#,

@@ -9,12 +9,12 @@ deterministic Rust tests.
 | obo-lab source | Useful scenario | Rust status | Next action |
 | --- | --- | --- | --- |
 | `tests/adversarial_probes.py` | malformed grants, missing fields, broad-token misuse, invalid actor proof | Mostly covered by `sts-http` form, actor, target, replay, and DPoP contract tests | Add narrow tests only for any probe not already represented in the ledger. |
-| `tests/flow_e2e.py` | end-to-end subject token to scoped token flow | Covered offline by `crates/sts-http/tests/http_contract.rs` and live by `scripts/live_rust_sts_canary.py` when configured | Keep deterministic tests offline; use live canary only for configured real tenant proof. |
+| `tests/flow_e2e.py` | end-to-end subject token to scoped token flow | Covered offline by `crates/sts-http/tests/http_contract.rs`; live evidence must come from a real tenant and real MCP/resource-server run outside fixture tests | Keep deterministic tests offline and label them non-readiness evidence. |
 | `tests/fleet_test.py` | multiple MCP servers/tools and audience isolation | Partially covered by target/audience tests | Add a future multi-target contract test if it proves target isolation better than existing single-target cases. |
 | `tests/test_sts_gates.py` | STS gate ordering and rejection paths | Covered by ledger rows for signature, audience, actor binding, `may_act`, target, downscope, replay, and late replay burn prevention | Keep as parity reference. |
 | `tests/test_stress.py` | edge cases and regression pressure | Covered in part by RFC empty-form, issuer, DPoP, and replay tests | Mine only current gaps into focused issues; avoid synthetic volume without new assertions. |
 | `tools/jwt_inspect.py` | safe claim inspection | Rust CLI has redacted `exchange`, `jwks inspect`, and `key inspect` | Future CLI enhancement only if users need standalone JWT inspect. |
-| `tools/walk.py` | scripted walkthrough | Rust equivalent is README plus `qumint-sts-cli` commands and live canary script | Convert into docs/examples after product docs settle. |
+| `tools/walk.py` | scripted walkthrough | Rust equivalent is README plus `qumint-sts-cli` commands | Convert into docs/examples after product docs settle. |
 
 ## Already Covered Rust Contract Areas
 
@@ -32,7 +32,7 @@ deterministic Rust tests.
 | DPoP binding and replay | `contract_dpop_*` tests |
 | Replay burn ordering | `contract_client_assertion_jti_is_not_burned_by_late_target_failure` |
 | Clean error mapping | `contract_token_errors_are_oauth_json_and_no_store` and signing failure test |
-| Live real-tenant process proof | `scripts/live_rust_sts_canary.py --require-live` when configured |
+| Live real-tenant proof | **MUST CONNECT TO REAL TENANT**: real issuer, real authenticated subject token, real MCP/resource-server endpoint, and real STS `/token` call. |
 
 ## Follow-Up Issues To File Only If Gaps Are Reproduced
 

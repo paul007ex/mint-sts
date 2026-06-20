@@ -15,7 +15,7 @@ The current Rust STS architecture is already moving in the right direction:
 - `sts-core` owns exchange policy and claim shaping
 - `sts-jose`, `sts-verify`, `sts-dpop`, `sts-replay`, and `sts-config` own the reusable protocol mechanics
 - `sts-http` is being reduced toward a thin HTTP gateway
-- `qumint-sts-cli` is the operator / rotation / smoke / canary surface
+- `qumint-sts-cli` is the operator / rotation / smoke / exchange / token-verification surface
 
 That split is good, but it is not the whole product boundary we need.
 
@@ -163,4 +163,3 @@ where every integration concern lands.
 - issue #221
 - issue #222
 - issue #223
-

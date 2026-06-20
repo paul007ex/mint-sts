@@ -16,14 +16,19 @@ qumint-sts smoke
 ```
 
 Use `qumint-sts smoke --allow-network` only when live IdP JWKS retrieval is intentional.
-For a configured real tenant, run:
 
-```bash
-python3 scripts/live_rust_sts_canary.py --require-live
-```
+**MUST CONNECT TO REAL TENANT** for live deployment evidence. Production
+readiness proof must use a real configured issuer, a real authenticated subject
+token, real resource-server or MCP endpoints, and real STS `/token` calls.
+Synthetic issuers, generated subject tokens, fabricated resource servers, and
+self-contained canary flows are not acceptable production evidence. Redact
+bearer tokens, assertions, private keys, DPoP proofs, Authorization headers, and
+raw replay identifiers.
 
-The canary must redact bearer tokens, assertions, private keys, DPoP proofs,
-Authorization headers, and raw replay identifiers.
+Interactive reauthentication is acceptable for this security component. If a
+subject token is missing, expired, near expiry, or wrong-audience, stop and
+reauthenticate the user. Do not use fixture tokens, generated tenants, or local
+substitute services to keep a production-readiness run moving.
 
 ## Required Startup Invariants
 
@@ -85,7 +90,7 @@ KMS/HSM-backed custody is not shipped yet; track it in #43.
 | Actor key compromise | Remove the actor key from `ACTOR_JWKS_FILE`, rotate actor credential, restart/reload deployment, and invalidate affected actor assertions by `jti` horizon. | Review actor audit trail and target policy. |
 | STS signing key compromise | Rotate STS signing key immediately, remove compromised public key from `/jwks` after emergency decision, and notify resource servers. | Consider rejecting tokens signed by the compromised `kid` at resource servers. |
 | Replay backend exhaustion | Fail closed, scale capacity, investigate replay volume. | Multi-replica shared replay remains #44. |
-| IdP JWKS outage | Do not disable verification. Use cached or mounted JWKS only if that is already configured and trusted. | Restore discovery/JWKS path and run canary. |
+| IdP JWKS outage | Do not disable verification. Use cached or mounted JWKS only if that is already configured and trusted. | Restore discovery/JWKS path and rerun real-tenant live acceptance. |
 
 ## Evidence Handling
 

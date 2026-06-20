@@ -13,7 +13,7 @@ Mints narrowed, scoped OBO tokens with `act` delegation claim. PQC-first (ML-DSA
 - `sts-replay` - jti replay state and sender-constraining replay keys
 - `sts-config` - configuration and bootstrap
 - `sts-http` - `/token`, `/introspect`, `/revoke`, `/jwks`, discovery, protected-resource metadata, and error mapping
-- `qumint-sts-cli` - rotation, canary, smoke, and ops helpers
+- `qumint-sts-cli` - rotation, smoke, RFC 8693 exchange, token verification, and ops helpers
 
 ## Parity rule
 
@@ -299,7 +299,6 @@ one STS replica on the default in-memory backend.
 ```bash
 cargo run -p qumint-sts-cli -- smoke
 cargo run -p qumint-sts-cli -- smoke --allow-network
-cargo run -p qumint-sts-cli -- canary check-config
 cargo run -p qumint-sts-cli -- jwks inspect --file public_jwks.json
 cargo run -p qumint-sts-cli -- key inspect --file public_jwk.json
 cargo run -p qumint-sts-cli -- key rotate --dry-run \
@@ -322,9 +321,8 @@ cargo run -p qumint-sts-cli -- exchange \
 
 `smoke` runs the same startup bootstrap path as the server, but defaults to
 offline mode and requires `IDP_JWKS_FILE`; pass `--allow-network` only when live
-IdP JWKS retrieval is intentional. `canary check-config` reports only missing
-`CANARY_*` names. Key and JWKS inspection print public metadata only and refuse
-private or symmetric JWK input.
+IdP JWKS retrieval is intentional. Key and JWKS inspection print public metadata
+only and refuse private or symmetric JWK input.
 
 `exchange` is a safe RFC 8693 token-exchange client for the Rust STS. It posts
 `application/x-www-form-urlencoded` to `/token`, reads subject, actor, and
@@ -386,7 +384,6 @@ Release validation currently uses:
 cargo fmt --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
-python3 scripts/live_rust_sts_canary.py --self-test-redaction
 scripts/package_release.sh
 shasum -a 256 -c dist/SHA256SUMS
 docker build -t qumint-sts:local .
@@ -400,30 +397,23 @@ such as `sts-core` to exist in the crates.io index after Cargo prepares local
 `path` dependencies for publication. That is not the current release model and
 remains out of scope until a crates.io publishing milestone is opened.
 
-When real Okta inputs are configured locally, the live Rust process canary proves
-the customer flow without printing tokens:
+## Live Acceptance Evidence
 
-```bash
-python3 scripts/live_rust_sts_canary.py --require-live
-python3 scripts/live_rust_sts_canary.py --pqc --require-live
-```
+**MUST CONNECT TO REAL TENANT.**
 
-The canary builds or reuses `target/debug/qumint-sts-cli`, starts a fresh
-`qumint-sts-cli serve` on a random loopback port, fetches public Okta JWKS into a
-temporary file, generates an ephemeral actor key/JWKS for that process, performs
-Bearer and DPoP token exchange, verifies minted JWTs against the Rust `/jwks`,
-and confirms DPoP replay rejection. When run without `--pqc`, the canary
-intentionally sets explicit RS256 compatibility values to preserve the
-Python-oracle classical smoke path. In `--pqc` mode it generates a temporary
-ML-DSA STS signing key, starts the server with the PQC runtime defaults, and
-requires `signing_alg_selected=ML-DSA-65` with `pqc_fallback=false`.
-`--prove-mcp --require-mcp` additionally mints and
-verifies one token per configured MCP server, then calls the FastMCP tools. By
-default the MCP inbound call uses the original Okta subject token, which matches
-the current configured gateway/backend contract. Use
-`--mcp-token-source sts-issued` only for explicit interop or negative testing
-against a resource server that is expected to accept STS-issued delegated tokens
-at its own edge.
+Release/readiness evidence for identity, MCP, resource-server, or customer-flow
+claims must use a real configured tenant such as Okta, a real subject login, real
+resource servers, and real STS `/token` calls. Synthetic issuers, generated
+tenants, locally fabricated subject tokens, and self-contained "canary" flows are
+not acceptable release evidence for this secure token exchange product.
+
+Interactive reauthentication is acceptable and expected for this security
+component. If the subject token is absent, expired, near expiry, or scoped to the
+wrong audience, the live acceptance run must stop and require a fresh login
+rather than substituting a fixture token. Unit and contract tests may use
+deterministic fixtures only to prove parser, policy, and negative-path behavior;
+they must not be described as customer-flow, live-tenant, or release-readiness
+proof.
 
 ## License
 
