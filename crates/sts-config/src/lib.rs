@@ -230,6 +230,8 @@ pub struct RuntimeConfig {
     pub allow_non_pqc_inbound: bool,
     /// Actor/client assertion JWS algorithms accepted by the verifier.
     pub inbound_assertion_algs: Vec<String>,
+    /// Subject-token JWS algorithms accepted from the configured IdP.
+    pub subject_token_signing_algs: Vec<String>,
     pub sts_signing_provider: String,
     pub sts_signing_public_jwks_file: Option<PathBuf>,
     pub mock_external_signer_key_file: Option<PathBuf>,
@@ -308,6 +310,8 @@ impl RuntimeConfig {
         let allow_non_pqc_inbound = parse_allow_non_pqc_inbound(source, inbound_pqc_preferred);
         let inbound_assertion_algs =
             parse_inbound_assertion_algs(source, inbound_pqc_preferred, allow_non_pqc_inbound)?;
+        let subject_token_signing_algs =
+            parse_subject_token_signing_algs(source, inbound_pqc_preferred, allow_non_pqc_inbound)?;
 
         Ok(Self {
             idp_issuer,
@@ -339,6 +343,7 @@ impl RuntimeConfig {
             inbound_pqc_preferred,
             allow_non_pqc_inbound,
             inbound_assertion_algs,
+            subject_token_signing_algs,
             sts_signing_provider: require_signing_provider(source)?,
             sts_signing_public_jwks_file: source
                 .get("STS_SIGNING_PUBLIC_JWKS_FILE")

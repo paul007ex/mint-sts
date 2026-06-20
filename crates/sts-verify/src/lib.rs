@@ -19,8 +19,8 @@ mod model;
 
 pub use model::{
     AssertionClaims, AssertionVerificationOptions, DiscoveryDocument,
-    LEGACY_ASSERTION_SIGNING_ALGS, SUBJECT_TOKEN_SIGNING_ALGS, SubjectTokenClaims, TrustAnchorKind,
-    TrustAnchorRef, VerificationPlan, VerifyError, VerifyErrorKind, subject_token_signing_algs,
+    LEGACY_ASSERTION_SIGNING_ALGS, SubjectTokenClaims, TrustAnchorKind, TrustAnchorRef,
+    VerificationPlan, VerifyError, VerifyErrorKind,
 };
 
 /// Validate an issuer value without making network calls.
@@ -203,10 +203,12 @@ pub fn verify_subject_token(
     jwks: &JwksDocument,
     expected_issuer: &str,
     expected_audiences: &[String],
+    allowed_algs: &[String],
     clock_skew_leeway: i64,
 ) -> Result<SubjectTokenClaims, VerifyError> {
+    let allowed = allowed_algs.iter().map(String::as_str).collect::<Vec<_>>();
     let claims: SubjectTokenClaims =
-        verify_claims_against_jwks_with_allowed_algs(token, jwks, SUBJECT_TOKEN_SIGNING_ALGS)
+        verify_claims_against_jwks_with_allowed_algs(token, jwks, &allowed)
             .map_err(map_jose_error)?
             .claims;
     let expected_issuer = validate_issuer(expected_issuer).map_err(map_verify_error)?;

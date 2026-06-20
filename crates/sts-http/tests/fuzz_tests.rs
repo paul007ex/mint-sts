@@ -54,6 +54,7 @@ fn test_http_state() -> TestResult<(HttpState, RsaJoseSigner, RsaJoseSigner)> {
         ("STS_INBOUND_PQC_PREFERRED", "false"),
         ("STS_ALLOW_NON_PQC_INBOUND", "true"),
         ("STS_INBOUND_ASSERTION_ALGS", "RS256"),
+        ("STS_SUBJECT_TOKEN_SIGNING_ALGS", "RS256"),
         (
             "TARGET_POLICY_JSON",
             r#"{"api://chat-mcp":{"allowed_scopes":["chat.read","chat.write"],"default_scopes":["chat.read"]}}"#,

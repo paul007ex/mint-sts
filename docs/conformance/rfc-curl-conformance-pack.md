@@ -15,6 +15,7 @@ export STS=http://127.0.0.1:18888
 # server env: IDP_ISSUER, IDP_JWKS_FILE, EXPECTED_SUBJECT_AUD, ACTOR_IDS/CLIENT_IDS,
 #   ACTOR_JWKS_FILE/CLIENT_JWKS_FILE, OBO_STS_KEY_FILE, OBO_STS_ISSUER=$STS,
 #   STS_SIGNING_ALG=RS256 (+ STS_ALLOW_NON_PQC=true STS_ALLOW_NON_PQC_INBOUND=true),
+#   STS_SUBJECT_TOKEN_SIGNING_ALGS=RS256, STS_INBOUND_ASSERTION_ALGS=RS256,
 #   TARGET_POLICY_JSON='{"api://obo":{"scopes":["vpn.connect","read","write"],
 #                        "accepted_token_signing_algs":["RS256"],"pqc_required":false}}'
 qumint-sts-cli serve &

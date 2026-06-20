@@ -23,31 +23,32 @@ resource "kubernetes_config_map_v1" "this" {
   }
 
   data = {
-    IDP_ISSUER                 = var.idp_issuer
-    EXPECTED_SUBJECT_AUD       = var.expected_subject_aud
-    OBO_STS_ISSUER             = var.sts_issuer
-    ACTOR_IDS                  = var.actor_ids
-    CLIENT_IDS                 = var.client_ids
-    GATEWAY_ACTOR_ID           = var.gateway_actor_id
-    STS_TOKEN_EXCHANGE_MODE    = var.token_exchange_mode
-    CLIENT_AUTH_POLICY         = var.client_auth_policy
-    STS_SIGNING_PROVIDER       = var.sts_signing_provider
-    STS_SIGNING_KID            = var.sts_signing_kid
-    STS_SIGNING_ALG            = var.sts_signing_alg
-    STS_PQC_PREFERRED          = tostring(var.sts_pqc_preferred)
-    STS_ALLOW_NON_PQC          = tostring(var.sts_allow_non_pqc)
-    STS_INBOUND_PQC_PREFERRED  = tostring(var.sts_inbound_pqc_preferred)
-    STS_ALLOW_NON_PQC_INBOUND  = tostring(var.sts_allow_non_pqc_inbound)
-    STS_INBOUND_ASSERTION_ALGS = var.sts_inbound_assertion_algs
-    STS_SECRETS_DIR            = local.sts_secret_mount
-    STS_REPLAY_BACKEND         = var.sts_replay_backend
-    STS_REVOCATION_BACKEND     = var.sts_revocation_backend
-    STS_HTTP_ADDR              = "0.0.0.0:8888"
-    ALLOW_INSECURE_HTTP_BIND   = "true"
-    STS_ENABLE_METRICS         = "true"
-    LOG_FORMAT                 = var.log_format
-    LOG_LEVEL                  = var.log_level
-    TARGET_POLICY_JSON         = var.target_policy_json
+    IDP_ISSUER                     = var.idp_issuer
+    EXPECTED_SUBJECT_AUD           = var.expected_subject_aud
+    OBO_STS_ISSUER                 = var.sts_issuer
+    ACTOR_IDS                      = var.actor_ids
+    CLIENT_IDS                     = var.client_ids
+    GATEWAY_ACTOR_ID               = var.gateway_actor_id
+    STS_TOKEN_EXCHANGE_MODE        = var.token_exchange_mode
+    CLIENT_AUTH_POLICY             = var.client_auth_policy
+    STS_SIGNING_PROVIDER           = var.sts_signing_provider
+    STS_SIGNING_KID                = var.sts_signing_kid
+    STS_SIGNING_ALG                = var.sts_signing_alg
+    STS_PQC_PREFERRED              = tostring(var.sts_pqc_preferred)
+    STS_ALLOW_NON_PQC              = tostring(var.sts_allow_non_pqc)
+    STS_INBOUND_PQC_PREFERRED      = tostring(var.sts_inbound_pqc_preferred)
+    STS_ALLOW_NON_PQC_INBOUND      = tostring(var.sts_allow_non_pqc_inbound)
+    STS_INBOUND_ASSERTION_ALGS     = var.sts_inbound_assertion_algs
+    STS_SUBJECT_TOKEN_SIGNING_ALGS = var.sts_subject_token_signing_algs
+    STS_SECRETS_DIR                = local.sts_secret_mount
+    STS_REPLAY_BACKEND             = var.sts_replay_backend
+    STS_REVOCATION_BACKEND         = var.sts_revocation_backend
+    STS_HTTP_ADDR                  = "0.0.0.0:8888"
+    ALLOW_INSECURE_HTTP_BIND       = "true"
+    STS_ENABLE_METRICS             = "true"
+    LOG_FORMAT                     = var.log_format
+    LOG_LEVEL                      = var.log_level
+    TARGET_POLICY_JSON             = var.target_policy_json
   }
 }
 

@@ -157,10 +157,4 @@ pub struct AssertionVerificationOptions<'a> {
     pub key_binding_registry: Option<&'a BTreeSet<String>>,
 }
 
-pub const SUBJECT_TOKEN_SIGNING_ALGS: &[&str] = &["RS256"];
 pub const LEGACY_ASSERTION_SIGNING_ALGS: &[&str] = &["RS256"];
-
-/// Algorithms accepted for external subject tokens such as Okta access tokens.
-pub fn subject_token_signing_algs() -> Vec<String> {
-    SUBJECT_TOKEN_SIGNING_ALGS.iter().map(|alg| (*alg).to_string()).collect()
-}

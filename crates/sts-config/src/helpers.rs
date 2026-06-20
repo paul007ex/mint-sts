@@ -327,14 +327,61 @@ pub(crate) fn parse_sts_signing_alg(source: &ConfigSource) -> Result<String, Con
             "set STS_SIGNING_ALG to RS256 or ML-DSA-65/87/44",
         ));
     };
-    if matches!(raw, "RS256" | "ML-DSA-44" | "ML-DSA-65" | "ML-DSA-87") {
-        return Ok(raw.to_string());
+    if let Some(alg) = canonical_jws_alg(raw) {
+        return Ok(alg);
     }
     Err(ConfigError::new(
         ConfigErrorKind::InvalidValue,
         Some("STS_SIGNING_ALG".to_string()),
         format!("unsupported STS_SIGNING_ALG {raw}; expected RS256 or ML-DSA-65/87/44"),
     ))
+}
+
+pub(crate) fn parse_subject_token_signing_algs(
+    source: &ConfigSource,
+    _inbound_pqc_preferred: bool,
+    allow_non_pqc_inbound: bool,
+) -> Result<Vec<String>, ConfigError> {
+    let raw = require_value(
+        source,
+        "STS_SUBJECT_TOKEN_SIGNING_ALGS",
+        "set STS_SUBJECT_TOKEN_SIGNING_ALGS to one or more subject-token JWS algorithms",
+    )?;
+    let mut algs = split_csv_vec(&raw)
+        .into_iter()
+        .map(|alg| {
+            canonical_jws_alg(&alg).ok_or_else(|| {
+                ConfigError::new(
+                    ConfigErrorKind::InvalidValue,
+                    Some("STS_SUBJECT_TOKEN_SIGNING_ALGS".to_string()),
+                    format!("unsupported subject-token signing algorithm {alg}"),
+                )
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    dedup_preserving_order(&mut algs);
+    if algs.is_empty() {
+        return Err(ConfigError::new(
+            ConfigErrorKind::InvalidValue,
+            Some("STS_SUBJECT_TOKEN_SIGNING_ALGS".to_string()),
+            "STS_SUBJECT_TOKEN_SIGNING_ALGS must contain at least one algorithm",
+        ));
+    }
+    if algs.iter().any(|alg| alg == "RS256") && !allow_non_pqc_inbound {
+        return Err(ConfigError::new(
+            ConfigErrorKind::InvalidValue,
+            Some("STS_SUBJECT_TOKEN_SIGNING_ALGS".to_string()),
+            "RS256 subject tokens require STS_ALLOW_NON_PQC_INBOUND=true",
+        ));
+    }
+    if !allow_non_pqc_inbound && !algs.iter().any(|alg| is_pqc_inbound_assertion_alg(alg)) {
+        return Err(ConfigError::new(
+            ConfigErrorKind::InvalidValue,
+            Some("STS_SUBJECT_TOKEN_SIGNING_ALGS".to_string()),
+            "non-PQC subject tokens are disabled, but no PQC subject-token algorithm is configured",
+        ));
+    }
+    Ok(algs)
 }
 
 pub(crate) fn parse_allow_non_pqc_inbound(
@@ -370,15 +417,17 @@ pub(crate) fn parse_inbound_assertion_algs(
             "STS_INBOUND_ASSERTION_ALGS must contain at least one algorithm",
         ));
     }
-    for alg in &algs {
-        if !is_supported_inbound_assertion_alg(alg) {
+    for alg in &mut algs {
+        let Some(canonical) = canonical_jws_alg(alg) else {
             return Err(ConfigError::new(
                 ConfigErrorKind::InvalidValue,
                 Some("STS_INBOUND_ASSERTION_ALGS".to_string()),
                 format!("unsupported inbound assertion signing algorithm {alg}"),
             ));
-        }
+        };
+        *alg = canonical;
     }
+    dedup_preserving_order(&mut algs);
     if algs.iter().any(|alg| alg == "RS256") && !allow_non_pqc_inbound {
         return Err(ConfigError::new(
             ConfigErrorKind::InvalidValue,
@@ -396,12 +445,20 @@ pub(crate) fn parse_inbound_assertion_algs(
     Ok(algs)
 }
 
-pub(crate) fn is_supported_inbound_assertion_alg(alg: &str) -> bool {
-    alg == "RS256" || is_pqc_inbound_assertion_alg(alg)
-}
-
 pub(crate) fn is_pqc_inbound_assertion_alg(alg: &str) -> bool {
     matches!(alg, "ML-DSA-44" | "ML-DSA-65" | "ML-DSA-87")
+}
+
+fn canonical_jws_alg(raw: &str) -> Option<String> {
+    let normalized =
+        raw.trim().replace(['_', ' '], "-").to_ascii_uppercase().replace("MLDSA", "ML-DSA");
+    match normalized.as_str() {
+        "RS256" | "CLASSICAL" => Some("RS256".to_string()),
+        "ML-DSA-44" | "ML-DSA44" => Some("ML-DSA-44".to_string()),
+        "ML-DSA-65" | "ML-DSA65" | "PQC" => Some("ML-DSA-65".to_string()),
+        "ML-DSA-87" | "ML-DSA87" => Some("ML-DSA-87".to_string()),
+        _ => None,
+    }
 }
 
 pub(crate) fn dedup_preserving_order(values: &mut Vec<String>) {

@@ -112,6 +112,16 @@ variable "sts_inbound_assertion_algs" {
   }
 }
 
+variable "sts_subject_token_signing_algs" {
+  description = "Comma-separated subject-token JWS algorithms accepted from the configured IdP."
+  type        = string
+
+  validation {
+    condition     = !can(regex("(^|,)RS256(,|$)", var.sts_subject_token_signing_algs)) || var.sts_allow_non_pqc_inbound
+    error_message = "sts_allow_non_pqc_inbound must be true when sts_subject_token_signing_algs includes RS256."
+  }
+}
+
 variable "sts_signing_provider" {
   description = "Signing provider used by this reference module. The current module mounts a file-backed signing key."
   type        = string

@@ -152,6 +152,7 @@ fn bootstrap_fixture(dir: &Path) -> TestResult<BootstrapFixture> {
         ("STS_INBOUND_PQC_PREFERRED", "false".to_string()),
         ("STS_ALLOW_NON_PQC_INBOUND", "true".to_string()),
         ("STS_INBOUND_ASSERTION_ALGS", "RS256".to_string()),
+        ("STS_SUBJECT_TOKEN_SIGNING_ALGS", "RS256".to_string()),
         ("STS_REPLAY_BACKEND", "memory".to_string()),
         ("STS_REVOCATION_BACKEND", "memory".to_string()),
         ("STS_SECRETS_DIR", sts_secrets_dir.to_string_lossy().to_string()),
@@ -207,6 +208,7 @@ fn bootstrap_pairs_without_signing_key(base: &ConfigSource) -> TestResult<Vec<(S
         "STS_INBOUND_PQC_PREFERRED",
         "STS_ALLOW_NON_PQC_INBOUND",
         "STS_INBOUND_ASSERTION_ALGS",
+        "STS_SUBJECT_TOKEN_SIGNING_ALGS",
     ]
     .into_iter()
     .map(|key| {
@@ -456,6 +458,7 @@ async fn bootstrap_defaults_to_mldsa_signer() -> TestResult {
         "OBO_STS_ISSUER",
         "IDP_JWKS_FILE",
         "STS_SIGNING_ALG",
+        "STS_SUBJECT_TOKEN_SIGNING_ALGS",
     ] {
         pairs.push((
             key.to_string(),
@@ -472,6 +475,8 @@ async fn bootstrap_defaults_to_mldsa_signer() -> TestResult {
             .to_string(),
     ));
     pairs.push(("STS_SIGNING_ALG".to_string(), "ML-DSA-65".to_string()));
+    pairs.push(("STS_ALLOW_NON_PQC_INBOUND".to_string(), "true".to_string()));
+    pairs.push(("STS_INBOUND_ASSERTION_ALGS".to_string(), "ML-DSA-65".to_string()));
     pairs.push(("OBO_STS_KEY_FILE".to_string(), mldsa_key_file.display().to_string()));
     pairs.push(("ACTOR_JWKS_FILE".to_string(), inbound_assertion_jwks_file.display().to_string()));
     pairs.push(("CLIENT_JWKS_FILE".to_string(), inbound_assertion_jwks_file.display().to_string()));
@@ -482,8 +487,9 @@ async fn bootstrap_defaults_to_mldsa_signer() -> TestResult {
     assert!(config.pqc_preferred);
     assert!(!config.allow_non_pqc);
     assert!(config.inbound_pqc_preferred);
-    assert!(!config.allow_non_pqc_inbound);
+    assert!(config.allow_non_pqc_inbound);
     assert_eq!(config.inbound_assertion_algs, vec!["ML-DSA-65"]);
+    assert_eq!(config.subject_token_signing_algs, vec!["RS256"]);
 
     let state = build_state_from_source(&source).await?;
     assert_eq!(state.signer.alg(), "ML-DSA-65");
@@ -570,6 +576,10 @@ async fn bootstrap_defaults_to_mldsa_signer() -> TestResult {
     assert_eq!(
         metadata["token_endpoint_auth_signing_alg_values_supported"],
         serde_json::json!(["ML-DSA-65"])
+    );
+    assert_eq!(
+        metadata["subject_token_signing_alg_values_supported"],
+        serde_json::json!(["RS256"])
     );
     assert_eq!(
         metadata["introspection_endpoint_auth_signing_alg_values_supported"],
@@ -763,6 +773,7 @@ async fn bootstrap_rejects_non_loopback_plaintext_bind_without_opt_in() -> TestR
         "LOG_LEVEL",
         "TARGET_POLICY_JSON",
         "STS_SIGNING_ALG",
+        "STS_SUBJECT_TOKEN_SIGNING_ALGS",
     ] {
         pairs.push((
             key.to_string(),
@@ -955,6 +966,7 @@ async fn metadata_route_advertises_the_public_contract() -> TestResult {
     assert_eq!(body["jwks_uri"], "https://sts.example/jwks");
     assert_eq!(body["introspection_endpoint"], "https://sts.example/introspect");
     assert_eq!(body["revocation_endpoint"], "https://sts.example/revoke");
+    assert_eq!(body["subject_token_signing_alg_values_supported"], serde_json::json!(["RS256"]));
     assert_eq!(body["protected_resources"], serde_json::json!(["https://sts.example"]));
     assert!(body.get("response_types_supported").is_none());
     Ok(())

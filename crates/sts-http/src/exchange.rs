@@ -78,6 +78,7 @@ async fn token_inner(
         &state.subject_jwks,
         &state.config.idp_issuer,
         &expected_subject_audiences,
+        &state.config.subject_token_signing_algs,
         state.config.clock_skew_leeway,
     )
     .map_err(|err| map_subject_verify_error(&err))?;

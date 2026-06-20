@@ -24,6 +24,7 @@ fn runtime_config_source(overrides: &[(&str, &str)], omitted: &[&str]) -> Config
         ("STS_HTTP_ADDR", "127.0.0.1:8080".to_string()),
         ("LOG_LEVEL", "info".to_string()),
         ("STS_SIGNING_ALG", "ML-DSA-65".to_string()),
+        ("STS_SUBJECT_TOKEN_SIGNING_ALGS", "ML-DSA-65".to_string()),
         (
             "TARGET_POLICY_JSON",
             r#"{"api://chat-mcp":{"allowed_scopes":["chat.read"],"default_scopes":["chat.read"]}}"#
@@ -189,6 +190,7 @@ fn runtime_config_loads_a_minimal_valid_env() -> TestResult {
     assert!(cfg.inbound_pqc_preferred);
     assert!(!cfg.allow_non_pqc_inbound);
     assert_eq!(cfg.inbound_assertion_algs, vec!["ML-DSA-65"]);
+    assert_eq!(cfg.subject_token_signing_algs, vec!["ML-DSA-65"]);
     assert!(cfg.sts_signing_public_jwks_file.is_none());
     assert!(cfg.mock_external_signer_key_file.is_none());
     assert_eq!(cfg.replay_backend, ReplayBackend::Memory);
@@ -212,6 +214,59 @@ fn runtime_config_rejects_unsupported_sts_signing_alg() {
 }
 
 #[test]
+fn runtime_config_rejects_missing_subject_token_signing_algs() {
+    let source = runtime_config_source(&[], &["STS_SUBJECT_TOKEN_SIGNING_ALGS"]);
+    let err = RuntimeConfig::from_source(&source).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::MissingEnv);
+    assert_eq!(err.key.as_deref(), Some("STS_SUBJECT_TOKEN_SIGNING_ALGS"));
+}
+
+#[test]
+fn runtime_config_normalizes_subject_token_signing_alg_aliases() -> TestResult {
+    let source = runtime_config_source(
+        &[
+            ("STS_INBOUND_PQC_PREFERRED", "true"),
+            ("STS_ALLOW_NON_PQC_INBOUND", "true"),
+            ("STS_SUBJECT_TOKEN_SIGNING_ALGS", "mldsa65, ML-DSA-65,rs256"),
+        ],
+        &[],
+    );
+    let cfg = RuntimeConfig::from_source(&source)?;
+    assert_eq!(cfg.subject_token_signing_algs, vec!["ML-DSA-65", "RS256"]);
+    Ok(())
+}
+
+#[test]
+fn runtime_config_rejects_rs256_subject_tokens_without_inbound_compatibility() {
+    let source = runtime_config_source(
+        &[("STS_ALLOW_NON_PQC_INBOUND", "false"), ("STS_SUBJECT_TOKEN_SIGNING_ALGS", "RS256")],
+        &[],
+    );
+    let err = RuntimeConfig::from_source(&source).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::InvalidValue);
+    assert_eq!(err.key.as_deref(), Some("STS_SUBJECT_TOKEN_SIGNING_ALGS"));
+}
+
+#[test]
+fn runtime_config_allows_classical_subject_tokens_with_pqc_only_assertions() -> TestResult {
+    let source = runtime_config_source(
+        &[
+            ("STS_INBOUND_PQC_PREFERRED", "true"),
+            ("STS_ALLOW_NON_PQC_INBOUND", "true"),
+            ("STS_INBOUND_ASSERTION_ALGS", "ML-DSA-65"),
+            ("STS_SUBJECT_TOKEN_SIGNING_ALGS", "RS256"),
+        ],
+        &[],
+    );
+    let cfg = RuntimeConfig::from_source(&source)?;
+    assert!(cfg.inbound_pqc_preferred);
+    assert!(cfg.allow_non_pqc_inbound);
+    assert_eq!(cfg.inbound_assertion_algs, vec!["ML-DSA-65"]);
+    assert_eq!(cfg.subject_token_signing_algs, vec!["RS256"]);
+    Ok(())
+}
+
+#[test]
 fn runtime_config_allows_explicit_classical_compatibility_override() -> TestResult {
     let source = runtime_config_source(
         &[
@@ -221,6 +276,7 @@ fn runtime_config_allows_explicit_classical_compatibility_override() -> TestResu
             ("STS_INBOUND_PQC_PREFERRED", "false"),
             ("STS_ALLOW_NON_PQC_INBOUND", "true"),
             ("STS_INBOUND_ASSERTION_ALGS", "RS256"),
+            ("STS_SUBJECT_TOKEN_SIGNING_ALGS", "RS256"),
         ],
         &[],
     );
@@ -231,6 +287,7 @@ fn runtime_config_allows_explicit_classical_compatibility_override() -> TestResu
     assert!(!cfg.inbound_pqc_preferred);
     assert!(cfg.allow_non_pqc_inbound);
     assert_eq!(cfg.inbound_assertion_algs, vec!["RS256"]);
+    assert_eq!(cfg.subject_token_signing_algs, vec!["RS256"]);
     Ok(())
 }
 
@@ -263,6 +320,7 @@ fn runtime_config_parses_pqc_inbound_assertion_policy() -> TestResult {
         &[
             ("STS_ALLOW_NON_PQC_INBOUND", "true"),
             ("STS_INBOUND_ASSERTION_ALGS", "ML-DSA-65,RS256,ML-DSA-65"),
+            ("STS_SUBJECT_TOKEN_SIGNING_ALGS", "ML-DSA-65,RS256"),
         ],
         &[],
     );
@@ -270,6 +328,7 @@ fn runtime_config_parses_pqc_inbound_assertion_policy() -> TestResult {
     assert!(cfg.inbound_pqc_preferred);
     assert!(cfg.allow_non_pqc_inbound);
     assert_eq!(cfg.inbound_assertion_algs, vec!["ML-DSA-65", "RS256"]);
+    assert_eq!(cfg.subject_token_signing_algs, vec!["ML-DSA-65", "RS256"]);
     Ok(())
 }
 

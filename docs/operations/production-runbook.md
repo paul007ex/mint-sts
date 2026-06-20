@@ -36,6 +36,7 @@ substitute services to keep a production-readiness run moving.
 | --- | --- |
 | `IDP_ISSUER` or `OKTA_ISSUER` is set | Pins the subject-token issuer. |
 | `EXPECTED_SUBJECT_AUD` is set | Prevents audience confusion with user tokens minted for another resource. |
+| `STS_SUBJECT_TOKEN_SIGNING_ALGS` is set | Pins the JWS algorithms accepted for IdP subject tokens. |
 | `OBO_STS_ISSUER` is the public HTTPS issuer, or loopback HTTP for dev | Metadata, token `iss`, and client assertion audiences depend on exact issuer identity. |
 | `ACTOR_IDS` or `GATEWAY_ACTOR_ID` is set | Defines which actors may delegate. |
 | `ACTOR_JWKS_FILE` and, when separate, `CLIENT_JWKS_FILE` are mounted read-only | Trust anchors must not be writable by the runtime process. |

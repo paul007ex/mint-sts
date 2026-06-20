@@ -42,6 +42,7 @@ terraform -chdir=deploy/terraform/kubernetes plan \
   -var='sts_inbound_pqc_preferred=false' \
   -var='sts_allow_non_pqc_inbound=true' \
   -var='sts_inbound_assertion_algs=RS256' \
+  -var='sts_subject_token_signing_algs=RS256' \
   -var='token_exchange_mode=delegation' \
   -var='client_auth_policy=auto' \
   -var='sts_replay_backend=memory' \

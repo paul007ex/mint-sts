@@ -50,6 +50,7 @@ the Rust repo has copied every Python document.
 | Signing key | `OBO_STS_KEY_FILE` | File-backed RFC 9964 AKP ML-DSA default; explicit RS256 compatibility and KMS/HSM tracked separately in #43. |
 | PQC signing policy | `STS_PQC_PREFERRED`, `STS_ALLOW_NON_PQC`, `STS_PQC_PREFERRED_ALGS`, target `accepted_token_signing_algs`, target `pqc_required` | Product policy only; not OAuth-standard client negotiation. |
 | PQC inbound assertion policy | `STS_INBOUND_PQC_PREFERRED`, `STS_ALLOW_NON_PQC_INBOUND`, `STS_INBOUND_ASSERTION_ALGS` | Actor assertions and `private_key_jwt` client assertions default to `ML-DSA-65`; RS256 inbound compatibility must be explicit and metadata advertises the enforced allowlist. |
+| Subject-token signing policy | `STS_SUBJECT_TOKEN_SIGNING_ALGS` | IdP subject-token JWS algorithms are deployment-owned and advertised separately from client/actor assertion algorithms. |
 | Replay store | `InMemoryReplayStore` by default (`STS_REPLAY_BACKEND=memory`); optional file-backed shared replay via `STS_REPLAY_BACKEND=file` + `STS_REPLAY_DIR` | Shared file-backed replay tracks multi-replica state when backed by shared POSIX/RWX storage; production HA still depends on deployment guardrails. |
 
 ## Error and Endpoint Mapping

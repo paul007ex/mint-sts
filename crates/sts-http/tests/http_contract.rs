@@ -126,6 +126,7 @@ fn test_state_with_sts_signer()
         ("STS_INBOUND_PQC_PREFERRED", "false"),
         ("STS_ALLOW_NON_PQC_INBOUND", "true"),
         ("STS_INBOUND_ASSERTION_ALGS", "RS256"),
+        ("STS_SUBJECT_TOKEN_SIGNING_ALGS", "RS256"),
         (
             "TARGET_POLICY_JSON",
             r#"{"api://chat-mcp":{"allowed_scopes":["chat.read","chat.write"],"default_scopes":["chat.read"]}}"#,
@@ -1404,6 +1405,7 @@ async fn contract_discovery_and_jwks_match_python_oracle_shape() -> TestResult {
     assert_eq!(metadata["grant_types_supported"], json!([TOKEN_EXCHANGE_GRANT_TYPE]));
     assert_eq!(metadata["token_endpoint_auth_methods_supported"], json!(["private_key_jwt"]));
     assert_eq!(metadata["token_endpoint_auth_signing_alg_values_supported"], json!(["RS256"]));
+    assert_eq!(metadata["subject_token_signing_alg_values_supported"], json!(["RS256"]));
     assert_eq!(
         metadata["introspection_endpoint_auth_methods_supported"],
         json!(["private_key_jwt"])
@@ -1867,6 +1869,7 @@ async fn rfc7009_cross_client_revoke_is_refused() {
         ("STS_INBOUND_PQC_PREFERRED", "false"),
         ("STS_ALLOW_NON_PQC_INBOUND", "true"),
         ("STS_INBOUND_ASSERTION_ALGS", "RS256"),
+        ("STS_SUBJECT_TOKEN_SIGNING_ALGS", "RS256"),
         (
             "TARGET_POLICY_JSON",
             r#"{"api://chat-mcp":{"allowed_scopes":["chat.read","chat.write"],"default_scopes":["chat.read"]}}"#,

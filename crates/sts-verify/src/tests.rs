@@ -162,10 +162,28 @@ fn subject_token_verification_round_trips_against_jwks() -> TestResult {
         &signer.public_jwks(),
         "https://issuer.example/oauth2/default",
         &[String::from("api://obo")],
+        &[String::from("RS256")],
         30,
     )?;
     assert_eq!(claims.iss, "https://issuer.example/oauth2/default");
     assert_eq!(claims.sub.as_deref(), Some("user@example.com"));
+    Ok(())
+}
+
+#[test]
+fn subject_token_verification_rejects_unconfigured_alg() -> TestResult {
+    let signer = signer()?;
+    let token = signer.sign_claims(&subject_claims())?;
+    let err = verify_subject_token(
+        &token,
+        &signer.public_jwks(),
+        "https://issuer.example/oauth2/default",
+        &[String::from("api://obo")],
+        &[String::from("ML-DSA-65")],
+        30,
+    )
+    .unwrap_err();
+    assert_eq!(err.kind, VerifyErrorKind::InvalidToken);
     Ok(())
 }
 
