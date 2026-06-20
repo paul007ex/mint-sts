@@ -106,6 +106,7 @@ impl RevocationStore for FileRevocationStore {
             .open(&path)
             .map_err(|_| revocation_store_unavailable())?;
         writeln!(file, "{exp}").map_err(|_| revocation_store_unavailable())?;
+        file.sync_all().map_err(|_| revocation_store_unavailable())?;
         Ok(())
     }
 

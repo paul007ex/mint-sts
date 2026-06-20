@@ -2,10 +2,31 @@
 
 FROM rust:1-bookworm AS builder
 
+ARG OPENSSL_35_VERSION=3.5.7
+ARG OPENSSL_35_SHA256=a8c0d28a529ca480f9f36cf5792e2cd21984552a3c8e4aa11a24aa31aeac98e8
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl make perl pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /tmp
+RUN curl -fsSLO "https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_35_VERSION}/openssl-${OPENSSL_35_VERSION}.tar.gz" \
+    && echo "${OPENSSL_35_SHA256} *openssl-${OPENSSL_35_VERSION}.tar.gz" | sha256sum -c - \
+    && tar -xzf "openssl-${OPENSSL_35_VERSION}.tar.gz" \
+    && cd "openssl-${OPENSSL_35_VERSION}" \
+    && ./config no-shared no-tests --prefix=/opt/openssl-3.5 \
+    && make -j"$(nproc)" \
+    && make install_sw
+
+ENV OPENSSL_DIR=/opt/openssl-3.5
+ENV OPENSSL_STATIC=1
+ENV PKG_CONFIG_PATH=/opt/openssl-3.5/lib64/pkgconfig:/opt/openssl-3.5/lib/pkgconfig
+ENV LD_LIBRARY_PATH=/opt/openssl-3.5/lib64:/opt/openssl-3.5/lib
+
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
-RUN cargo build --release -p sts-cli
+RUN cargo build --release -p qumint-sts-cli
 
 FROM debian:bookworm-slim AS runtime
 
@@ -15,10 +36,9 @@ RUN apt-get update \
     && groupadd --system sts \
     && useradd --system --gid sts --home-dir /nonexistent --shell /usr/sbin/nologin sts
 
-COPY --from=builder /src/target/release/sts-cli /usr/local/bin/sts-cli
+COPY --from=builder /src/target/release/qumint-sts-cli /usr/local/bin/qumint-sts-cli
 
 USER sts:sts
 EXPOSE 8888
-ENTRYPOINT ["sts-cli"]
+ENTRYPOINT ["qumint-sts-cli"]
 CMD ["serve"]
-

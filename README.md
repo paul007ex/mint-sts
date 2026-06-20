@@ -116,25 +116,10 @@ gh attestation verify qumint-sts-cli-*.spdx.json \
   --cert-identity-regex 'https://github.com/paul007ex/qumint-sts/.github/workflows/release.yml@refs/tags/.*'
 ```
 
-Homebrew users can install from the live `paul007ex/qumint-sts` tap. The
-formula downloads the hosted release archive and verifies its checksum:
-
-```bash
-brew tap paul007ex/qumint-sts
-brew install qumint-sts
-brew test qumint-sts
-```
-
-Without a separate tap step:
-
-```bash
-brew install paul007ex/qumint-sts/qumint-sts
-```
-
-Published GHCR images, `cargo-binstall`, and crates.io publication are not
-shipped in this phase. Track those as separate release follow-ups instead of
-treating local archives, hosted CLI archives, local Docker builds, or the direct
-Homebrew tap as those distribution channels.
+Published GHCR images, Homebrew, `cargo-binstall`, and crates.io publication are
+not shipped in this phase. Track those as separate release follow-ups instead of
+treating local archives, hosted CLI archives, or local Docker builds as those
+distribution channels.
 
 To build a local Docker image:
 

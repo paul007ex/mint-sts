@@ -20,7 +20,7 @@ the Rust repo has copied every Python document.
 | DPoP | Shipped for token-endpoint proof validation and minted `cnf.jkt`; resource-server proof validation is out of scope. | `crates/sts-dpop`; ledger R-107 through R-120 | Python DPoP tests |
 | PQC | Shipped as the default OpenSSL-backed ML-DSA signing path with PQC-preferred target policy, ML-DSA inbound actor/client assertion verification, and no silent downgrade. Not FIPS validated. | README; ledger R-082/R-082A/R-130; issues #72/#73/#74/#78/#131/#135 | Python PQC intent docs |
 | Metrics | Shipped opt-in `/metrics`; disabled by default. | README; ledger R-044 | Python transport docs |
-| Release artifacts | Shipped as source tags, hosted/local `qumint-sts-cli` archives, Homebrew tap, and local Docker build. | README; `.github/workflows/release.yml`; `scripts/package_release.sh` | No direct Python equivalent |
+| Release artifacts | Shipped as source tags, hosted/local `qumint-sts-cli` archives, and local Docker build. Homebrew, GHCR, `cargo-binstall`, and crates.io are not shipped in this phase. | README; `.github/workflows/release.yml`; `scripts/package_release.sh`; Dockerfile | No direct Python equivalent |
 
 ## Claims Vocabulary
 
@@ -50,7 +50,7 @@ the Rust repo has copied every Python document.
 | Signing key | `OBO_STS_KEY_FILE` | File-backed RFC 9964 AKP ML-DSA default; explicit RS256 compatibility and KMS/HSM tracked separately in #43. |
 | PQC signing policy | `STS_PQC_PREFERRED`, `STS_ALLOW_NON_PQC`, `STS_PQC_PREFERRED_ALGS`, target `accepted_token_signing_algs`, target `pqc_required` | Product policy only; not OAuth-standard client negotiation. |
 | PQC inbound assertion policy | `STS_INBOUND_PQC_PREFERRED`, `STS_ALLOW_NON_PQC_INBOUND`, `STS_INBOUND_ASSERTION_ALGS` | Actor assertions and `private_key_jwt` client assertions default to `ML-DSA-65`; RS256 inbound compatibility must be explicit and metadata advertises the enforced allowlist. |
-| Replay store | In-process `InMemoryReplayStore` | Multi-replica shared replay tracked separately in #44. |
+| Replay store | `InMemoryReplayStore` by default (`STS_REPLAY_BACKEND=memory`); optional file-backed shared replay via `STS_REPLAY_BACKEND=file` + `STS_REPLAY_DIR` | Shared file-backed replay tracks multi-replica state when backed by shared POSIX/RWX storage; production HA still depends on deployment guardrails. |
 
 ## Error and Endpoint Mapping
 
@@ -90,6 +90,7 @@ the Rust repo has copied every Python document.
 - Do not claim KMS/HSM key custody until #43 lands.
 - Do not claim JWE, ML-KEM, encrypt/decrypt endpoints, PQC key rotation, or PQC VPN
   readiness from ML-DSA sign/JWKS/verify alone.
-- Do not claim multi-replica replay safety until #44 lands.
+- Do not claim production multi-replica replay/revocation safety without shared state,
+  durability validation, and deployment guardrails.
 - Do not claim a hosted live-tenant run unless the run used configured real tenant values and
   redacted all bearer tokens and private material.

@@ -178,6 +178,7 @@ impl ReplayStore for FileReplayStore {
         match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(mut file) => {
                 writeln!(file, "{exp}").map_err(|_| replay_store_unavailable())?;
+                file.sync_all().map_err(|_| replay_store_unavailable())?;
                 Ok(())
             }
             Err(err) if err.kind() == ErrorKind::AlreadyExists => Err(ReplayError::new(

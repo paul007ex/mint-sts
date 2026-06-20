@@ -11,7 +11,7 @@ by GitHub artifact attestations in the release workflow.
 | GitHub source archive | Shipped by GitHub tag | Verify tag and source review. |
 | Hosted `qumint-sts-cli` archive | Shipped by `.github/workflows/release.yml` after tag/workflow run | Download archive, SPDX SBOM, and `SHA256SUMS`; run checksum and attestation verification. |
 | Local `qumint-sts-cli` archive | Built by `scripts/package_release.sh` | Run script and checksum verification locally; inspect generated SPDX SBOM. |
-| Homebrew formula | Downloads hosted archive and verifies checksum | `brew tap`, `brew install`, `brew test`. |
+| Homebrew formula | Not shipped in this phase | Track as a release follow-up; do not treat archive publishing as Homebrew availability. |
 | Docker image | Local build path only | `docker build` and `scripts/docker_smoke.sh`. No GHCR publication claim. |
 | crates.io packages | Out of scope | Workspace crates are `publish = false`. |
 
@@ -59,7 +59,7 @@ local artifact integrity, and use hosted attestations for release provenance.
 - Release workflows must not print bearer tokens, subject tokens, actor assertions,
   client assertions, private JWK members, DPoP proofs, Authorization headers, or real
   tenant secrets.
-- Archive contents must not include generated secrets, local `.env` files, canary
+- Archive contents must not include generated secrets, local `.env` files, live-tenant
   credentials, private keys, or `dist/` leftovers.
 - SBOM and provenance files are public artifacts and must contain package/build metadata
   only.

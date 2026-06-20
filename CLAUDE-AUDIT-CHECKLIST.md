@@ -56,14 +56,14 @@ fn test_ttl_overflow_attack() {
 ### B. Fail-Open Defaults on Crypto/Time Paths
 
 **Where to look:** 
-- `crates/sts-http/src/lib.rs` (bootstrap JWKS fetch)
-- `crates/sts-verify/src/lib.rs` (now_unix() call)
+- `crates/sts-http/src/bootstrap.rs` (subject JWKS bootstrap)
+- `crates/sts-http/src/util.rs` and `crates/sts-verify/src/lib.rs` (`unix_now()` / `now_unix()` call paths)
 - Any `.unwrap_or(default)` on clock, JWKS, or replay checks
 
 **What to check:**
-- [ ] `now_unix()` returns 0 on pre-epoch clock (silently bypasses all exp/nbf validation)
+- [ ] `unix_now()` / `now_unix()` return `i64::MAX` on pre-epoch clock (fail-closed)
 - [ ] JWKS fetched once at startup, never refreshed (IdP key rotation causes outage)
-- [ ] No `.sync_all()` after replay store writes (crash loses durability, enables replay)
+- [ ] File-backed replay/revocation writes call `.sync_all()` before returning success
 - [ ] Any `unwrap_or(empty_list)`, `unwrap_or(0)`, `unwrap_or(true)` on trust paths
 - [ ] Fix: return `Err`, don't accept with a permissive default
 
@@ -74,7 +74,7 @@ fn test_ttl_overflow_attack() {
 #[test]
 fn test_clock_before_epoch() {
     // Mock SystemTime::now() to return pre-epoch duration
-    // Expected: now_unix() returns Err, not 0
+    // Expected: unix_now()/now_unix() returns fail-closed value (i64::MAX)
     // Validation must reject, not accept all tokens
 }
 ```
@@ -174,10 +174,11 @@ fn test_revoke_ownership_check() {
 
 ### F. Replay Protection Durability
 
-**Where to look:** `crates/sts-replay/src/lib.rs:233-235` (file writes), any persistent state mutation
+**Where to look:** `crates/sts-replay/src/replay.rs`, `crates/sts-replay/src/revocation.rs`,
+any persistent state mutation
 
 **What to check:**
-- [ ] After `writeln!()` to replay store, is there an explicit `fsync()` call?
+- [ ] After `writeln!()` to replay or revocation store, is there an explicit `fsync()` call?
 - [ ] Without `fsync()`: process crash loses unfsynced writes; attacker can replay the token
 - [ ] Multi-instance/multi-worker: do all instances write to the same durable store with proper locking?
 - [ ] Fix: `file.sync_all()?` before returning; consider a proper ReplayStore abstraction
