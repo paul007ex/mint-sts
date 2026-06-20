@@ -271,6 +271,14 @@ struct ExchangeArgs {
     /// Private DPoP holder JWK used to generate a fresh token-endpoint proof.
     #[arg(long, value_name = "PATH", conflicts_with = "dpop_proof_file")]
     dpop_key_file: Option<PathBuf>,
+    /// Public token endpoint URI to use as the generated DPoP htu.
+    #[arg(
+        long,
+        value_name = "URL",
+        requires = "dpop_key_file",
+        conflicts_with = "dpop_proof_file"
+    )]
+    dpop_htu: Option<String>,
     /// Public JWKS file used to verify the minted JWT before printing claims.
     #[arg(long, value_name = "PATH", conflicts_with = "jwks_url")]
     jwks_file: Option<PathBuf>,

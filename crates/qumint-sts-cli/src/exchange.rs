@@ -132,8 +132,7 @@ fn build_exchange_http_request(args: &ExchangeArgs) -> Result<ExchangeHttpReques
         let raw = read_secret_file(path, "DPoP holder key")?;
         let key = DpopHolderKey::from_private_jwk(&raw)
             .map_err(|err| CliError::usage(format!("invalid DPoP holder key: {err}")))?;
-        let htu = dpop_htu_for_request_uri(&token_endpoint)
-            .map_err(|err| CliError::usage(format!("invalid DPoP token endpoint: {err}")))?;
+        let htu = resolve_dpop_htu(args, &token_endpoint)?;
         let proof = key
             .sign_proof(DpopProofBuild {
                 htm: "POST".to_string(),
@@ -178,6 +177,12 @@ fn build_exchange_http_request(args: &ExchangeArgs) -> Result<ExchangeHttpReques
     let body = serde_urlencoded::to_string(&form)
         .map_err(|err| CliError::runtime(format!("failed to encode exchange form: {err}")))?;
     Ok(ExchangeHttpRequest { token_endpoint, body, dpop_proof, dpop_jkt })
+}
+
+fn resolve_dpop_htu(args: &ExchangeArgs, token_endpoint: &str) -> Result<String, CliError> {
+    let htu_source = args.dpop_htu.as_deref().unwrap_or(token_endpoint).trim();
+    dpop_htu_for_request_uri(htu_source)
+        .map_err(|err| CliError::usage(format!("invalid DPoP htu URI: {err}")))
 }
 
 pub(crate) fn resolve_token_endpoint(args: &ExchangeArgs) -> Result<String, CliError> {

@@ -401,6 +401,8 @@ fn parser_accepts_exchange_command() -> TestResult {
         "chat.read",
         "--dpop-key-file",
         "dpop-private.json",
+        "--dpop-htu",
+        "https://sts.example.invalid/token",
         "--jwks-file",
         "jwks.json",
     ])?;
@@ -417,6 +419,7 @@ fn parser_accepts_exchange_command() -> TestResult {
                 && args.resource == vec!["https://chat.example/resource"]
                 && args.scope.as_deref() == Some("chat.read")
                 && args.dpop_key_file == Some(PathBuf::from("dpop-private.json"))
+                && args.dpop_htu.as_deref() == Some("https://sts.example.invalid/token")
                 && args.jwks_file == Some(PathBuf::from("jwks.json"))
                 && args.output == ExchangeOutputFormat::Redacted
     ));
@@ -716,6 +719,87 @@ async fn exchange_generates_dpop_proof_and_checks_holder_binding() -> TestResult
     assert!(!output.contains("minted-dpop-jti-secret"));
     assert!(!output.contains("user@example.com"));
     assert!(!output.contains("eyJ"));
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn exchange_generates_dpop_proof_with_public_htu_override() -> TestResult {
+    let dir = unique_temp_dir("qumint-sts-cli-exchange-dpop-public-htu")?;
+    let subject_file = dir.join("subject.txt");
+    let actor_file = dir.join("actor.jwt");
+    let dpop_key_file = dir.join("dpop_private_jwk.json");
+    let jwks_file = dir.join("jwks.json");
+    fs::write(&subject_file, "subject-token-secret\n")?;
+    fs::write(&actor_file, "actor-token-secret\n")?;
+    let generated = DpopHolderKey::generate_private_jwk()?;
+    fs::write(&dpop_key_file, &generated.private_jwk_json)?;
+
+    let signer = RsaJoseSigner::generate_for_tests("sts-kid")?;
+    write_jwks(&jwks_file, signer.public_jwks().keys)?;
+    let minted_token = signer.sign_json_claims(&serde_json::json!({
+        "iss": "https://sts.example.invalid",
+        "sub": "user@example.com",
+        "aud": "api://chat-mcp",
+        "scope": "chat.read",
+        "act": {"sub": "chat-mcp"},
+        "cnf": {"jkt": generated.public_jkt},
+        "iat": 1_000,
+        "exp": 2_000,
+        "jti": "minted-dpop-jti-secret"
+    }))?;
+    let (local_sts_url, captured, handle) = spawn_exchange_server(
+        200,
+        serde_json::json!({
+            "access_token": minted_token,
+            "issued_token_type": ACCESS_TOKEN_TYPE,
+            "token_type": "DPoP",
+            "expires_in": 300,
+            "scope": "chat.read"
+        })
+        .to_string(),
+    )?;
+
+    let public_htu = "https://sts.example.invalid/token";
+    let mut args =
+        exchange_args(None, Some(format!("{local_sts_url}/token")), subject_file, Some(actor_file));
+    args.audience = vec!["api://chat-mcp".to_string()];
+    args.scope = Some("chat.read".to_string());
+    args.dpop_key_file = Some(dpop_key_file);
+    args.dpop_htu = Some(public_htu.to_string());
+    args.jwks_file = Some(jwks_file);
+
+    let output = run(Cli { command: Command::Exchange(Box::new(args)) }).await?;
+    let request = captured.recv_timeout(Duration::from_secs(3))??;
+    handle.join().map_err(|_| "server joined")?;
+
+    assert_eq!(request.request_line, "POST /token HTTP/1.1");
+    let proof = header_value(&request.headers, "DPoP").ok_or("dpop header")?;
+    let binding = sts_dpop::validate_dpop_proof(sts_dpop::DpopProofRequest {
+        proof,
+        htm: "POST",
+        htu: public_htu,
+        now: unix_timestamp_now()?,
+        clock_skew_leeway: 300,
+    })?;
+    assert_eq!(binding.jkt, generated.public_jkt);
+    assert!(
+        sts_dpop::validate_dpop_proof(sts_dpop::DpopProofRequest {
+            proof,
+            htm: "POST",
+            htu: &format!("{local_sts_url}/token"),
+            now: unix_timestamp_now()?,
+            clock_skew_leeway: 300,
+        })
+        .is_err()
+    );
+
+    assert!(output.contains("exchange_status=ok"));
+    assert!(output.contains("token_type=DPoP"));
+    assert!(output.contains("dpop_cnf_jkt_matches_holder=true"));
+    assert!(!output.contains("subject-token-secret"));
+    assert!(!output.contains("actor-token-secret"));
+    assert!(!output.contains(&generated.public_jkt));
     fs::remove_dir_all(dir)?;
     Ok(())
 }
@@ -1162,6 +1246,7 @@ fn exchange_args(
         requested_token_type: None,
         dpop_proof_file: None,
         dpop_key_file: None,
+        dpop_htu: None,
         jwks_file: None,
         jwks_url: None,
         output: ExchangeOutputFormat::Redacted,
