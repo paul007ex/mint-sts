@@ -24,7 +24,7 @@ sha2 = "0.10"
 sts-config = { version = "0.1.0", path = "../sts-config" }
 sts-core = { version = "0.1.0", path = "../sts-core" }
 sts-dpop = { version = "0.1.0", path = "../sts-dpop" }
-sts-exchange = { version = "0.1.0", path = "../sts-exchange" }
+sts-exchange = { version = "0.1.0", path = "../sts-exchange", default-features = false }
 sts-jose = { version = "0.1.0", path = "../sts-jose", default-features = false }
 sts-replay = { version = "0.1.0", path = "../sts-replay", default-features = false }
 sts-verify = { version = "0.1.0", path = "../sts-verify", default-features = false }

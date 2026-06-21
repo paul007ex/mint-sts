@@ -35,14 +35,14 @@ use sts_config::{
 };
 use sts_core::{
     ACCESS_TOKEN_TYPE, ActClaim, ExchangeRequest, TOKEN_EXCHANGE_GRANT_TYPE, build_act,
-    build_scoped_payload, downscope, resolve_target,
+    build_scoped_payload,
 };
 use sts_dpop::{
     DPOP_SIGNING_ALGS_SUPPORTED, DpopBinding, DpopError, DpopProofRequest, validate_dpop_proof,
 };
 use sts_exchange::{
     ConfiguredExchangeMode, EffectiveExchangeMode, ExchangeError, ExchangeErrorKind,
-    effective_exchange_mode, validate_request_params,
+    SigningDecision, effective_exchange_mode, validate_request_params,
 };
 #[cfg(feature = "pqc-openssl-unstable")]
 use sts_jose::MlDsaJoseSigner;
@@ -83,10 +83,9 @@ use metadata::{
 };
 pub use router::router;
 pub use state::HttpState;
-use state::{RevocationState, SigningDecision, VerifiedExchange};
+use state::{RevocationState, VerifiedExchange};
 use util::{
-    act_claim_from_value, hex_lower, join_scopes, new_jti, public_cache_headers, token_headers,
-    unix_now,
+    act_claim_from_value, hex_lower, new_jti, public_cache_headers, token_headers, unix_now,
 };
 
 const CLIENT_ASSERTION_TYPE: &str = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";

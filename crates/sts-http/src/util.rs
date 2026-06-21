@@ -4,10 +4,6 @@ pub(crate) fn act_claim_from_value(value: &serde_json::Value) -> Result<ActClaim
     act_claim_from_value_at_depth(value, 1)
 }
 
-pub(crate) fn join_scopes(scopes: &BTreeSet<String>) -> String {
-    scopes.iter().cloned().collect::<Vec<_>>().join(" ")
-}
-
 pub(crate) fn public_cache_headers(max_age: i64) -> HeaderMap {
     let mut headers = security_headers();
     let value = format!("public, max-age={}", max_age.max(0));

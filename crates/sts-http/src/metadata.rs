@@ -322,6 +322,9 @@ impl From<ExchangeError> for HttpError {
     fn from(error: ExchangeError) -> Self {
         match error.kind() {
             ExchangeErrorKind::InvalidRequest => Self::invalid_request(error.description()),
+            ExchangeErrorKind::InvalidClient => Self::invalid_client(error.description()),
+            ExchangeErrorKind::InvalidTarget => Self::invalid_target(error.description()),
+            ExchangeErrorKind::InvalidScope => Self::invalid_scope(error.description()),
             ExchangeErrorKind::UnsupportedGrantType => {
                 Self::unsupported_grant_type(error.description())
             }

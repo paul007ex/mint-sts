@@ -130,13 +130,6 @@ pub(crate) struct VerifiedExchange {
     pub(crate) dpop_binding: Option<DpopBinding>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SigningDecision {
-    pub(crate) alg: String,
-    pub(crate) pqc_fallback: bool,
-    pub(crate) pqc_fallback_reason: Option<&'static str>,
-}
-
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct ExchangeAuditEvent {
     pub(crate) timestamp: i64,

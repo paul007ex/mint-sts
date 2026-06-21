@@ -28,7 +28,7 @@ ALLOWED_NORMAL_WORKSPACE_DEPS = {
     "sts-config": set(),
     "sts-core": set(),
     "sts-dpop": set(),
-    "sts-exchange": {"sts-core"},
+    "sts-exchange": {"sts-config", "sts-core"},
     "sts-http": {
         "sts-config",
         "sts-core",
