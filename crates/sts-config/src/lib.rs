@@ -20,6 +20,7 @@ use helpers::*;
 pub use policy::load_target_policy_from_env;
 
 const DEFAULT_CLOCK_SKEW_LEEWAY: i64 = 30;
+const DEFAULT_DPOP_CLOCK_SKEW_LEEWAY: i64 = 30;
 const DEFAULT_SCOPED_TOKEN_TTL: i64 = 300;
 const DEFAULT_JWKS_CACHE_MAX_AGE: i64 = 300;
 const DEFAULT_ASSERTION_MAX_TTL: i64 = 300;
@@ -307,6 +308,7 @@ pub struct RuntimeConfig {
     pub mock_external_signer_key_file: Option<PathBuf>,
     pub clock_skew_leeway: i64,
     pub scoped_token_ttl: i64,
+    pub dpop_clock_skew_leeway: i64,
     pub jwks_cache_max_age: i64,
     pub assertion_max_ttl: i64,
     pub max_seen_jti: usize,
@@ -376,8 +378,8 @@ impl RuntimeConfig {
         let client_ids = parse_client_ids(source)?;
 
         let inbound_pqc_preferred =
-            parse_bool(source, "STS_INBOUND_PQC_PREFERRED", DEFAULT_INBOUND_PQC_PREFERRED);
-        let allow_non_pqc_inbound = parse_allow_non_pqc_inbound(source, inbound_pqc_preferred);
+            parse_bool(source, "STS_INBOUND_PQC_PREFERRED", DEFAULT_INBOUND_PQC_PREFERRED)?;
+        let allow_non_pqc_inbound = parse_allow_non_pqc_inbound(source, inbound_pqc_preferred)?;
         let inbound_assertion_algs =
             parse_inbound_assertion_algs(source, inbound_pqc_preferred, allow_non_pqc_inbound)?;
         let subject_token_signing_algs =
@@ -407,8 +409,8 @@ impl RuntimeConfig {
             impersonation_policy: policy::parse_impersonation_policy(source)?,
             target_policy: policy::load_target_policy_from_source(source)?,
             sts_signing_alg: parse_sts_signing_alg(source)?,
-            pqc_preferred: parse_bool(source, "STS_PQC_PREFERRED", DEFAULT_PQC_PREFERRED),
-            allow_non_pqc: parse_allow_non_pqc(source),
+            pqc_preferred: parse_bool(source, "STS_PQC_PREFERRED", DEFAULT_PQC_PREFERRED)?,
+            allow_non_pqc: parse_allow_non_pqc(source)?,
             pqc_preferred_algs: parse_pqc_preferred_algs(source)?,
             inbound_pqc_preferred,
             allow_non_pqc_inbound,
@@ -438,6 +440,13 @@ impl RuntimeConfig {
                 DEFAULT_SCOPED_TOKEN_TTL,
                 Some(1),
                 Some(3600),
+            )?,
+            dpop_clock_skew_leeway: parse_env_int(
+                source,
+                "DPOP_CLOCK_SKEW_LEEWAY",
+                DEFAULT_DPOP_CLOCK_SKEW_LEEWAY,
+                Some(0),
+                None,
             )?,
             jwks_cache_max_age: parse_env_int(
                 source,
@@ -469,13 +478,17 @@ impl RuntimeConfig {
                 Some(1),
                 None,
             )?,
-            require_subject_binding: parse_bool(source, "REQUIRE_SUBJECT_BINDING", true),
-            subject_scope_bound_required: parse_bool(source, "SUBJECT_SCOPE_BOUND_REQUIRED", false),
-            allow_insecure_jwks: parse_bool(source, "ALLOW_INSECURE_JWKS", false),
-            allow_insecure_actor_jwks: parse_bool(source, "ALLOW_INSECURE_ACTOR_JWKS", false),
-            allow_insecure_client_jwks: parse_bool(source, "ALLOW_INSECURE_CLIENT_JWKS", false),
-            allow_insecure_key_file: parse_bool(source, "ALLOW_INSECURE_KEY_FILE", false),
-            allow_insecure_http_bind: parse_bool(source, "ALLOW_INSECURE_HTTP_BIND", false),
+            require_subject_binding: parse_bool(source, "REQUIRE_SUBJECT_BINDING", true)?,
+            subject_scope_bound_required: parse_bool(
+                source,
+                "SUBJECT_SCOPE_BOUND_REQUIRED",
+                false,
+            )?,
+            allow_insecure_jwks: parse_bool(source, "ALLOW_INSECURE_JWKS", false)?,
+            allow_insecure_actor_jwks: parse_bool(source, "ALLOW_INSECURE_ACTOR_JWKS", false)?,
+            allow_insecure_client_jwks: parse_bool(source, "ALLOW_INSECURE_CLIENT_JWKS", false)?,
+            allow_insecure_key_file: parse_bool(source, "ALLOW_INSECURE_KEY_FILE", false)?,
+            allow_insecure_http_bind: parse_bool(source, "ALLOW_INSECURE_HTTP_BIND", false)?,
             actor_jwks_sha256: source
                 .get("ACTOR_JWKS_SHA256")
                 .map(str::trim)
@@ -487,11 +500,11 @@ impl RuntimeConfig {
                 .filter(|v| !v.is_empty())
                 .map(ToString::to_string),
             http_addr: require_http_addr(source)?,
-            enable_metrics: parse_bool(source, "STS_ENABLE_METRICS", false),
-            log_format_json: parse_bool(source, "LOG_FORMAT_JSON", false)
+            enable_metrics: parse_bool(source, "STS_ENABLE_METRICS", false)?,
+            log_format_json: parse_bool(source, "LOG_FORMAT_JSON", false)?
                 || source.get("LOG_FORMAT").is_some_and(|v| v.trim().eq_ignore_ascii_case("json")),
             log_level: parse_log_level(source)?,
-            audit_hash_chain: parse_bool(source, "STS_AUDIT_HASH_CHAIN", false),
+            audit_hash_chain: parse_bool(source, "STS_AUDIT_HASH_CHAIN", false)?,
         })
     }
 }

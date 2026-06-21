@@ -263,13 +263,13 @@ impl HttpError {
     }
 
     pub(crate) fn invalid_client(description: impl Into<String>) -> Self {
-        Self::oauth(StatusCode::UNAUTHORIZED, "invalid_client", description)
+        let reason = description.into();
+        warn!(reason = %reason, "client authentication failed");
+        Self::oauth(StatusCode::UNAUTHORIZED, "invalid_client", "client authentication failed")
     }
 
     pub(crate) fn invalid_client_auth_failed(description: impl Into<String>) -> Self {
-        let detail = description.into();
-        warn!(reason = %detail, "client authentication failed");
-        Self::oauth(StatusCode::UNAUTHORIZED, "invalid_client", "client authentication failed")
+        Self::invalid_client(description)
     }
 
     pub(crate) fn unsupported_authorization_client_auth(challenge: &str) -> Self {
