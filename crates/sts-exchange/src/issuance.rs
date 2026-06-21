@@ -1,6 +1,24 @@
 use sts_config::TokenExchangeMode;
+use sts_core::{ActClaim, MintedClaims, build_scoped_payload};
 
 use crate::{ConfiguredExchangeMode, ExchangeError};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IssuedTokenPayloadInput {
+    pub issuer: String,
+    pub subject: String,
+    pub audience: String,
+    pub scope: String,
+    pub issued_at: i64,
+    pub expires_at: i64,
+    pub jti: String,
+    pub client_id: String,
+    pub act: Option<ActClaim>,
+    pub cnf_jkt: Option<String>,
+    pub auth_time: Option<i64>,
+    pub acr: Option<String>,
+    pub amr: Vec<String>,
+}
 
 /// Convert deployment config into the transport-neutral exchange mode.
 pub fn configured_exchange_mode(mode: TokenExchangeMode) -> ConfiguredExchangeMode {
@@ -32,6 +50,29 @@ pub fn delegation_client_id(authenticated_client_sub: Option<&str>, actor_sub: &
 /// credential used for the exchange.
 pub fn issued_token_exp(now: i64, scoped_token_ttl: i64, subject_exp: i64, actor_exp: i64) -> i64 {
     [now.saturating_add(scoped_token_ttl), subject_exp, actor_exp].into_iter().min().unwrap_or(now)
+}
+
+/// Build the issued STS access-token claim set for this token-exchange profile.
+///
+/// This keeps RFC 8693/RFC 9068 claim-shaping in the transport-neutral exchange
+/// layer while leaving JOSE signing execution in the caller's signing backend.
+pub fn issued_token_payload(input: IssuedTokenPayloadInput) -> MintedClaims {
+    let mut payload = build_scoped_payload(
+        input.issuer,
+        input.subject,
+        input.audience,
+        input.scope,
+        input.issued_at,
+        input.expires_at,
+        input.jti,
+        input.client_id,
+        input.act,
+        input.cnf_jkt,
+    );
+    payload.auth_time = input.auth_time;
+    payload.acr = input.acr;
+    payload.amr = input.amr;
+    payload
 }
 
 pub fn usable_issued_lifetime(exp: i64, now: i64) -> Result<i64, ExchangeError> {

@@ -251,22 +251,22 @@ async fn exchange_delegation(
         exchange.client_claims.as_ref().map(|claims| claims.sub.as_str()),
         &actor_claims.sub,
     );
-    let mut payload = build_scoped_payload(
-        state.config.our_issuer.clone(),
-        exchange.subject_sub,
-        exchange.target,
-        exchange.scope.clone(),
-        now,
-        exp,
-        new_jti(),
-        minted_client_id,
-        Some(act),
-        exchange.dpop_binding.as_ref().map(|binding| binding.jkt.clone()),
-    );
+    let payload = issued_token_payload(IssuedTokenPayloadInput {
+        issuer: state.config.our_issuer.clone(),
+        subject: exchange.subject_sub,
+        audience: exchange.target,
+        scope: exchange.scope.clone(),
+        issued_at: now,
+        expires_at: exp,
+        jti: new_jti(),
+        client_id: minted_client_id,
+        act: Some(act),
+        cnf_jkt: exchange.dpop_binding.as_ref().map(|binding| binding.jkt.clone()),
+        auth_time: exchange.subject_claims.auth_time,
+        acr: exchange.subject_claims.acr.clone(),
+        amr: exchange.subject_claims.amr.clone().unwrap_or_default(),
+    });
     let jti = payload.jti.clone();
-    payload.auth_time = exchange.subject_claims.auth_time;
-    payload.acr = exchange.subject_claims.acr.clone();
-    payload.amr = exchange.subject_claims.amr.clone().unwrap_or_default();
 
     let access_token = state
         .signer
@@ -327,22 +327,22 @@ async fn exchange_impersonation(
     if let Some(binding) = &exchange.dpop_binding {
         record_dpop_replay(&state, binding, now).await?;
     }
-    let mut payload = build_scoped_payload(
-        state.config.our_issuer.clone(),
-        exchange.subject_sub,
-        exchange.target,
-        exchange.scope.clone(),
-        now,
-        exp,
-        new_jti(),
-        client_claims.sub.clone(),
-        None,
-        exchange.dpop_binding.as_ref().map(|binding| binding.jkt.clone()),
-    );
+    let payload = issued_token_payload(IssuedTokenPayloadInput {
+        issuer: state.config.our_issuer.clone(),
+        subject: exchange.subject_sub,
+        audience: exchange.target,
+        scope: exchange.scope.clone(),
+        issued_at: now,
+        expires_at: exp,
+        jti: new_jti(),
+        client_id: client_claims.sub.clone(),
+        act: None,
+        cnf_jkt: exchange.dpop_binding.as_ref().map(|binding| binding.jkt.clone()),
+        auth_time: exchange.subject_claims.auth_time,
+        acr: exchange.subject_claims.acr.clone(),
+        amr: exchange.subject_claims.amr.clone().unwrap_or_default(),
+    });
     let jti = payload.jti.clone();
-    payload.auth_time = exchange.subject_claims.auth_time;
-    payload.acr = exchange.subject_claims.acr.clone();
-    payload.amr = exchange.subject_claims.amr.clone().unwrap_or_default();
 
     let access_token = state
         .signer

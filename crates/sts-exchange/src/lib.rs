@@ -21,8 +21,9 @@ pub use authorization::{
 };
 pub use error::{ExchangeError, ExchangeErrorKind};
 pub use issuance::{
-    actor_assertion_replay_key, assertion_audience_candidates, configured_exchange_mode,
-    delegation_client_id, issued_token_exp, usable_issued_lifetime,
+    IssuedTokenPayloadInput, actor_assertion_replay_key, assertion_audience_candidates,
+    configured_exchange_mode, delegation_client_id, issued_token_exp, issued_token_payload,
+    usable_issued_lifetime,
 };
 pub use mode::{ConfiguredExchangeMode, EffectiveExchangeMode, effective_exchange_mode};
 pub use planner::{

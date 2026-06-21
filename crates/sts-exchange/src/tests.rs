@@ -4,7 +4,9 @@ use sts_config::{
     ImpersonationPolicy, ImpersonationPolicyEntry, ImpersonationSelector, TargetPolicy,
     TargetPolicyEntry, TrustedActorIssuer,
 };
-use sts_core::{ACCESS_TOKEN_TYPE, ExchangeRequest, JWT_TOKEN_TYPE, TOKEN_EXCHANGE_GRANT_TYPE};
+use sts_core::{
+    ACCESS_TOKEN_TYPE, ActClaim, ExchangeRequest, JWT_TOKEN_TYPE, TOKEN_EXCHANGE_GRANT_TYPE,
+};
 
 fn target_policy() -> TargetPolicy {
     let mut targets = BTreeMap::new();
@@ -267,6 +269,64 @@ fn issued_token_exp_is_capped_by_sts_subject_and_actor_lifetimes() {
 #[test]
 fn issued_token_exp_saturates_configured_ttl_addition() {
     assert_eq!(issued_token_exp(i64::MAX - 5, 10, i64::MAX, i64::MAX), i64::MAX);
+}
+
+#[test]
+fn issued_token_payload_preserves_delegation_and_auth_context_claims() {
+    let payload = issued_token_payload(IssuedTokenPayloadInput {
+        issuer: "https://sts.example.com".to_string(),
+        subject: "alice@example.com".to_string(),
+        audience: "api://target".to_string(),
+        scope: "read".to_string(),
+        issued_at: 100,
+        expires_at: 160,
+        jti: "issued-jti".to_string(),
+        client_id: "chat-mcp".to_string(),
+        act: Some(ActClaim { sub: "agentgateway".to_string(), iss: None, act: None }),
+        cnf_jkt: Some("holder-thumbprint".to_string()),
+        auth_time: Some(90),
+        acr: Some("urn:example:acr".to_string()),
+        amr: vec!["pwd".to_string(), "mfa".to_string()],
+    });
+
+    assert_eq!(payload.iss, "https://sts.example.com");
+    assert_eq!(payload.sub, "alice@example.com");
+    assert_eq!(payload.aud, "api://target");
+    assert_eq!(payload.scope, "read");
+    assert_eq!(payload.iat, 100);
+    assert_eq!(payload.exp, 160);
+    assert_eq!(payload.jti, "issued-jti");
+    assert_eq!(payload.client_id, "chat-mcp");
+    assert_eq!(payload.act.as_ref().map(|act| act.sub.as_str()), Some("agentgateway"));
+    assert_eq!(payload.cnf_jkt.as_deref(), Some("holder-thumbprint"));
+    assert_eq!(payload.auth_time, Some(90));
+    assert_eq!(payload.acr.as_deref(), Some("urn:example:acr"));
+    assert_eq!(payload.amr, vec!["pwd".to_string(), "mfa".to_string()]);
+}
+
+#[test]
+fn issued_token_payload_omits_impersonation_act_claim() {
+    let payload = issued_token_payload(IssuedTokenPayloadInput {
+        issuer: "https://sts.example.com".to_string(),
+        subject: "alice@example.com".to_string(),
+        audience: "api://target".to_string(),
+        scope: "read".to_string(),
+        issued_at: 100,
+        expires_at: 160,
+        jti: "issued-jti".to_string(),
+        client_id: "service-client".to_string(),
+        act: None,
+        cnf_jkt: None,
+        auth_time: None,
+        acr: None,
+        amr: Vec::new(),
+    });
+
+    assert!(payload.act.is_none());
+    assert!(payload.cnf_jkt.is_none());
+    assert!(payload.auth_time.is_none());
+    assert!(payload.acr.is_none());
+    assert!(payload.amr.is_empty());
 }
 
 #[test]
