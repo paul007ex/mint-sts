@@ -395,6 +395,7 @@ fn replay_backend_redis_requires_url_prefix_and_timeout() {
     let source = ConfigSource::from_pairs([
         ("STS_REPLAY_BACKEND", "redis"),
         ("STS_REDIS_URL", "redis://127.0.0.1:6379"),
+        ("STS_REDIS_REQUIRE_TLS", "false"),
     ]);
     let err = parse_replay_backend(&source).unwrap_err();
     assert_eq!(err.kind, ConfigErrorKind::MissingEnv);
@@ -403,6 +404,7 @@ fn replay_backend_redis_requires_url_prefix_and_timeout() {
     let source = ConfigSource::from_pairs([
         ("STS_REPLAY_BACKEND", "redis"),
         ("STS_REDIS_URL", "redis://127.0.0.1:6379"),
+        ("STS_REDIS_REQUIRE_TLS", "false"),
         ("STS_REDIS_KEY_PREFIX", "qumint-test"),
     ]);
     let err = parse_replay_backend(&source).unwrap_err();
@@ -411,10 +413,102 @@ fn replay_backend_redis_requires_url_prefix_and_timeout() {
 }
 
 #[test]
-fn replay_backend_redis_rejects_rediss_until_tls_is_supported() {
+fn replay_backend_redis_accepts_credentialed_tls_url() -> TestResult {
     let source = ConfigSource::from_pairs([
         ("STS_REPLAY_BACKEND", "redis"),
-        ("STS_REDIS_URL", "rediss://redis.example:6379"),
+        ("STS_REDIS_URL", "rediss://svc-user:svc-pass@redis.example:6380/0"),
+        ("STS_REDIS_REQUIRE_TLS", "true"),
+        ("STS_REDIS_KEY_PREFIX", "qumint-prod"),
+        ("STS_REDIS_TIMEOUT_MS", "500"),
+    ]);
+    let backend = parse_replay_backend(&source)?;
+    assert_eq!(
+        backend,
+        ReplayBackend::Redis {
+            url: "rediss://svc-user:svc-pass@redis.example:6380/0".to_string(),
+            key_prefix: "qumint-prod".to_string(),
+            timeout_ms: 500,
+            require_tls: true
+        }
+    );
+    Ok(())
+}
+
+#[test]
+fn redis_backend_debug_redacts_url() -> TestResult {
+    let source = ConfigSource::from_pairs([
+        ("STS_REPLAY_BACKEND", "redis"),
+        ("STS_REDIS_URL", "rediss://svc-user:svc-pass@redis.example:6380/0"),
+        ("STS_REDIS_REQUIRE_TLS", "true"),
+        ("STS_REDIS_KEY_PREFIX", "qumint-prod"),
+        ("STS_REDIS_TIMEOUT_MS", "500"),
+    ]);
+    let backend = parse_replay_backend(&source)?;
+    let rendered = format!("{backend:?}");
+    assert!(rendered.contains("<redacted>"));
+    assert!(!rendered.contains("svc-pass"));
+    assert!(!rendered.contains("redis.example"));
+    assert!(!rendered.contains("rediss://"));
+    Ok(())
+}
+
+#[test]
+fn replay_backend_redis_requires_explicit_tls_gate() {
+    let source = ConfigSource::from_pairs([
+        ("STS_REPLAY_BACKEND", "redis"),
+        ("STS_REDIS_URL", "rediss://redis.example:6380/0"),
+        ("STS_REDIS_KEY_PREFIX", "qumint-prod"),
+        ("STS_REDIS_TIMEOUT_MS", "500"),
+    ]);
+    let err = parse_replay_backend(&source).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::MissingEnv);
+    assert_eq!(err.key.as_deref(), Some("STS_REDIS_REQUIRE_TLS"));
+}
+
+#[test]
+fn replay_backend_redis_requires_rediss_when_tls_required() {
+    let source = ConfigSource::from_pairs([
+        ("STS_REPLAY_BACKEND", "redis"),
+        ("STS_REDIS_URL", "redis://svc-user:svc-pass@redis.example:6379/0"),
+        ("STS_REDIS_REQUIRE_TLS", "true"),
+        ("STS_REDIS_KEY_PREFIX", "qumint-prod"),
+        ("STS_REDIS_TIMEOUT_MS", "500"),
+    ]);
+    let err = parse_replay_backend(&source).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::InvalidValue);
+    assert_eq!(err.key.as_deref(), Some("STS_REDIS_URL"));
+    assert!(!err.message.contains("svc-pass"));
+    assert!(!err.message.contains("redis.example"));
+}
+
+#[test]
+fn replay_backend_redis_allows_plaintext_only_when_tls_not_required() -> TestResult {
+    let source = ConfigSource::from_pairs([
+        ("STS_REPLAY_BACKEND", "redis"),
+        ("STS_REDIS_URL", "redis://127.0.0.1:6379/0"),
+        ("STS_REDIS_REQUIRE_TLS", "false"),
+        ("STS_REDIS_KEY_PREFIX", "qumint-local"),
+        ("STS_REDIS_TIMEOUT_MS", "500"),
+    ]);
+    let backend = parse_replay_backend(&source)?;
+    assert_eq!(
+        backend,
+        ReplayBackend::Redis {
+            url: "redis://127.0.0.1:6379/0".to_string(),
+            key_prefix: "qumint-local".to_string(),
+            timeout_ms: 500,
+            require_tls: false
+        }
+    );
+    Ok(())
+}
+
+#[test]
+fn replay_backend_redis_rejects_unsupported_url_scheme() {
+    let source = ConfigSource::from_pairs([
+        ("STS_REPLAY_BACKEND", "redis"),
+        ("STS_REDIS_URL", "http://redis.example:6379"),
+        ("STS_REDIS_REQUIRE_TLS", "true"),
         ("STS_REDIS_KEY_PREFIX", "qumint-prod"),
         ("STS_REDIS_TIMEOUT_MS", "500"),
     ]);
@@ -430,6 +524,7 @@ fn runtime_config_parses_redis_shared_state_backends() -> TestResult {
             ("STS_REPLAY_BACKEND", "redis"),
             ("STS_REVOCATION_BACKEND", "redis"),
             ("STS_REDIS_URL", "redis://127.0.0.1:6379/0"),
+            ("STS_REDIS_REQUIRE_TLS", "false"),
             ("STS_REDIS_KEY_PREFIX", "qumint-prod"),
             ("STS_REDIS_TIMEOUT_MS", "500"),
         ],
@@ -441,7 +536,8 @@ fn runtime_config_parses_redis_shared_state_backends() -> TestResult {
         ReplayBackend::Redis {
             url: "redis://127.0.0.1:6379/0".to_string(),
             key_prefix: "qumint-prod".to_string(),
-            timeout_ms: 500
+            timeout_ms: 500,
+            require_tls: false
         }
     );
     assert_eq!(
@@ -449,7 +545,8 @@ fn runtime_config_parses_redis_shared_state_backends() -> TestResult {
         RevocationBackend::Redis {
             url: "redis://127.0.0.1:6379/0".to_string(),
             key_prefix: "qumint-prod".to_string(),
-            timeout_ms: 500
+            timeout_ms: 500,
+            require_tls: false
         }
     );
     Ok(())

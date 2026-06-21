@@ -198,9 +198,9 @@ Future Redis/Valkey production mode:
 ```text
 STS_REPLAY_BACKEND=redis
 STS_REVOCATION_BACKEND=redis
-STS_REDIS_URL=redis://...
+STS_REDIS_URL=rediss://...
 STS_REDIS_KEY_PREFIX=qumint-sts
-STS_SHARED_STATE_REQUIRED=true
+STS_REDIS_REQUIRE_TLS=true
 ```
 
 Credentials for Redis/Valkey belong in Secrets, not ConfigMaps.

@@ -62,15 +62,17 @@ terraform -chdir=deploy/terraform/kubernetes plan \
 Do not paste real bearer tokens, assertions, private JWK members, Authorization
 headers, raw JWTs, raw `jti` values, or tenant secrets into issue evidence.
 
-For multi-replica validation, set both shared-state backends to `redis` and pass
-the Redis/Valkey URL through sensitive tfvars or a secret manager:
+For multi-replica production validation, set both shared-state backends to
+`redis` and pass a TLS Redis/Valkey URL through sensitive tfvars or a secret
+manager:
 
 ```bash
 terraform -chdir=deploy/terraform/kubernetes plan \
   -var='replicas=2' \
   -var='sts_replay_backend=redis' \
   -var='sts_revocation_backend=redis' \
-  -var='sts_redis_url=redis://<redacted>@redis.example.invalid:6379/0' \
+  -var='sts_redis_url=rediss://<redacted>@redis.example.invalid:6380/0' \
+  -var='sts_redis_url_scheme=rediss' \
   -var='sts_redis_key_prefix=qumint-prod' \
   -var='sts_redis_timeout_ms=500' \
   ...
@@ -78,6 +80,14 @@ terraform -chdir=deploy/terraform/kubernetes plan \
 
 Do not put Redis credentials in a ConfigMap. The module writes `sts_redis_url`
 to the Kubernetes Secret and exposes it to the Pod as `STS_REDIS_URL`.
+
+For local plaintext Redis/Valkey validation only, set
+`-var='sts_redis_allow_plaintext=true'`, `-var='sts_redis_url_scheme=redis'`,
+and use a `redis://` URL. Keep the default `false` for production deployments.
+Terraform validates the non-sensitive scheme declaration instead of parsing the
+credential-bearing URL in a validation error path. The STS runtime still parses
+`STS_REDIS_URL`, rejects unsupported schemes at startup, and enforces
+`rediss://` when `STS_REDIS_REQUIRE_TLS=true`.
 
 ## Secret Rotation
 

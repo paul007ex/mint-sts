@@ -245,8 +245,8 @@ pub(crate) fn parse_replay_backend(source: &ConfigSource) -> Result<ReplayBacken
             Ok(ReplayBackend::File { dir: PathBuf::from(raw_dir) })
         }
         "redis" | "valkey" => {
-            let (url, key_prefix, timeout_ms) = parse_redis_state_config(source)?;
-            Ok(ReplayBackend::Redis { url, key_prefix, timeout_ms })
+            let (url, key_prefix, timeout_ms, require_tls) = parse_redis_state_config(source)?;
+            Ok(ReplayBackend::Redis { url, key_prefix, timeout_ms, require_tls })
         }
         other => Err(ConfigError::new(
             ConfigErrorKind::InvalidValue,
@@ -281,8 +281,8 @@ pub(crate) fn parse_revocation_backend(
             Ok(RevocationBackend::File { dir: PathBuf::from(raw_dir) })
         }
         "redis" | "valkey" => {
-            let (url, key_prefix, timeout_ms) = parse_redis_state_config(source)?;
-            Ok(RevocationBackend::Redis { url, key_prefix, timeout_ms })
+            let (url, key_prefix, timeout_ms, require_tls) = parse_redis_state_config(source)?;
+            Ok(RevocationBackend::Redis { url, key_prefix, timeout_ms, require_tls })
         }
         other => Err(ConfigError::new(
             ConfigErrorKind::InvalidValue,
@@ -292,17 +292,25 @@ pub(crate) fn parse_revocation_backend(
     }
 }
 
-fn parse_redis_state_config(source: &ConfigSource) -> Result<(String, String, u64), ConfigError> {
+fn parse_redis_state_config(
+    source: &ConfigSource,
+) -> Result<(String, String, u64, bool), ConfigError> {
     let url = require_value(
         source,
         "STS_REDIS_URL",
         "set STS_REDIS_URL when STS_REPLAY_BACKEND or STS_REVOCATION_BACKEND is redis",
     )?;
-    if !url.starts_with("redis://") {
+    let scheme = validate_redis_url(&url)?;
+    let require_tls = parse_required_bool(
+        source,
+        "STS_REDIS_REQUIRE_TLS",
+        "set STS_REDIS_REQUIRE_TLS=true for production rediss:// Redis/Valkey, or false only for local plaintext validation",
+    )?;
+    if require_tls && scheme != "rediss" {
         return Err(ConfigError::new(
             ConfigErrorKind::InvalidValue,
             Some("STS_REDIS_URL".to_string()),
-            "STS_REDIS_URL must use redis://; rediss:// TLS support is not enabled in this build",
+            "STS_REDIS_URL must use rediss:// when STS_REDIS_REQUIRE_TLS=true",
         ));
     }
 
@@ -319,7 +327,49 @@ fn parse_redis_state_config(source: &ConfigSource) -> Result<(String, String, u6
         "set STS_REDIS_TIMEOUT_MS when STS_REPLAY_BACKEND or STS_REVOCATION_BACKEND is redis",
     )?;
     let timeout_ms = parse_env_usize(source, "STS_REDIS_TIMEOUT_MS", 0, Some(1), Some(30_000))?;
-    Ok((url, key_prefix, timeout_ms as u64))
+    Ok((url, key_prefix, timeout_ms as u64, require_tls))
+}
+
+fn validate_redis_url(value: &str) -> Result<String, ConfigError> {
+    let parsed = Url::parse(value).map_err(|_| {
+        ConfigError::new(
+            ConfigErrorKind::InvalidValue,
+            Some("STS_REDIS_URL".to_string()),
+            "STS_REDIS_URL must be an absolute redis:// or rediss:// URL",
+        )
+    })?;
+    if !matches!(parsed.scheme(), "redis" | "rediss") {
+        return Err(ConfigError::new(
+            ConfigErrorKind::InvalidValue,
+            Some("STS_REDIS_URL".to_string()),
+            "STS_REDIS_URL must use redis:// or rediss://",
+        ));
+    }
+    if parsed.host_str().is_none() {
+        return Err(ConfigError::new(
+            ConfigErrorKind::InvalidValue,
+            Some("STS_REDIS_URL".to_string()),
+            "STS_REDIS_URL must include a host",
+        ));
+    }
+    Ok(parsed.scheme().to_string())
+}
+
+fn parse_required_bool(
+    source: &ConfigSource,
+    key: &str,
+    message: &str,
+) -> Result<bool, ConfigError> {
+    let raw = require_value(source, key, message)?;
+    match raw.trim() {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err(ConfigError::new(
+            ConfigErrorKind::InvalidValue,
+            Some(key.to_string()),
+            format!("{key} must be true or false"),
+        )),
+    }
 }
 
 fn validate_redis_key_prefix(value: &str) -> Result<(), ConfigError> {

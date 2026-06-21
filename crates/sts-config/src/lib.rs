@@ -95,20 +95,52 @@ pub enum ClientAuthPolicy {
 }
 
 /// Replay storage backend selection.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ReplayBackend {
     Memory,
     File { dir: PathBuf },
-    Redis { url: String, key_prefix: String, timeout_ms: u64 },
+    Redis { url: String, key_prefix: String, timeout_ms: u64, require_tls: bool },
+}
+
+impl fmt::Debug for ReplayBackend {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Memory => f.write_str("Memory"),
+            Self::File { dir } => f.debug_struct("File").field("dir", dir).finish(),
+            Self::Redis { key_prefix, timeout_ms, require_tls, .. } => f
+                .debug_struct("Redis")
+                .field("url", &"<redacted>")
+                .field("key_prefix", key_prefix)
+                .field("timeout_ms", timeout_ms)
+                .field("require_tls", require_tls)
+                .finish(),
+        }
+    }
 }
 
 /// Revocation deny-list backend selection (#62). Mirrors `ReplayBackend`: a
 /// shared (file) backend lets a token revoked on one replica be honored on all.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RevocationBackend {
     Memory,
     File { dir: PathBuf },
-    Redis { url: String, key_prefix: String, timeout_ms: u64 },
+    Redis { url: String, key_prefix: String, timeout_ms: u64, require_tls: bool },
+}
+
+impl fmt::Debug for RevocationBackend {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Memory => f.write_str("Memory"),
+            Self::File { dir } => f.debug_struct("File").field("dir", dir).finish(),
+            Self::Redis { key_prefix, timeout_ms, require_tls, .. } => f
+                .debug_struct("Redis")
+                .field("url", &"<redacted>")
+                .field("key_prefix", key_prefix)
+                .field("timeout_ms", timeout_ms)
+                .field("require_tls", require_tls)
+                .finish(),
+        }
+    }
 }
 
 /// Policy rows for a single target audience.

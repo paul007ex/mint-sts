@@ -183,7 +183,7 @@ variable "sts_revocation_backend" {
 }
 
 variable "sts_redis_url" {
-  description = "Redis/Valkey URL for shared replay and revocation state. Required when either shared-state backend is redis. Provide from sensitive tfvars or a secret manager."
+  description = "Redis/Valkey URL for shared replay and revocation state. Required when either shared-state backend is redis. Use rediss:// for production managed Redis/Valkey; provide from sensitive tfvars or a secret manager."
   type        = string
   sensitive   = true
   default     = ""
@@ -191,9 +191,30 @@ variable "sts_redis_url" {
   validation {
     condition = (
       (var.sts_replay_backend != "redis" && var.sts_revocation_backend != "redis") ||
-      startswith(trimspace(var.sts_redis_url), "redis://")
+      trimspace(var.sts_redis_url) != ""
     )
-    error_message = "sts_redis_url must use redis:// when sts_replay_backend or sts_revocation_backend is redis. rediss:// is not enabled by this module yet."
+    error_message = "sts_redis_url must be set when redis backends are enabled."
+  }
+}
+
+variable "sts_redis_allow_plaintext" {
+  description = "Allow plaintext redis:// for local validation. Keep false for production managed Redis/Valkey."
+  type        = bool
+  default     = false
+}
+
+variable "sts_redis_url_scheme" {
+  description = "Non-sensitive declaration of the Redis/Valkey URL scheme. Use rediss for production; redis requires sts_redis_allow_plaintext=true and is local-only. The runtime still validates the actual secret URL."
+  type        = string
+  default     = "rediss"
+
+  validation {
+    condition = (
+      (var.sts_replay_backend != "redis" && var.sts_revocation_backend != "redis") ||
+      var.sts_redis_url_scheme == "rediss" ||
+      (var.sts_redis_allow_plaintext && var.sts_redis_url_scheme == "redis")
+    )
+    error_message = "sts_redis_url_scheme must be rediss for redis backends. Set sts_redis_allow_plaintext=true only for local redis validation."
   }
 }
 

@@ -43,6 +43,7 @@ resource "kubernetes_config_map_v1" "this" {
     STS_SECRETS_DIR                = local.sts_secret_mount
     STS_REPLAY_BACKEND             = var.sts_replay_backend
     STS_REVOCATION_BACKEND         = var.sts_revocation_backend
+    STS_REDIS_REQUIRE_TLS          = tostring(var.sts_redis_url_scheme == "rediss")
     STS_REDIS_KEY_PREFIX           = var.sts_redis_key_prefix
     STS_REDIS_TIMEOUT_MS           = tostring(var.sts_redis_timeout_ms)
     STS_HTTP_ADDR                  = "0.0.0.0:8888"
