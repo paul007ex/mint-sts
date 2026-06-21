@@ -59,16 +59,10 @@ SOURCE_LINE_LIMITS = {
         500,
         "#237: transport-neutral sts-exchange extraction must shrink this file",
     ),
-    "crates/sts-jose/src/lib.rs": (
-        1_325,
-        "#48/#82: JOSE/provider decomposition and signing-policy ownership follow-up",
-    ),
 }
 
 ACCEPTED_ARCHITECTURE_DEBT = {
     "#237": "sts-http still owns RFC 8693 exchange orchestration until sts-exchange extraction",
-    "#82": "PQC signing-policy decision still lives under sts-http exchange policy until extraction",
-    "#48": "sts-jose lib.rs remains oversized pending JOSE/provider decomposition",
 }
 
 
