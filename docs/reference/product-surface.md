@@ -12,7 +12,7 @@ the Rust repo has copied every Python document.
 | Introspection | Shipped: authenticated `POST /introspect` for STS-issued access tokens. Inactive responses are minimal. | issues #68; ledger R-023B/R-038A | No direct Python equivalent |
 | Revocation | Shipped: authenticated `POST /revoke` for STS-issued access tokens, enforced by `/introspect`. Unknown tokens return 200. | issues #88; ledger R-023C/R-038B | No direct Python equivalent |
 | Authorization server metadata | Shipped: `GET /.well-known/oauth-authorization-server`, including path-aware issuer aliases and truthful token/introspection/revocation endpoint links. No authorization endpoint is shipped. | ledger R-024 through R-031A | Python `sts-delegate` API docs |
-| Protected resource metadata and challenges | Moved out of `sts-http`: RFC 9728 protected-resource metadata, MCP challenges, and resource-server validation belong to QuGateway/gateway adapters. QuMint STS remains the upstream RFC 8693 token-exchange service. | issues #240/#242; qugateway#1/#2/#3/#5 | No direct Python equivalent |
+| Protected resource metadata and challenges | Moved out of `sts-http`: RFC 9728 protected-resource metadata, MCP challenges, and resource-server validation belong to QuGateway/gateway adapters. QuMint STS remains the upstream RFC 8693 token-exchange service. The supported OSS integration contract is server-driven OBO behind gateway edge auth. | issues #240/#242/#290; qugateway#1/#2/#3/#5; `docs/operations/agentgateway-sts-integration.md` | No direct Python equivalent |
 | JWKS | Shipped: `GET /jwks` publishes public STS signing keys only. | ledger R-032/R-079 | Python `sts-delegate` claims docs |
 | CLI | Shipped: `serve`, `bootstrap-check`, `smoke`, JWKS/key inspection, file-backed RSA rotation, DPoP key generation, token verification, and redacted `exchange`. | `README.md`; `crates/qumint-sts-cli/src/main.rs`; ledger R-129 | Python CLI/docs are historical only |
 | Delegation | Shipped: subject `sub` is preserved and actor is recorded in `act.sub`. | `crates/sts-core/src/lib.rs`; ledger R-068/R-070 | `claims.md`; `rfc8693-mapping.md` |
@@ -26,7 +26,7 @@ the Rust repo has copied every Python document.
 
 | Claim or field | Rust behavior | Notes |
 | --- | --- | --- |
-| `iss` | Minted token issuer is `OBO_STS_ISSUER` or the default loopback STS issuer. | Must match metadata `issuer`. |
+| `iss` | Minted token issuer is the required `OBO_STS_ISSUER`. | Must match metadata `issuer`; loopback HTTP is a local-development issuer policy exception, not an implicit production default. |
 | `sub` | Preserved from the validated subject token. | Delegation is not impersonation. |
 | `aud` | Resolved from non-empty `audience` or `resource` and checked against target policy. | The minted token has one target audience. |
 | `scope` | Downscoped against target policy and, when configured, subject scopes. | Rust emits `scope`, not `scp`, in the minted access token. |
@@ -41,17 +41,17 @@ the Rust repo has copied every Python document.
 | --- | --- | --- |
 | IdP issuer | `IDP_ISSUER` or `OKTA_ISSUER` | Required for runtime config. |
 | Subject audience | `EXPECTED_SUBJECT_AUD` | Required; accepts configured audience set. |
-| STS issuer | `OBO_STS_ISSUER` | Defaults to loopback; production should be HTTPS. |
+| STS issuer | `OBO_STS_ISSUER` | Required; production should be HTTPS. Loopback HTTP is accepted only as an explicit local-development issuer. |
 | Actor identities | `ACTOR_IDS` or `GATEWAY_ACTOR_ID` | Required via resolved config. |
 | Actor JWKS | `ACTOR_JWKS_FILE` | Required actor trust anchor. |
-| Client JWKS | `CLIENT_JWKS_FILE` | Defaults through config policy when not separate. |
+| Client JWKS | `CLIENT_JWKS_FILE` | Required client trust anchor; it does not silently fall back to the actor JWKS. |
 | Target policy | target policy env/file support in `sts-config` | Deny-by-default if no target permits the requested target. |
 | Metrics | `STS_ENABLE_METRICS=true` | Opt-in only. |
 | Signing key | `OBO_STS_KEY_FILE` | File-backed RFC 9964 AKP ML-DSA default; explicit RS256 compatibility and KMS/HSM tracked separately in #43. |
 | PQC signing policy | `STS_PQC_PREFERRED`, `STS_ALLOW_NON_PQC`, `STS_PQC_PREFERRED_ALGS`, target `accepted_token_signing_algs`, target `pqc_required` | Product policy only; not OAuth-standard client negotiation. |
 | PQC inbound assertion policy | `STS_INBOUND_PQC_PREFERRED`, `STS_ALLOW_NON_PQC_INBOUND`, `STS_INBOUND_ASSERTION_ALGS` | Actor assertions and `private_key_jwt` client assertions default to `ML-DSA-65`; RS256 inbound compatibility must be explicit and metadata advertises the enforced allowlist. |
 | Subject-token signing policy | `STS_SUBJECT_TOKEN_SIGNING_ALGS` | IdP subject-token JWS algorithms are deployment-owned and advertised separately from client/actor assertion algorithms. |
-| Replay and revocation stores | `InMemoryReplayStore` / `InMemoryRevocationStore` by default (`STS_REPLAY_BACKEND=memory`, `STS_REVOCATION_BACKEND=memory`); optional file-backed shared state via `STS_REPLAY_BACKEND=file` + `STS_REPLAY_DIR` and `STS_REVOCATION_BACKEND=file` + `STS_REVOCATION_DIR` | Shared file-backed state tracks multi-replica replay/revocation only when backed by shared POSIX/RWX storage. Production HA still depends on the #261 shared-state contract, a production backend, readiness, and rollout guardrails. |
+| Replay and revocation stores | Explicit `STS_REPLAY_BACKEND` and `STS_REVOCATION_BACKEND`; supported values include memory, file, and feature-gated Redis/Valkey. File-backed shared state uses `STS_REPLAY_DIR` and `STS_REVOCATION_DIR`. | Memory is valid only for single-process/local operation. Production HA still depends on shared state, readiness, and rollout proof. |
 
 ## Error and Endpoint Mapping
 

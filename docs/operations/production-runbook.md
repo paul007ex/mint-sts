@@ -17,6 +17,11 @@ qumint-sts smoke
 
 Use `qumint-sts smoke --allow-network` only when live IdP JWKS retrieval is intentional.
 
+For MCP or agentgateway deployments, also follow
+[`agentgateway-sts-integration.md`](agentgateway-sts-integration.md). That
+runbook defines the supported server-driven OBO path, token propagation
+contract, and required real-tenant evidence for issue #290.
+
 **MUST CONNECT TO REAL TENANT** for live deployment evidence. Production
 readiness proof must use a real configured issuer, a real authenticated subject
 token, real resource-server or MCP endpoints, and real STS `/token` calls.
