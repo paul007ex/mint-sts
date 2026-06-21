@@ -87,6 +87,7 @@ use util::{
 
 const CLIENT_ASSERTION_TYPE: &str = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
 const X_CONTENT_TYPE_OPTIONS: HeaderName = HeaderName::from_static("x-content-type-options");
+const X_REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 const DPOP_HEADER: HeaderName = HeaderName::from_static("dpop");
 const METRICS_CONTENT_TYPE: &str = "text/plain; version=0.0.4; charset=utf-8";
 const CURATED_OPENAPI_JSON: &str = include_str!("../openapi.json");

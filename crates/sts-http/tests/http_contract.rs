@@ -803,6 +803,29 @@ async fn contract_metrics_are_opt_in_and_expose_expected_names() -> TestResult {
 }
 
 #[tokio::test]
+async fn contract_request_id_is_generated_and_propagated() -> TestResult {
+    let (state, _, _, _) = test_state()?;
+
+    let generated = get_path(state.clone(), "/livez").await?;
+    let generated_id = generated
+        .headers()
+        .get("x-request-id")
+        .and_then(|value| value.to_str().ok())
+        .into_test_result("generated x-request-id")?;
+    assert!(!generated_id.trim().is_empty());
+
+    let supplied_id = "external-correlation-123";
+    let propagated =
+        request_path(state, Method::GET, "/livez", &[("x-request-id", supplied_id)]).await?;
+    assert_eq!(
+        propagated.headers().get("x-request-id").and_then(|value| value.to_str().ok()),
+        Some(supplied_id)
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
 async fn contract_metrics_record_token_success_and_denial_without_changing_errors() -> TestResult {
     let (mut state, subject_signer, actor_signer, _) = test_state()?;
     state.config.enable_metrics = true;
