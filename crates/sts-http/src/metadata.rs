@@ -364,13 +364,10 @@ pub(crate) async fn livez() -> impl IntoResponse {
 }
 
 /// Readiness: can this pod actually mint/serve tokens right now? Gates on the
-/// signing key being loaded and the published + subject JWKS being non-empty.
-/// A pod failing this is pulled from Service endpoints without being killed (#207).
+/// signing key, trust material, and required replay/revocation backends. A pod
+/// failing this is pulled from Service endpoints without being killed (#207/#276).
 pub(crate) async fn readyz(State(state): State<HttpState>) -> impl IntoResponse {
-    let signer_ok = !state.signer.public_jwks().keys.is_empty();
-    let published_ok = !state.published_jwks.keys.is_empty();
-    let subject_jwks_ok = !state.subject_jwks.keys.is_empty();
-    if signer_ok && published_ok && subject_jwks_ok {
+    if state.is_ready() {
         (StatusCode::OK, "ready")
     } else {
         // 503 keeps the pod out of rotation until trust material is present.

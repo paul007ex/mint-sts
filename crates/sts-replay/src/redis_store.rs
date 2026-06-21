@@ -75,6 +75,10 @@ impl ReplayStore for RedisReplayStore {
             Some(_) => Err(redis_store_unavailable()),
         }
     }
+
+    fn health_check(&self) -> Result<(), ReplayError> {
+        self.ping()
+    }
 }
 
 /// Redis/Valkey revocation store using exp-bounded keys.
@@ -137,6 +141,10 @@ impl RevocationStore for RedisRevocationStore {
             .query(&mut con)
             .map_err(|_| redis_store_unavailable())?;
         Ok(exists > 0)
+    }
+
+    fn health_check(&self) -> Result<(), ReplayError> {
+        self.ping()
     }
 }
 

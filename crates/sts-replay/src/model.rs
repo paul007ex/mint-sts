@@ -44,6 +44,10 @@ impl std::error::Error for ReplayError {}
 pub trait ReplayStore: Send + Sync {
     fn check_and_record(&self, jti: &str, exp: i64, now: i64) -> Result<(), ReplayError>;
 
+    fn health_check(&self) -> Result<(), ReplayError> {
+        Ok(())
+    }
+
     fn cache_size(&self) -> usize {
         0
     }
@@ -67,6 +71,10 @@ impl ReplayPolicy {
         self.store.check_and_record(jti, exp, now)
     }
 
+    pub fn health_check(&self) -> Result<(), ReplayError> {
+        self.store.health_check()
+    }
+
     pub fn cache_size(&self) -> usize {
         self.store.cache_size()
     }
@@ -80,6 +88,10 @@ pub trait RevocationStore: Send + Sync {
     /// Whether `key` is currently revoked. Returns `Err` if the backend is
     /// unavailable so the caller can fail closed (treat as revoked).
     fn is_revoked(&self, key: &str, now: i64) -> Result<bool, ReplayError>;
+
+    fn health_check(&self) -> Result<(), ReplayError> {
+        Ok(())
+    }
 
     fn cache_size(&self) -> usize {
         0
@@ -113,6 +125,10 @@ impl RevocationPolicy {
     /// Fail-closed query: on backend error, treat the token as revoked.
     pub fn is_revoked_or_unavailable(&self, key: &str, now: i64) -> bool {
         self.store.is_revoked(key, now).unwrap_or(true)
+    }
+
+    pub fn health_check(&self) -> Result<(), ReplayError> {
+        self.store.health_check()
     }
 
     pub fn cache_size(&self) -> usize {

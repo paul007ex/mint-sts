@@ -11,11 +11,13 @@ use http_body_util::BodyExt;
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use sts_config::{
     ConfigSource, ImpersonationPolicyEntry, ImpersonationSelector, TokenExchangeMode,
 };
 use sts_jose::RsaJoseSigner;
+use sts_replay::{ReplayStore, RevocationStore};
 use tower::ServiceExt;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -822,6 +824,63 @@ fn test_state() -> TestResult<(HttpState, RsaJoseSigner, RsaJoseSigner, RsaJoseS
         ReplayPolicy::in_memory(),
     );
     Ok((state, subject_signer, actor_signer, client_signer))
+}
+
+struct FailingReplayHealthStore;
+
+impl ReplayStore for FailingReplayHealthStore {
+    fn check_and_record(&self, _jti: &str, _exp: i64, _now: i64) -> Result<(), ReplayError> {
+        Ok(())
+    }
+
+    fn health_check(&self) -> Result<(), ReplayError> {
+        Err(ReplayError::new(ReplayErrorKind::StoreFull, "test replay store unavailable"))
+    }
+}
+
+struct FailingRevocationHealthStore;
+
+impl RevocationStore for FailingRevocationHealthStore {
+    fn revoke(
+        &self,
+        _key: &str,
+        _exp: i64,
+        _now: i64,
+        _max_seen: usize,
+    ) -> Result<(), ReplayError> {
+        Ok(())
+    }
+
+    fn is_revoked(&self, _key: &str, _now: i64) -> Result<bool, ReplayError> {
+        Ok(false)
+    }
+
+    fn health_check(&self) -> Result<(), ReplayError> {
+        Err(ReplayError::new(ReplayErrorKind::StoreFull, "test revocation store unavailable"))
+    }
+}
+
+#[test]
+fn readiness_checks_replay_backend_health() -> TestResult {
+    let (mut state, _, _, _) = test_state()?;
+    assert!(state.is_ready());
+
+    state.replay = Arc::new(ReplayPolicy::new(FailingReplayHealthStore));
+
+    assert!(!state.is_ready());
+    Ok(())
+}
+
+#[test]
+fn readiness_checks_revocation_backend_health() -> TestResult {
+    let (mut state, _, _, _) = test_state()?;
+    assert!(state.is_ready());
+
+    state.revocations =
+        Arc::new(RevocationState::new(RevocationPolicy::new(FailingRevocationHealthStore)));
+
+    assert!(!state.is_ready());
+    Ok(())
 }
 
 fn allow_impersonation_anywhere(state: &mut HttpState, client_id: &str) {
