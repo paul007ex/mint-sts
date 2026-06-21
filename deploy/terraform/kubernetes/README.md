@@ -34,6 +34,7 @@ Current safety scope:
 terraform -chdir=deploy/terraform/kubernetes fmt -check
 terraform -chdir=deploy/terraform/kubernetes init -backend=false
 terraform -chdir=deploy/terraform/kubernetes validate
+python3 scripts/terraform_k8s_static_scan.py
 ```
 
 `kubernetes_config_path` is required for `plan` and `apply`. This reference
