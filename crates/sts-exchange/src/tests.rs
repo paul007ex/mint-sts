@@ -212,3 +212,67 @@ fn signing_decision_for_target_rejects_required_pqc_when_signer_is_classical() {
         "target requires PQC token signing but the runtime signer is non-PQC"
     );
 }
+
+#[test]
+fn exchange_planner_builder_requires_explicit_production_values() {
+    let error = ExchangePlanner::builder().build().expect_err("empty builder must fail");
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidRequest);
+    assert_eq!(error.description(), "max_token_len is required");
+}
+
+#[test]
+fn exchange_planner_rejects_empty_target_policy() {
+    let error = ExchangePlanner::builder()
+        .max_token_len(128)
+        .token_exchange_mode(ConfiguredExchangeMode::Both)
+        .target_policy(TargetPolicy::empty())
+        .signer_alg("RS256")
+        .pqc_preferred(false)
+        .pqc_preferred_algs(Vec::new())
+        .allow_non_pqc(true)
+        .subject_scope_bound_required(true)
+        .build()
+        .expect_err("empty target policy must fail closed");
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidTarget);
+    assert_eq!(error.description(), "target_policy must contain at least one target");
+}
+
+#[test]
+fn exchange_planner_builds_transport_neutral_exchange_plan() {
+    let planner_result = ExchangePlanner::builder()
+        .max_token_len(128)
+        .token_exchange_mode(ConfiguredExchangeMode::Both)
+        .target_policy(target_policy())
+        .signer_alg("RS256")
+        .pqc_preferred(false)
+        .pqc_preferred_algs(Vec::new())
+        .allow_non_pqc(true)
+        .subject_scope_bound_required(true)
+        .build();
+    assert!(planner_result.is_ok(), "planner config should be valid: {planner_result:?}");
+    let Ok(planner) = planner_result else {
+        return;
+    };
+
+    let plan_result = planner.plan(
+        &valid_request(),
+        SubjectScope { scope: Some("read write"), scp: None },
+        false,
+    );
+    assert!(plan_result.is_ok(), "valid request should plan: {plan_result:?}");
+    let Ok(plan) = plan_result else {
+        return;
+    };
+
+    assert_eq!(plan.mode, EffectiveExchangeMode::Delegation);
+    assert_eq!(plan.target, "api://target");
+    assert_eq!(plan.scope, "read");
+    assert_eq!(
+        plan.signing_decision,
+        SigningDecision {
+            alg: "RS256".to_string(),
+            pqc_fallback: false,
+            pqc_fallback_reason: None,
+        }
+    );
+}

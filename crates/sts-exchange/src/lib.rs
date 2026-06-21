@@ -9,11 +9,15 @@
 
 mod error;
 mod mode;
+mod planner;
 mod policy;
 mod request;
 
 pub use error::{ExchangeError, ExchangeErrorKind};
 pub use mode::{ConfiguredExchangeMode, EffectiveExchangeMode, effective_exchange_mode};
+pub use planner::{
+    ExchangePlan, ExchangePlanner, ExchangePlannerBuilder, ExchangePlannerConfig, SubjectScope,
+};
 pub use policy::{
     SigningDecision, resolve_scope_for_request, resolve_target_for_request,
     signing_decision_for_target,
