@@ -6,66 +6,22 @@ mod client_auth;
 mod dpop;
 #[path = "exchange/gates.rs"]
 mod gates;
+#[path = "exchange/online.rs"]
+mod online;
 #[path = "exchange/policy.rs"]
 mod policy;
 #[path = "exchange/token_lifecycle.rs"]
 mod token_lifecycle;
 
 use client_auth::{
-    authenticate_client_if_present, authenticate_online_client, key_binding_registry,
-    record_client_assertion_replay,
+    authenticate_client_if_present, key_binding_registry, record_client_assertion_replay,
 };
 use dpop::{record_dpop_replay, token_type_for_sender, validate_dpop_header};
 use gates::apply_common_gates;
+pub(crate) use online::{introspect, revoke};
 pub(crate) use policy::resolve_target_for_request;
 use policy::{resolve_scope_for_request, signing_decision_for_target};
 use state::ExchangeAuditEvent;
-use token_lifecycle::{introspection_response_for_token, verified_sts_access_token};
-
-pub(crate) async fn introspect(
-    headers: HeaderMap,
-    State(state): State<HttpState>,
-    body: Bytes,
-) -> Result<(HeaderMap, Json<serde_json::Value>), HttpError> {
-    let form = parse_online_token_form(&headers, &body)?;
-    let token = required_online_token(&form, state.config.max_token_len)?.to_string();
-    let endpoint = state.introspection_endpoint();
-    let claims = authenticate_online_client(&state, &form, &endpoint)?;
-    record_client_assertion_replay(&state, &claims, unix_now()).await?;
-
-    let response = introspection_response_for_token(&state, &token, unix_now()).await;
-    Ok((token_headers(), Json(response)))
-}
-
-pub(crate) async fn revoke(
-    headers: HeaderMap,
-    State(state): State<HttpState>,
-    body: Bytes,
-) -> Result<Response, HttpError> {
-    let form = parse_online_token_form(&headers, &body)?;
-    let token = required_online_token(&form, state.config.max_token_len)?.to_string();
-    let endpoint = state.revocation_endpoint();
-    let claims = authenticate_online_client(&state, &form, &endpoint)?;
-    record_client_assertion_replay(&state, &claims, unix_now()).await?;
-
-    if let Some(token_claims) = verified_sts_access_token(&state, &token, unix_now(), false).await {
-        // #57: RFC 7009 §2.1 — the AS "verifies whether the token was issued to
-        // the client making the revocation request. If this validation fails, the
-        // request is refused." Without this, any authenticated client can revoke
-        // another client's token. The authenticated client is `claims.sub`; the
-        // token's owning client is `token_claims.client_id`.
-        if token_claims.client_id != claims.sub {
-            return Err(HttpError::invalid_client(
-                "token was not issued to the authenticated client",
-            ));
-        }
-        state
-            .revocations
-            .revoke(&token, token_claims.exp, unix_now(), state.config.max_seen_jti)
-            .await?;
-    }
-    Ok((StatusCode::OK, token_headers()).into_response())
-}
 
 pub(crate) async fn token(
     headers: HeaderMap,
