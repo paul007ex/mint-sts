@@ -2916,6 +2916,34 @@ async fn contract_client_assertion_jti_is_not_burned_by_late_target_failure() {
 }
 
 #[tokio::test]
+async fn invalid_target_description_does_not_reflect_requested_target() {
+    let (state, subject_signer, actor_signer, _) = test_state();
+    let now = unix_now();
+    let subject_token = signed_subject_token(&subject_signer, now);
+    let actor_token = signed_assertion(&actor_signer, now, "actor-sensitive-target-reject");
+    let sensitive_target = "api://tenant-secret-target-12345";
+    let body = serde_urlencoded::to_string([
+        ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
+        ("subject_token", subject_token.as_str()),
+        ("subject_token_type", ACCESS_TOKEN_TYPE),
+        ("actor_token", actor_token.as_str()),
+        ("actor_token_type", JWT_TOKEN_TYPE),
+        ("audience", sensitive_target),
+        ("scope", "chat.read"),
+    ])
+    .expect("form");
+
+    let response = post_token_form(state, body).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let body = read_json(response).await;
+    assert_eq!(body["error"], "invalid_target");
+    let description = body["error_description"].as_str().unwrap_or("");
+    assert!(description.contains("unknown or not permitted"));
+    assert!(!description.contains(sensitive_target));
+    assert!(!description.contains("tenant-secret-target"));
+}
+
+#[tokio::test]
 async fn contract_unexpected_signing_failure_is_clean_server_error() {
     let (mut state, subject_signer, actor_signer, _) = test_state();
     state.signer = std::sync::Arc::new(FailingSigner { jwks: state.signer.public_jwks() });

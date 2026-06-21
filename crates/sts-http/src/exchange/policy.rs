@@ -16,7 +16,7 @@ pub(crate) fn resolve_target_for_request(
     let target = resolve_target(request.audience.as_deref(), request.resource.as_deref())
         .map_err(map_core_error)?;
     if state.config.target_policy.get(&target).is_none() {
-        return Err(HttpError::invalid_target(format!("unknown/forbidden target {target:?}")));
+        return Err(unknown_or_forbidden_target());
     }
     Ok(target)
 }
@@ -27,10 +27,7 @@ pub(super) fn signing_decision_for_target(
 ) -> Result<SigningDecision, HttpError> {
     // The minted-token signing algorithm is selected only from deployment-owned
     // STS/target policy. RFC 8693 form inputs do not negotiate or override it.
-    let policy =
-        state.config.target_policy.get(target).ok_or_else(|| {
-            HttpError::invalid_target(format!("unknown/forbidden target {target:?}"))
-        })?;
+    let policy = state.config.target_policy.get(target).ok_or_else(unknown_or_forbidden_target)?;
     let alg = state.signer.alg().to_string();
     let alg_is_pqc = is_pqc_jws_alg(&alg);
 
@@ -78,10 +75,7 @@ pub(super) fn resolve_scope_for_request(
     subject_claims: &SubjectTokenClaims,
     target: &str,
 ) -> Result<String, HttpError> {
-    let policy =
-        state.config.target_policy.get(target).ok_or_else(|| {
-            HttpError::invalid_target(format!("unknown/forbidden target {target:?}"))
-        })?;
+    let policy = state.config.target_policy.get(target).ok_or_else(unknown_or_forbidden_target)?;
     let allowed = join_scopes(&policy.allowed_scopes);
     let default_scope = join_scopes(&policy.default_scopes);
     // RFC 8693 §2.1: `scope` is OPTIONAL. When the client omits it, the AS issues
@@ -136,4 +130,8 @@ fn map_core_error(err: sts_core::CoreError) -> HttpError {
         sts_core::CoreErrorKind::InvalidTarget => HttpError::invalid_target(err.message),
         sts_core::CoreErrorKind::InvalidScope => HttpError::invalid_scope(err.message),
     }
+}
+
+fn unknown_or_forbidden_target() -> HttpError {
+    HttpError::invalid_target("requested target is unknown or not permitted")
 }
