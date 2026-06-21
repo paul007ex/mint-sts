@@ -12,6 +12,9 @@ It is executable:
 
 - Implemented rows must name a real Rust test and command.
 - Unsupported, out-of-scope, and external-evidence rows must carry rationale.
+- Required RFC 8693 profile areas must be represented, including subject,
+  actor, client authentication, target, scope, `act`, `may_act`, response,
+  error, replay, and unsupported token-type boundaries.
 - `python3 scripts/check_rfc8693_matrix.py` validates the matrix.
 - `python3 scripts/security_audit_loop.py` runs the matrix check as a required
   gate.

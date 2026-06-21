@@ -26,6 +26,44 @@ REQUIRED_COLUMNS = {
 }
 VALID_STATUS = {"implemented", "unsupported", "out_of_scope", "external_evidence"}
 TEST_FN_PATTERN = re.compile(r"(?:async\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+REQUIRED_PROFILE_AREAS = {
+    "act",
+    "actor_token",
+    "actor_token_type",
+    "audience",
+    "client_auth",
+    "content_type",
+    "dpop",
+    "error",
+    "grant_type",
+    "impersonation",
+    "may_act",
+    "replay",
+    "requested_token_type",
+    "resource",
+    "response",
+    "scope",
+    "subject_token",
+    "subject_token_type",
+    "target",
+    "token_types",
+    "unknown_parameters",
+}
+REQUIRED_BOUNDARY_AREAS = {
+    "resource_server",
+    "security_considerations",
+}
+MIN_IMPLEMENTED_BY_AREA = {
+    "act": 3,
+    "actor_token": 3,
+    "client_auth": 3,
+    "dpop": 6,
+    "grant_type": 2,
+    "may_act": 4,
+    "response": 4,
+    "subject_token": 4,
+    "target": 6,
+}
 
 
 def rust_test_names() -> set[str]:
@@ -58,13 +96,32 @@ def validate() -> list[str]:
 
     tests = rust_test_names()
     ids: set[str] = set()
+    areas_seen: set[str] = set()
+    implemented_by_area: dict[str, int] = {}
+    unsupported_by_area: dict[str, int] = {}
+    external_by_area: dict[str, int] = {}
+    out_of_scope_by_area: dict[str, int] = {}
     for line_number, row in enumerate(rows, start=2):
         row_id = row.get("id", "").strip()
         status = row.get("status", "").strip()
+        area = row.get("area", "").strip()
         test_name = row.get("test_name", "").strip()
         test_command = row.get("test_command", "").strip()
         notes = row.get("notes", "").strip()
         scope = row.get("qumint_scope", "").strip()
+
+        if not area:
+            errors.append(f"line {line_number} {row_id}: area is required")
+        else:
+            areas_seen.add(area)
+            if status == "implemented":
+                implemented_by_area[area] = implemented_by_area.get(area, 0) + 1
+            elif status == "unsupported":
+                unsupported_by_area[area] = unsupported_by_area.get(area, 0) + 1
+            elif status == "external_evidence":
+                external_by_area[area] = external_by_area.get(area, 0) + 1
+            elif status == "out_of_scope":
+                out_of_scope_by_area[area] = out_of_scope_by_area.get(area, 0) + 1
 
         if not row_id:
             errors.append(f"line {line_number}: id is required")
@@ -95,6 +152,28 @@ def validate() -> list[str]:
                 errors.append(f"line {line_number} {row_id}: {status} row must not claim executable tests")
             if not notes:
                 errors.append(f"line {line_number} {row_id}: {status} row requires notes")
+
+    missing_profile_areas = sorted(REQUIRED_PROFILE_AREAS - areas_seen)
+    if missing_profile_areas:
+        errors.append(f"matrix missing required profile areas: {', '.join(missing_profile_areas)}")
+
+    missing_boundary_areas = sorted(REQUIRED_BOUNDARY_AREAS - areas_seen)
+    if missing_boundary_areas:
+        errors.append(f"matrix missing required boundary/evidence areas: {', '.join(missing_boundary_areas)}")
+
+    for area, minimum in sorted(MIN_IMPLEMENTED_BY_AREA.items()):
+        actual = implemented_by_area.get(area, 0)
+        if actual < minimum:
+            errors.append(f"area {area}: expected at least {minimum} implemented rows, found {actual}")
+
+    if unsupported_by_area.get("token_types", 0) < 1:
+        errors.append("area token_types: expected unsupported rows for token types outside the product profile")
+
+    if external_by_area.get("security_considerations", 0) < 1:
+        errors.append("area security_considerations: expected external evidence row for release readiness")
+
+    if out_of_scope_by_area.get("resource_server", 0) < 1:
+        errors.append("area resource_server: expected out_of_scope row for downstream validation boundary")
 
     return errors
 
