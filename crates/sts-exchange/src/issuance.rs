@@ -32,3 +32,12 @@ pub fn usable_issued_lifetime(exp: i64, now: i64) -> Result<i64, ExchangeError> 
     }
     Ok(exp.saturating_sub(now))
 }
+
+/// Replay namespace for RFC 8693 actor assertions.
+///
+/// The issuer is part of the namespace so self-issued actor assertions and
+/// trusted gateway-issued actor assertions cannot collide on the same actor
+/// subject and `jti`.
+pub fn actor_assertion_replay_key(actor_issuer: &str, actor_sub: &str, actor_jti: &str) -> String {
+    format!("act:{actor_issuer}:{actor_sub}:{actor_jti}")
+}

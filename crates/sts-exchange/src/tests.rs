@@ -251,6 +251,22 @@ fn usable_issued_lifetime_rejects_exhausted_input_lifetime() {
 }
 
 #[test]
+fn actor_assertion_replay_key_namespaces_issuer_subject_and_jti() {
+    assert_eq!(
+        actor_assertion_replay_key(
+            "https://agentgateway.example.com/actors",
+            "chat-mcp",
+            "actor-jti-1",
+        ),
+        "act:https://agentgateway.example.com/actors:chat-mcp:actor-jti-1"
+    );
+    assert_ne!(
+        actor_assertion_replay_key("https://gateway-a.example/actors", "chat-mcp", "actor-jti-1"),
+        actor_assertion_replay_key("https://gateway-b.example/actors", "chat-mcp", "actor-jti-1")
+    );
+}
+
+#[test]
 fn exchange_planner_builder_requires_explicit_production_values() {
     let error = ExchangePlanner::builder().build().expect_err("empty builder must fail");
     assert_eq!(error.kind(), ExchangeErrorKind::InvalidRequest);

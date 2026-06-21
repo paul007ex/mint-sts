@@ -230,7 +230,7 @@ async fn exchange_delegation(
     state
         .replay
         .check_and_record(
-            &format!("act:{}:{}:{actor_jti}", actor_claims.iss, actor_claims.sub),
+            &actor_assertion_replay_key(&actor_claims.iss, &actor_claims.sub, actor_jti),
             actor_claims.exp,
             now,
         )
