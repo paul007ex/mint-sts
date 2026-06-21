@@ -362,6 +362,31 @@ fn actor_assertion_replay_key_namespaces_issuer_subject_and_jti() {
 }
 
 #[test]
+fn sts_endpoints_preserve_path_bearing_issuer() {
+    let endpoints = StsEndpoints::for_issuer("https://sts.example.com/tenant1/");
+    assert!(endpoints.is_ok(), "valid absolute issuer should derive endpoints: {endpoints:?}");
+    let Ok(endpoints) = endpoints else {
+        return;
+    };
+
+    assert_eq!(endpoints.token_endpoint, "https://sts.example.com/tenant1/token");
+    assert_eq!(endpoints.jwks_uri, "https://sts.example.com/tenant1/jwks");
+    assert_eq!(endpoints.introspection_endpoint, "https://sts.example.com/tenant1/introspect");
+    assert_eq!(endpoints.revocation_endpoint, "https://sts.example.com/tenant1/revoke");
+}
+
+#[test]
+fn sts_endpoints_reject_missing_or_relative_issuer() {
+    let missing = StsEndpoints::for_issuer(" ").expect_err("missing issuer must fail");
+    assert_eq!(missing.kind(), ExchangeErrorKind::InvalidRequest);
+    assert_eq!(missing.description(), "issuer is required");
+
+    let relative = StsEndpoints::for_issuer("/tenant1").expect_err("relative issuer must fail");
+    assert_eq!(relative.kind(), ExchangeErrorKind::InvalidRequest);
+    assert_eq!(relative.description(), "issuer must be an absolute URI");
+}
+
+#[test]
 fn exchange_planner_builder_requires_explicit_production_values() {
     let error = ExchangePlanner::builder().build().expect_err("empty builder must fail");
     assert_eq!(error.kind(), ExchangeErrorKind::InvalidRequest);

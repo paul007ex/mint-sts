@@ -8,6 +8,7 @@
 //! stay in their owning crates until moved behind this boundary.
 
 mod authorization;
+mod endpoints;
 mod error;
 mod issuance;
 mod mode;
@@ -19,6 +20,7 @@ pub use authorization::{
     validate_actor_identity, validate_impersonation_policy, validate_may_act,
     validate_target_actor_binding, validate_target_client_binding,
 };
+pub use endpoints::StsEndpoints;
 pub use error::{ExchangeError, ExchangeErrorKind};
 pub use issuance::{
     IssuedTokenPayloadInput, actor_assertion_replay_key, assertion_audience_candidates,

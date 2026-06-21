@@ -40,7 +40,7 @@ use sts_dpop::{
 };
 use sts_exchange::{
     EffectiveExchangeMode, ExchangeError, ExchangeErrorKind, IssuedTokenPayloadInput,
-    SigningDecision, actor_assertion_replay_key, assertion_audience_candidates,
+    SigningDecision, StsEndpoints, actor_assertion_replay_key, assertion_audience_candidates,
     configured_exchange_mode, delegation_client_id, effective_exchange_mode, issued_token_exp,
     issued_token_payload, usable_issued_lifetime, validate_actor_identity,
     validate_impersonation_policy, validate_may_act, validate_request_params,

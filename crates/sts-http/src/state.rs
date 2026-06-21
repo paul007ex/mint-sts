@@ -91,19 +91,23 @@ impl HttpState {
     }
 
     pub(crate) fn token_endpoint(&self) -> String {
-        format!("{}/token", self.config.our_issuer.trim_end_matches('/'))
+        self.sts_endpoints().token_endpoint
     }
 
     pub(crate) fn jwks_uri(&self) -> String {
-        format!("{}/jwks", self.config.our_issuer.trim_end_matches('/'))
+        self.sts_endpoints().jwks_uri
     }
 
     pub(crate) fn introspection_endpoint(&self) -> String {
-        format!("{}/introspect", self.config.our_issuer.trim_end_matches('/'))
+        self.sts_endpoints().introspection_endpoint
     }
 
     pub(crate) fn revocation_endpoint(&self) -> String {
-        format!("{}/revoke", self.config.our_issuer.trim_end_matches('/'))
+        self.sts_endpoints().revocation_endpoint
+    }
+
+    fn sts_endpoints(&self) -> StsEndpoints {
+        StsEndpoints::from_validated_issuer(&self.config.our_issuer)
     }
 
     pub(crate) async fn is_ready(&self) -> bool {
