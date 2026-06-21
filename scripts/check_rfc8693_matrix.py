@@ -34,6 +34,9 @@ def rust_test_names() -> set[str]:
         for path in root.glob("*/tests/**/*.rs"):
             text = path.read_text(encoding="utf-8")
             names.update(TEST_FN_PATTERN.findall(text))
+        for path in root.glob("*/src/**/*.rs"):
+            text = path.read_text(encoding="utf-8")
+            names.update(TEST_FN_PATTERN.findall(text))
     return names
 
 
