@@ -23,6 +23,22 @@ in this repo:
 
 The rule: **we fix genuine bugs; when a reported bug conflicts with the RFC, we stay with the RFC.**
 
+## Production MCP/gateway invariant
+
+For MCP, FastMCP, agentgateway, or gateway-exchange work, default to the production
+gateway-driven contract:
+
+- RFC 9728 protected-resource metadata and `WWW-Authenticate` challenges are
+  gateway-owned client-facing behavior.
+- QuMint STS remains the RFC 8693 token service. It exposes `POST /token` and
+  must not grow `/gateway_exchange` or MCP protected-resource routes.
+- The gateway validates the broad subject token, calls QuMint STS, strips the
+  original bearer, and forwards exactly one scoped QuMint-issued token.
+- FastMCP/MCP backends are resource servers and must validate QuMint
+  issuer/JWKS/audience/scope/preserved `sub`/`act.sub`.
+- Server-driven OBO or subject-token passthrough is a lab/legacy exception only;
+  do not treat it as release-readiness evidence.
+
 ## Vendored RFC text — the only quotable source
 
 Quote a clause as normative **only** if it is vendored under

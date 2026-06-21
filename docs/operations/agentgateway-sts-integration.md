@@ -10,23 +10,60 @@ The supported production mode is **`gateway_exchange`**:
 
 1. `agentgateway` authenticates the caller at the edge.
 2. `agentgateway` authorizes and routes the MCP request.
-3. `agentgateway` authenticates to QuMint STS as the actor/client and calls
-   QuMint STS `POST /token` using the existing RFC 8693 token-exchange endpoint.
-4. QuMint STS validates the subject token, actor/client assertion, issuer,
-   target, scope, replay, revocation, and DPoP/cnf requirements.
+3. `agentgateway` calls QuMint STS `POST /token` using the existing RFC 8693
+   token-exchange endpoint with the validated subject token, a trusted
+   gateway-issued actor token, and separate client authentication when required.
+4. QuMint STS validates the subject token, actor token, client authentication,
+   issuer, target, scope, replay, revocation, and DPoP/cnf requirements.
 5. QuMint STS returns a scoped token with `sub` preserved and `act.sub` set to
    the gateway/backend actor.
 6. `agentgateway` forwards exactly one downstream authorization artifact: the
    scoped STS-issued token. It must not forward the original subject bearer in
    this mode.
 
-`subject_passthrough` / server-driven OBO is a non-default lab or legacy mode.
-It is valid only when explicitly configured and evidenced. Do not use it as the
-production acceptance path for #290/#291.
+`subject_passthrough` / server-driven OBO is a legacy/lab exception only. It is
+valid only when explicitly configured for a narrow compatibility test. Do not
+use it as the production acceptance path for #290/#291, and do not cite it as
+release-readiness evidence.
 
 QuMint STS does not grow a `/gateway_exchange` route. `gateway_exchange` is a
 gateway route behavior that consumes QuMint through the existing `POST /token`
 surface.
+
+## Protected-resource metadata
+
+MCP clients also need RFC 9728 protected-resource metadata. This is separate
+from RFC 8693 token exchange.
+
+In the supported gateway-driven mode, `agentgateway` owns the MCP
+client-facing metadata and challenge:
+
+```text
+MCP client
+  -> GET /databricks/mcp without a usable token
+  <- 401 WWW-Authenticate: Bearer resource_metadata=".../.well-known/oauth-protected-resource/databricks/mcp"
+
+MCP client
+  -> GET /.well-known/oauth-protected-resource/databricks/mcp
+  <- authorization server, resource, supported scopes, bearer methods
+```
+
+The metadata tells the MCP client where and how to get or present a subject
+token. It does not mint the downstream scoped token. `gateway_exchange` happens
+after the gateway validates that subject token.
+
+Any edge proxy in front of `agentgateway`, including `kgateway`, must route both
+the MCP resource paths and the well-known metadata paths:
+
+```text
+/<server>/mcp
+/.well-known/oauth-protected-resource/<server>/mcp
+/.well-known/oauth-authorization-server/<server>/mcp
+```
+
+QuMint STS does not serve MCP protected-resource metadata. QuMint STS serves the
+token service endpoints and metadata for itself; the gateway serves MCP
+resource metadata.
 
 ## Flow
 
@@ -41,7 +78,7 @@ sequenceDiagram
 
   User->>GW: MCP initialize/list/call with Okta subject token
   GW->>GW: Validate issuer, audience, signature, expiry, policy
-  GW->>STS: POST /token with subject_token + actor/client assertion + target
+  GW->>STS: POST /token with subject_token + actor_token + client auth + target
   STS-->>GW: Scoped access token, sub preserved, act.sub set
   GW->>MCP: Forward MCP request with scoped STS token only
   MCP->>MCP: Validate scoped token for backend/resource policy
@@ -65,9 +102,9 @@ user subject token
 
 | Component | Owns | Must not own |
 | --- | --- | --- |
-| `agentgateway` | Edge authentication, routing, coarse policy, STS client call in `gateway_exchange`, single scoped-token forwarding | QuMint STS claim shaping, replay state, STS signing keys, forwarding both subject and scoped tokens |
+| `agentgateway` | Edge authentication, MCP protected-resource metadata, challenges, routing, coarse policy, STS client call in `gateway_exchange`, single scoped-token forwarding | QuMint STS claim shaping, replay state, STS signing keys, forwarding both subject and scoped tokens |
 | MCP backend | Scoped-token validation, backend/resource policy, downstream token use | Treating a broad subject token as the downstream scoped token |
-| QuMint STS | RFC 8693 exchange, actor/client assertion validation, target/scope policy, `act`, signing, replay/revocation | RFC 9728 protected-resource metadata, MCP challenges, gateway UI |
+| QuMint STS | RFC 8693 exchange, actor-token validation, client authentication, target/scope policy, `act`, signing, replay/revocation | MCP protected-resource metadata, MCP challenges, gateway UI |
 | Resource server | Scoped token validation, audience/scope enforcement, optional introspection | Accepting broad subject tokens for scoped resource actions |
 
 `sts-http` remains thin. Its public runtime surface is `/token`, `/jwks`,
@@ -80,16 +117,17 @@ The STS issuer is identity, not transport.
 
 | Value | Rule |
 | --- | --- |
-| `OBO_STS_ISSUER` | Public STS issuer and metadata identity. Actor/client assertion `aud` must identify this issuer or the configured token endpoint accepted by policy. |
+| `OBO_STS_ISSUER` | Public STS issuer and metadata identity. Actor-token and client-auth assertion `aud` values must identify this issuer or the configured token endpoint accepted by policy. |
 | Reachable `/token` URL | HTTP route used by the gateway to post the exchange request. In port-forwarded runs this may be loopback while `OBO_STS_ISSUER` stays public. |
 | `EXPECTED_SUBJECT_AUD` | Subject-token audience accepted from the IdP. This is the broad platform/API audience, not the downstream resource audience. |
-| `ACTOR_IDS` / `GATEWAY_ACTOR_ID` | Allowed actor identities. The actor assertion `iss`/`sub` and `kid` binding must resolve to an allowed actor. |
+| `ACTOR_IDS` / `GATEWAY_ACTOR_ID` | Allowed actor identities. The actor token `iss`/`sub` and `kid` binding must resolve to an allowed actor. |
 | `TARGET_POLICY_*` | Allowed downstream audiences, scopes, and optional target-specific `allowed_actors` / `allowed_clients`. Unknown targets or wrong actor/client-to-target bindings must fail `invalid_target`. |
 | `STS_REPLAY_BACKEND` / `STS_REVOCATION_BACKEND` | Explicit backend selection. Multi-replica production proof requires shared state such as Redis/Valkey with TLS/credentials or another approved shared backend. |
 
-Do not reuse a local port-forward URL as the actor assertion audience when the
-configured issuer is public. That failure is expected to produce `invalid_client`
-because assertion audience validation is a caller-authentication check.
+Do not reuse a local port-forward URL as an actor-token or client-auth assertion
+audience when the configured issuer is public. That failure is expected to
+produce `invalid_client` because assertion audience validation is a
+caller-authentication check.
 
 ## Required Positive Evidence
 
@@ -111,13 +149,36 @@ or fixture issuers for release readiness.
      the actor or client for that backend profile
 7. Backend/resource work succeeds with the scoped token.
 
+## FastMCP Reference Server Contract
+
+The FastMCP reference server should operate as a resource server in production.
+`agentgateway` is the protected resource from the MCP client's perspective. It
+validates the broad user token, serves RFC 9728 metadata, calls QuMint STS,
+strips the original subject token, and forwards only the scoped QuMint token to
+FastMCP.
+
+FastMCP must validate the QuMint token:
+
+- `iss` is QuMint STS
+- signature verifies against QuMint JWKS
+- `aud` equals the MCP server audience
+- `scope` authorizes the requested tool
+- `sub` is the preserved user
+- `act.sub` identifies the gateway/actor
+- broad IdP subject tokens are rejected on the backend path
+
+Server-driven compatibility mode is allowed only for explicitly marked lab or
+legacy tests. In that mode FastMCP may serve RFC 9728 metadata, validate the
+broad user token, and call QuMint STS itself. That mode proves compatibility,
+not the production security posture.
+
 ## Required Negative Evidence
 
 1. Missing bearer at gateway returns 401.
 2. Subject token with wrong issuer or audience is rejected.
 3. Actor assertion with wrong audience is rejected as `invalid_client`.
 4. Unknown target returns `invalid_target`.
-5. Replayed actor assertion or DPoP proof fails closed.
+5. Replayed actor token or DPoP proof fails closed.
 6. Exchange failure denies the request and does not fall back to subject-token passthrough.
 7. Resource server rejects a broad subject token where a scoped token is required.
 8. Gateway/backend logs do not print raw bearer tokens, assertions, private keys,

@@ -96,6 +96,23 @@ issue says otherwise.
 Keep signing, trust-anchor validation, replay policy, and HTTP transport separated.
 Keep key custody out of protocol glue.
 
+**Think in production mode for MCP/gateway integration.** The supported
+enterprise pattern is gateway-driven token exchange:
+
+- `agentgateway` or the selected gateway owns MCP protected-resource metadata,
+  `WWW-Authenticate` challenges, edge authentication, route policy, and the RFC
+  8693 call to QuMint STS.
+- QuMint STS owns only the standards-based token service surface, especially
+  `POST /token`, JWKS, introspection, revocation, and its own authorization
+  server metadata. It must not grow MCP protected-resource routes or
+  `/gateway_exchange`.
+- MCP/FastMCP backends are resource servers. In production evidence they must
+  receive and validate only the scoped QuMint-issued token, including issuer,
+  JWKS signature, audience, scope, preserved `sub`, and `act.sub`.
+- Broad IdP/user tokens must not be forwarded to protected MCP backend paths.
+  Server-driven OBO or subject-token passthrough is a legacy/lab exception only;
+  do not use it as release-readiness proof.
+
 **Apply every authz gate on every exchange path — route through one shared funnel.**
 `exchange_delegation` and `exchange_impersonation` (and any future path) must apply
 the *same* gate set; do not let each path hand-pick which checks it calls. A gate

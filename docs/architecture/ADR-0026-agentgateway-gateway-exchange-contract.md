@@ -7,7 +7,8 @@
 **Tracked by:** [#290](https://github.com/paul007ex/qumint-sts/issues/290),
 [#291](https://github.com/paul007ex/qumint-sts/issues/291),
 [#293](https://github.com/paul007ex/qumint-sts/issues/293),
-[#298](https://github.com/paul007ex/qumint-sts/issues/298)
+[#298](https://github.com/paul007ex/qumint-sts/issues/298),
+[#316](https://github.com/paul007ex/qumint-sts/issues/316)
 
 ---
 
@@ -24,15 +25,18 @@ The production enterprise pattern is `gateway_exchange`:
 
 1. `agentgateway` validates the inbound caller token.
 2. `agentgateway` authorizes the MCP or backend route.
-3. `agentgateway` calls QuMint STS `POST /token` as the actor/client.
-4. QuMint STS validates the subject token, actor assertion, target, scope,
-   replay, revocation, DPoP/cnf, and signing policy.
+3. `agentgateway` calls QuMint STS `POST /token` with the validated subject
+   token, a trusted gateway-issued actor token, and separate client
+   authentication when policy requires it.
+4. QuMint STS validates the subject token, actor token, client authentication,
+   target, scope, replay, revocation, DPoP/cnf, and signing policy.
 5. QuMint STS returns a scoped downstream token preserving `sub` and carrying
    `act`.
 6. `agentgateway` forwards only the scoped STS token to the backend.
 
-The older `subject_passthrough` mode may exist for lab or legacy use, but it is
-not the enterprise default.
+The older `subject_passthrough` mode may exist only for explicitly scoped lab or
+legacy compatibility work. It is not the enterprise default and does not count
+as production acceptance evidence.
 
 ADR-0025 already keeps `sts-http` thin. The operations runbook already defines
 the `gateway_exchange` flow. The remaining architecture concern is making the
@@ -71,9 +75,23 @@ subject_token_type=urn:ietf:params:oauth:token-type:access_token
 requested_token_type=urn:ietf:params:oauth:token-type:access_token
 audience=<backend audience>
 scope=<allowed downstream scope>
-client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer
-client_assertion=<agentgateway actor assertion>
+actor_token=<trusted gateway-issued actor assertion>
+actor_token_type=urn:ietf:params:oauth:token-type:jwt
 ```
+
+When `CLIENT_AUTH_POLICY=private_key_jwt_required` or equivalent enterprise
+client authentication policy is enabled, the gateway also sends OAuth client
+authentication as a separate assertion:
+
+```text
+client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+client_assertion=<gateway OAuth client assertion>
+```
+
+The `actor_token` and `client_assertion` have different jobs. The actor token
+identifies the delegated actor that will appear in `act`; the client assertion
+authenticates the gateway client to the STS token endpoint. Implementations must
+not put the actor assertion in the `client_assertion` field.
 
 QuMint STS returns an RFC 8693 token response:
 
@@ -94,6 +112,96 @@ exactly one downstream authorization artifact:
 Authorization: Bearer <scoped_sts_token>
 ```
 
+## MCP protected-resource metadata
+
+RFC 9728 protected-resource metadata and the related `WWW-Authenticate`
+challenge are required for MCP client discovery, but they are not part of the
+STS token-exchange API.
+
+In the MCP client-facing flow:
+
+1. The MCP client calls an MCP resource without a usable bearer token.
+2. `agentgateway` returns `401` with a `WWW-Authenticate` challenge containing a
+   `resource_metadata` URL.
+3. The MCP client fetches
+   `/.well-known/oauth-protected-resource/<server>/mcp`.
+4. The metadata tells the client which authorization server and scopes apply.
+5. The MCP client obtains or presents a subject token for the MCP resource.
+6. `agentgateway` validates that subject token and then performs
+   `gateway_exchange` before forwarding to the backend.
+
+Example challenge:
+
+```http
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Bearer resource_metadata="https://gateway.example/.well-known/oauth-protected-resource/weather/mcp"
+```
+
+Example metadata:
+
+```json
+{
+  "resource": "https://gateway.example/weather/mcp",
+  "authorization_servers": ["https://idp.example/oauth2/default"],
+  "mcp_protocol_version": "2025-06-18",
+  "resource_type": "mcp-server",
+  "bearer_methods_supported": ["header"],
+  "scopes_supported": ["openid", "profile", "email"]
+}
+```
+
+Protected-resource metadata belongs at the MCP client-facing gateway boundary.
+QuMint STS must not expose MCP protected-resource metadata routes. QuMint STS
+continues to expose authorization-server/token-service metadata for itself, and
+`agentgateway` owns the MCP resource metadata that points clients at the proper
+authorization server.
+
+`kgateway` or any edge proxy in front of `agentgateway` must route both the MCP
+resource paths and the metadata paths:
+
+```text
+/<server>/mcp
+/.well-known/oauth-protected-resource/<server>/mcp
+/.well-known/oauth-authorization-server/<server>/mcp
+```
+
+If the metadata paths are not routed, standards-compliant MCP clients cannot
+discover how to authenticate even if the backend MCP route itself is reachable.
+
+## FastMCP reference-server impact
+
+FastMCP reference servers must be designed as production resource servers by
+default. `agentgateway` is the protected resource from the MCP client's
+perspective. It validates the user token, serves the protected-resource
+metadata, calls QuMint STS, strips the original subject token, and forwards only
+the scoped QuMint token to FastMCP.
+
+```text
+MCP client
+  -> agentgateway validates user token and serves RFC 9728 metadata
+  -> agentgateway calls QuMint STS /token
+  -> FastMCP receives only scoped QuMint token
+  -> FastMCP validates QuMint issuer/JWKS/audience/scope/act
+```
+
+In gateway-driven mode, the FastMCP reference server should validate the
+scoped QuMint token, not the broad IdP subject token. Required checks:
+
+- `iss` is the QuMint STS issuer
+- signature verifies against QuMint JWKS
+- `aud` equals the server audience, such as `api://weather-mcp`
+- `scope` authorizes the requested tool
+- `sub` is present and represents the user
+- `act.sub` is present and identifies the gateway or allowed actor
+- the broad original user token is rejected on the backend path
+
+The older server-driven OBO pattern is a compatibility exception only. In that
+pattern FastMCP validates the broad user token, serves RFC 9728 metadata, and
+calls QuMint STS itself. It is useful for isolated labs or deployments without a
+token-exchange gateway, but the broad subject token reaches the trusted MCP
+server. It must not be used as the production architecture or release-readiness
+proof.
+
 ## Fail-closed requirements
 
 `agentgateway` must deny the request if:
@@ -105,7 +213,7 @@ Authorization: Bearer <scoped_sts_token>
 - QuMint STS returns no access token
 - the STS call times out
 - TLS validation fails
-- actor/client assertion creation fails
+- actor-token or client-auth assertion creation fails
 - downstream token insertion fails
 
 `agentgateway` must never silently fall back from `gateway_exchange` to
