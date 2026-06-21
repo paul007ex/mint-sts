@@ -230,6 +230,16 @@ resource "kubernetes_deployment_v1" "this" {
             failure_threshold     = 3
           }
 
+          startup_probe {
+            http_get {
+              path = "/readyz"
+              port = "http"
+            }
+            period_seconds    = 2
+            timeout_seconds   = 2
+            failure_threshold = 30
+          }
+
           liveness_probe {
             http_get {
               path = "/livez"

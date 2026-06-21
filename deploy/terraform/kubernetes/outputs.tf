@@ -18,6 +18,11 @@ output "liveness_path" {
   value       = "/livez"
 }
 
+output "startup_path" {
+  description = "HTTP startup-probe path (#207 /readyz gate)."
+  value       = "/readyz"
+}
+
 output "jwks_path" {
   description = "HTTP JWKS publication path."
   value       = "/jwks"

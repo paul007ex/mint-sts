@@ -15,6 +15,8 @@ The manifests keep runtime configuration and key material outside the image:
   in-cluster `http://*.svc.cluster.local` Service URL; the runtime rejects
   non-loopback HTTP issuers.
 - readiness probes call `/readyz` and liveness probes call `/livez`.
+- startup probes call `/readyz` so slow key/JWKS bootstrap is allowed to settle
+  before liveness restarts are enforced.
 - rollouts use `maxSurge: 0` / `maxUnavailable: 1` so a memory-backed
   single-replica deployment does not temporarily run two independent replay and
   revocation stores during an update.

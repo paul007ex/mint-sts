@@ -60,6 +60,21 @@ fn liveness_probe_targets_livez() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
+fn startup_probe_targets_readyz() -> Result<(), Box<dyn std::error::Error>> {
+    let manifest = deployment_manifest()?;
+    assert_eq!(
+        probe_path(&manifest, "startupProbe:")?,
+        "/readyz",
+        "startupProbe must hit /readyz so slow key/JWKS bootstrap does not trigger liveness restarts"
+    );
+    assert!(
+        manifest.contains("failureThreshold: 30"),
+        "startupProbe needs an explicit failure window for slow cryptographic startup"
+    );
+    Ok(())
+}
+
+#[test]
 fn no_stale_probe_paths_remain() -> Result<(), Box<dyn std::error::Error>> {
     let manifest = deployment_manifest()?;
     assert!(

@@ -24,6 +24,8 @@ Current safety scope:
 - termination uses a 60 second grace period plus a short preStop drain delay.
 - topology spread is keyed on `kubernetes.io/hostname`; multi-replica plans need
   enough schedulable nodes rather than silently colocating all replicas.
+- startup probes call `/readyz` so slow key/JWKS bootstrap is allowed to settle
+  before liveness restarts are enforced.
 - secret values are sensitive Terraform variables and must not be committed.
 
 ## Validate
