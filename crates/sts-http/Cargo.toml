@@ -17,7 +17,7 @@ redis-state = ["sts-replay/redis-state"]
 axum = "0.8.9"
 base64 = "0.22"
 http = "1"
-rand = "0.8"
+rand = "0.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
