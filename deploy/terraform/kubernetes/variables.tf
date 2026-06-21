@@ -16,6 +16,22 @@ variable "image" {
   default     = "qumint-sts:local"
 }
 
+variable "kubernetes_config_path" {
+  description = "Path to the kubeconfig file Terraform must use. Required to avoid the Kubernetes provider falling back to localhost:80."
+  type        = string
+
+  validation {
+    condition     = trimspace(var.kubernetes_config_path) != ""
+    error_message = "kubernetes_config_path must be set explicitly, for example -var='kubernetes_config_path=$HOME/.kube/config'."
+  }
+}
+
+variable "kubernetes_config_context" {
+  description = "Optional kubeconfig context name Terraform should use."
+  type        = string
+  default     = ""
+}
+
 variable "replicas" {
   description = "Replica count. Values greater than 1 require Redis replay and revocation backends."
   type        = number

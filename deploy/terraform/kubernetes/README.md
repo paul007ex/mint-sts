@@ -36,10 +36,21 @@ terraform -chdir=deploy/terraform/kubernetes init -backend=false
 terraform -chdir=deploy/terraform/kubernetes validate
 ```
 
+`kubernetes_config_path` is required for `plan` and `apply`. This reference
+module intentionally does not rely on the Kubernetes provider's ambient default,
+which can otherwise fall back to `http://localhost/api/v1` and fail late during
+apply. Pass an explicit kubeconfig path and, when needed, an explicit context:
+
+```bash
+-var="kubernetes_config_path=$HOME/.kube/config" \
+-var="kubernetes_config_context=your-context"
+```
+
 ## Example Plan
 
 ```bash
 terraform -chdir=deploy/terraform/kubernetes plan \
+  -var="kubernetes_config_path=$HOME/.kube/config" \
   -var='idp_issuer=https://your-idp.example.invalid/oauth2/default' \
   -var='expected_subject_aud=api://chat-mcp' \
   -var='sts_issuer=https://sts.example.invalid' \
