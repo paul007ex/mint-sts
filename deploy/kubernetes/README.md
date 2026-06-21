@@ -15,6 +15,14 @@ The manifests keep runtime configuration and key material outside the image:
   in-cluster `http://*.svc.cluster.local` Service URL; the runtime rejects
   non-loopback HTTP issuers.
 - readiness probes call `/readyz` and liveness probes call `/livez`.
+- rollouts use `maxSurge: 0` / `maxUnavailable: 1` so a memory-backed
+  single-replica deployment does not temporarily run two independent replay and
+  revocation stores during an update.
+- termination uses a 60 second grace period plus a short preStop drain delay so
+  endpoint removal can propagate before the process exits.
+- topology spread is keyed on `kubernetes.io/hostname`; multi-replica reference
+  deployments require enough schedulable nodes rather than silently colocating
+  all STS Pods on one node.
 
 The raw manifests intentionally set `replicas: 1`. Multi-replica deployments need
 shared replay and revocation state before replay and revoke/introspect behavior

@@ -19,6 +19,11 @@ Current safety scope:
 - `sts_issuer` must be the public HTTPS STS issuer. Do not set it to an
   in-cluster `http://*.svc.cluster.local` Service URL; the runtime rejects
   non-loopback HTTP issuers.
+- rollouts use `max_surge=0` and `max_unavailable=1` to avoid overlapping
+  memory-backed STS Pods during a single-replica update.
+- termination uses a 60 second grace period plus a short preStop drain delay.
+- topology spread is keyed on `kubernetes.io/hostname`; multi-replica plans need
+  enough schedulable nodes rather than silently colocating all replicas.
 - secret values are sensitive Terraform variables and must not be committed.
 
 ## Validate
