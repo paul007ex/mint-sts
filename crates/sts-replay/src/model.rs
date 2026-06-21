@@ -1,4 +1,8 @@
 use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
+
+pub type ReplayFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, ReplayError>> + Send + 'a>>;
 
 /// Failure categories for replay enforcement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,10 +46,10 @@ impl std::error::Error for ReplayError {}
 
 /// Replay-store behavior for single-use sender-constraining tokens.
 pub trait ReplayStore: Send + Sync {
-    fn check_and_record(&self, jti: &str, exp: i64, now: i64) -> Result<(), ReplayError>;
+    fn check_and_record<'a>(&'a self, jti: &'a str, exp: i64, now: i64) -> ReplayFuture<'a, ()>;
 
-    fn health_check(&self) -> Result<(), ReplayError> {
-        Ok(())
+    fn health_check(&self) -> ReplayFuture<'_, ()> {
+        Box::pin(async { Ok(()) })
     }
 
     fn cache_size(&self) -> usize {
@@ -67,12 +71,12 @@ impl ReplayPolicy {
         Self::new(crate::replay::InMemoryReplayStore::default())
     }
 
-    pub fn check_and_record(&self, jti: &str, exp: i64, now: i64) -> Result<(), ReplayError> {
-        self.store.check_and_record(jti, exp, now)
+    pub async fn check_and_record(&self, jti: &str, exp: i64, now: i64) -> Result<(), ReplayError> {
+        self.store.check_and_record(jti, exp, now).await
     }
 
-    pub fn health_check(&self) -> Result<(), ReplayError> {
-        self.store.health_check()
+    pub async fn health_check(&self) -> Result<(), ReplayError> {
+        self.store.health_check().await
     }
 
     pub fn cache_size(&self) -> usize {
@@ -83,14 +87,20 @@ impl ReplayPolicy {
 /// Shared revocation deny-list behavior for issued tokens.
 pub trait RevocationStore: Send + Sync {
     /// Mark `key` revoked until `exp`. Idempotent. `max_seen` bounds the store.
-    fn revoke(&self, key: &str, exp: i64, now: i64, max_seen: usize) -> Result<(), ReplayError>;
+    fn revoke<'a>(
+        &'a self,
+        key: &'a str,
+        exp: i64,
+        now: i64,
+        max_seen: usize,
+    ) -> ReplayFuture<'a, ()>;
 
     /// Whether `key` is currently revoked. Returns `Err` if the backend is
     /// unavailable so the caller can fail closed (treat as revoked).
-    fn is_revoked(&self, key: &str, now: i64) -> Result<bool, ReplayError>;
+    fn is_revoked<'a>(&'a self, key: &'a str, now: i64) -> ReplayFuture<'a, bool>;
 
-    fn health_check(&self) -> Result<(), ReplayError> {
-        Ok(())
+    fn health_check(&self) -> ReplayFuture<'_, ()> {
+        Box::pin(async { Ok(()) })
     }
 
     fn cache_size(&self) -> usize {
@@ -112,23 +122,23 @@ impl RevocationPolicy {
         Self::new(crate::revocation::InMemoryRevocationStore::new())
     }
 
-    pub fn revoke(
+    pub async fn revoke(
         &self,
         key: &str,
         exp: i64,
         now: i64,
         max_seen: usize,
     ) -> Result<(), ReplayError> {
-        self.store.revoke(key, exp, now, max_seen)
+        self.store.revoke(key, exp, now, max_seen).await
     }
 
     /// Fail-closed query: on backend error, treat the token as revoked.
-    pub fn is_revoked_or_unavailable(&self, key: &str, now: i64) -> bool {
-        self.store.is_revoked(key, now).unwrap_or(true)
+    pub async fn is_revoked_or_unavailable(&self, key: &str, now: i64) -> bool {
+        self.store.is_revoked(key, now).await.unwrap_or(true)
     }
 
-    pub fn health_check(&self) -> Result<(), ReplayError> {
-        self.store.health_check()
+    pub async fn health_check(&self) -> Result<(), ReplayError> {
+        self.store.health_check().await
     }
 
     pub fn cache_size(&self) -> usize {

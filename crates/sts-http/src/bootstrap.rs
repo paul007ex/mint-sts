@@ -83,8 +83,8 @@ pub async fn build_state_from_config(config: RuntimeConfig) -> Result<HttpState,
         config.allow_insecure_client_jwks,
         config.client_jwks_sha256.as_deref(),
     )?;
-    let replay = build_replay_policy(&config)?;
-    let revocation = build_revocation_policy(&config)?;
+    let replay = build_replay_policy(&config).await?;
+    let revocation = build_revocation_policy(&config).await?;
     let mut state = HttpState::new_with_signer_arc(
         config,
         signer,
@@ -100,7 +100,7 @@ pub async fn build_state_from_config(config: RuntimeConfig) -> Result<HttpState,
     Ok(state)
 }
 
-fn build_replay_policy(config: &RuntimeConfig) -> Result<ReplayPolicy, BootstrapError> {
+async fn build_replay_policy(config: &RuntimeConfig) -> Result<ReplayPolicy, BootstrapError> {
     match &config.replay_backend {
         ReplayBackend::Memory => {
             Ok(ReplayPolicy::new(InMemoryReplayStore::new(config.max_seen_jti, 256)))
@@ -115,14 +115,16 @@ fn build_replay_policy(config: &RuntimeConfig) -> Result<ReplayPolicy, Bootstrap
                 key_prefix: key_prefix.clone(),
                 timeout: std::time::Duration::from_millis(*timeout_ms),
             };
-            Ok(ReplayPolicy::new(RedisReplayStore::new(redis)?))
+            Ok(ReplayPolicy::new(RedisReplayStore::new(redis).await?))
         }
         #[cfg(not(feature = "redis-state"))]
         ReplayBackend::Redis { .. } => Err(redis_feature_not_enabled("STS_REPLAY_BACKEND")),
     }
 }
 
-fn build_revocation_policy(config: &RuntimeConfig) -> Result<RevocationPolicy, BootstrapError> {
+async fn build_revocation_policy(
+    config: &RuntimeConfig,
+) -> Result<RevocationPolicy, BootstrapError> {
     match &config.revocation_backend {
         RevocationBackend::Memory => Ok(RevocationPolicy::new(InMemoryRevocationStore::new())),
         RevocationBackend::File { dir } => {
@@ -135,7 +137,7 @@ fn build_revocation_policy(config: &RuntimeConfig) -> Result<RevocationPolicy, B
                 key_prefix: key_prefix.clone(),
                 timeout: std::time::Duration::from_millis(*timeout_ms),
             };
-            Ok(RevocationPolicy::new(RedisRevocationStore::new(redis)?))
+            Ok(RevocationPolicy::new(RedisRevocationStore::new(redis).await?))
         }
         #[cfg(not(feature = "redis-state"))]
         RevocationBackend::Redis { .. } => Err(redis_feature_not_enabled("STS_REVOCATION_BACKEND")),

@@ -101,12 +101,12 @@ impl HttpState {
         format!("{}/revoke", self.config.our_issuer.trim_end_matches('/'))
     }
 
-    pub(crate) fn is_ready(&self) -> bool {
+    pub(crate) async fn is_ready(&self) -> bool {
         !self.signer.public_jwks().keys.is_empty()
             && !self.published_jwks.keys.is_empty()
             && !self.subject_jwks.keys.is_empty()
-            && self.replay.health_check().is_ok()
-            && self.revocations.health_check().is_ok()
+            && self.replay.health_check().await.is_ok()
+            && self.revocations.health_check().await.is_ok()
     }
 
     pub(crate) fn issuer_path(&self) -> Option<String> {
@@ -151,25 +151,27 @@ impl RevocationState {
         Self { policy }
     }
 
-    pub(crate) fn revoke(
+    pub(crate) async fn revoke(
         &self,
         token: &str,
         exp: i64,
         now: i64,
         max_seen: usize,
     ) -> Result<(), HttpError> {
-        self.policy.revoke(&revocation_key(token), exp, now, max_seen).map_err(|_| {
+        let key = revocation_key(token);
+        self.policy.revoke(&key, exp, now, max_seen).await.map_err(|_| {
             HttpError::service_unavailable("revocation store unavailable, retry shortly")
         })
     }
 
-    pub(crate) fn is_revoked_or_unavailable(&self, token: &str, now: i64) -> bool {
+    pub(crate) async fn is_revoked_or_unavailable(&self, token: &str, now: i64) -> bool {
         // Fail-closed: backend error → treat as revoked.
-        self.policy.is_revoked_or_unavailable(&revocation_key(token), now)
+        let key = revocation_key(token);
+        self.policy.is_revoked_or_unavailable(&key, now).await
     }
 
-    pub(crate) fn health_check(&self) -> Result<(), ReplayError> {
-        self.policy.health_check()
+    pub(crate) async fn health_check(&self) -> Result<(), ReplayError> {
+        self.policy.health_check().await
     }
 }
 

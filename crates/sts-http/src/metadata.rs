@@ -367,7 +367,7 @@ pub(crate) async fn livez() -> impl IntoResponse {
 /// signing key, trust material, and required replay/revocation backends. A pod
 /// failing this is pulled from Service endpoints without being killed (#207/#276).
 pub(crate) async fn readyz(State(state): State<HttpState>) -> impl IntoResponse {
-    if state.is_ready() {
+    if state.is_ready().await {
         (StatusCode::OK, "ready")
     } else {
         // 503 keeps the pod out of rotation until trust material is present.

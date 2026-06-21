@@ -26,7 +26,7 @@ pub(super) fn validate_dpop_header(
     .map_err(map_dpop_error)
 }
 
-pub(super) fn record_dpop_replay(
+pub(super) async fn record_dpop_replay(
     state: &HttpState,
     binding: &DpopBinding,
     now: i64,
@@ -38,6 +38,7 @@ pub(super) fn record_dpop_replay(
             binding.replay_expires_at,
             now,
         )
+        .await
         .map_err(map_dpop_replay_error)
 }
 

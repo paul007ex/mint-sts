@@ -152,7 +152,7 @@ pub(super) fn key_binding_registry(state: &HttpState) -> BTreeSet<String> {
     identities
 }
 
-pub(super) fn record_client_assertion_replay(
+pub(super) async fn record_client_assertion_replay(
     state: &HttpState,
     claims: &AssertionClaims,
     now: i64,
@@ -161,6 +161,7 @@ pub(super) fn record_client_assertion_replay(
     state
         .replay
         .check_and_record(&format!("ca:{}:{jti}", claims.sub), claims.exp, now)
+        .await
         .map_err(map_client_assertion_replay_error)
 }
 

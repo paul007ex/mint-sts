@@ -1,11 +1,11 @@
 use super::*;
 
-pub(super) fn introspection_response_for_token(
+pub(super) async fn introspection_response_for_token(
     state: &HttpState,
     token: &str,
     now: i64,
 ) -> serde_json::Value {
-    let Some(claims) = verified_sts_access_token(state, token, now, true) else {
+    let Some(claims) = verified_sts_access_token(state, token, now, true).await else {
         return serde_json::json!({"active": false});
     };
     let mut body = serde_json::Map::new();
@@ -29,7 +29,7 @@ pub(super) fn introspection_response_for_token(
 }
 
 /// RFC 7662 active-state checks for STS-issued self-contained access tokens.
-pub(super) fn verified_sts_access_token(
+pub(super) async fn verified_sts_access_token(
     state: &HttpState,
     token: &str,
     now: i64,
@@ -59,7 +59,7 @@ pub(super) fn verified_sts_access_token(
     if claims.exp <= now || claims.iat > now + state.config.clock_skew_leeway {
         return None;
     }
-    if check_revocation && state.revocations.is_revoked_or_unavailable(token, now) {
+    if check_revocation && state.revocations.is_revoked_or_unavailable(token, now).await {
         return None;
     }
     Some(claims)

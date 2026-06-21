@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use sha2::{Digest, Sha256};
 
-use crate::model::{ReplayError, ReplayErrorKind, ReplayStore};
+use crate::model::{ReplayError, ReplayErrorKind, ReplayFuture, ReplayStore};
 
 /// In-memory replay store for single-process validation and tests.
 #[derive(Debug)]
@@ -39,39 +39,44 @@ impl InMemoryReplayStore {
 }
 
 impl ReplayStore for InMemoryReplayStore {
-    fn check_and_record(&self, jti: &str, exp: i64, now: i64) -> Result<(), ReplayError> {
-        if jti.trim().is_empty() {
-            return Err(ReplayError::new(ReplayErrorKind::InvalidRequest, "jti must not be empty"));
-        }
+    fn check_and_record<'a>(&'a self, jti: &'a str, exp: i64, now: i64) -> ReplayFuture<'a, ()> {
+        Box::pin(async move {
+            if jti.trim().is_empty() {
+                return Err(ReplayError::new(
+                    ReplayErrorKind::InvalidRequest,
+                    "jti must not be empty",
+                ));
+            }
 
-        let mut seen = self.seen.lock().map_err(|_| replay_store_unavailable())?;
-        if seen.contains_key(jti) {
-            return Err(ReplayError::new(
-                ReplayErrorKind::ReplayDetected,
-                "actor_token replay detected",
-            ));
-        }
+            let mut seen = self.seen.lock().map_err(|_| replay_store_unavailable())?;
+            if seen.contains_key(jti) {
+                return Err(ReplayError::new(
+                    ReplayErrorKind::ReplayDetected,
+                    "actor_token replay detected",
+                ));
+            }
 
-        let mut calls_since_sweep =
-            self.calls_since_sweep.lock().map_err(|_| replay_store_unavailable())?;
-        *calls_since_sweep += 1;
-        if *calls_since_sweep >= self.sweep_every {
-            self.sweep_expired(&mut seen, now);
-            *calls_since_sweep = 0;
-        }
+            let mut calls_since_sweep =
+                self.calls_since_sweep.lock().map_err(|_| replay_store_unavailable())?;
+            *calls_since_sweep += 1;
+            if *calls_since_sweep >= self.sweep_every {
+                self.sweep_expired(&mut seen, now);
+                *calls_since_sweep = 0;
+            }
 
-        if seen.len() >= self.max_seen {
-            self.sweep_expired(&mut seen, now);
-        }
-        if seen.len() >= self.max_seen {
-            return Err(ReplayError::new(
-                ReplayErrorKind::StoreFull,
-                "replay store full, retry shortly",
-            ));
-        }
+            if seen.len() >= self.max_seen {
+                self.sweep_expired(&mut seen, now);
+            }
+            if seen.len() >= self.max_seen {
+                return Err(ReplayError::new(
+                    ReplayErrorKind::StoreFull,
+                    "replay store full, retry shortly",
+                ));
+            }
 
-        seen.insert(jti.to_string(), exp);
-        Ok(())
+            seen.insert(jti.to_string(), exp);
+            Ok(())
+        })
     }
 
     fn cache_size(&self) -> usize {
@@ -154,39 +159,44 @@ impl FileReplayStore {
 }
 
 impl ReplayStore for FileReplayStore {
-    fn check_and_record(&self, jti: &str, exp: i64, now: i64) -> Result<(), ReplayError> {
-        if jti.trim().is_empty() {
-            return Err(ReplayError::new(ReplayErrorKind::InvalidRequest, "jti must not be empty"));
-        }
-
-        self.maybe_sweep(now)?;
-        if self.active_entry_count()? >= self.max_seen {
-            self.sweep_expired(now)?;
-        }
-        if self.active_entry_count()? >= self.max_seen {
-            return Err(ReplayError::new(
-                ReplayErrorKind::StoreFull,
-                "replay store full, retry shortly",
-            ));
-        }
-
-        let path = self.path_for_jti(jti);
-        if read_exp(&path).is_some_and(|stored_exp| stored_exp < now) {
-            remove_replay_file(&path)?;
-        }
-
-        match OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(mut file) => {
-                writeln!(file, "{exp}").map_err(|_| replay_store_unavailable())?;
-                file.sync_all().map_err(|_| replay_store_unavailable())?;
-                Ok(())
+    fn check_and_record<'a>(&'a self, jti: &'a str, exp: i64, now: i64) -> ReplayFuture<'a, ()> {
+        Box::pin(async move {
+            if jti.trim().is_empty() {
+                return Err(ReplayError::new(
+                    ReplayErrorKind::InvalidRequest,
+                    "jti must not be empty",
+                ));
             }
-            Err(err) if err.kind() == ErrorKind::AlreadyExists => Err(ReplayError::new(
-                ReplayErrorKind::ReplayDetected,
-                "actor_token replay detected",
-            )),
-            Err(_) => Err(replay_store_unavailable()),
-        }
+
+            self.maybe_sweep(now)?;
+            if self.active_entry_count()? >= self.max_seen {
+                self.sweep_expired(now)?;
+            }
+            if self.active_entry_count()? >= self.max_seen {
+                return Err(ReplayError::new(
+                    ReplayErrorKind::StoreFull,
+                    "replay store full, retry shortly",
+                ));
+            }
+
+            let path = self.path_for_jti(jti);
+            if read_exp(&path).is_some_and(|stored_exp| stored_exp < now) {
+                remove_replay_file(&path)?;
+            }
+
+            match OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(mut file) => {
+                    writeln!(file, "{exp}").map_err(|_| replay_store_unavailable())?;
+                    file.sync_all().map_err(|_| replay_store_unavailable())?;
+                    Ok(())
+                }
+                Err(err) if err.kind() == ErrorKind::AlreadyExists => Err(ReplayError::new(
+                    ReplayErrorKind::ReplayDetected,
+                    "actor_token replay detected",
+                )),
+                Err(_) => Err(replay_store_unavailable()),
+            }
+        })
     }
 
     fn cache_size(&self) -> usize {

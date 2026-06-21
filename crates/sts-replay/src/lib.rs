@@ -12,7 +12,8 @@ mod replay;
 mod revocation;
 
 pub use model::{
-    ReplayError, ReplayErrorKind, ReplayPolicy, ReplayStore, RevocationPolicy, RevocationStore,
+    ReplayError, ReplayErrorKind, ReplayFuture, ReplayPolicy, ReplayStore, RevocationPolicy,
+    RevocationStore,
 };
 #[cfg(feature = "redis-state")]
 pub use redis_store::{RedisReplayStore, RedisRevocationStore, RedisStateConfig};

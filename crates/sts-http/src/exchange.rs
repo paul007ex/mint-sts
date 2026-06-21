@@ -30,9 +30,9 @@ pub(crate) async fn introspect(
     let token = required_online_token(&form, state.config.max_token_len)?.to_string();
     let endpoint = state.introspection_endpoint();
     let claims = authenticate_online_client(&state, &form, &endpoint)?;
-    record_client_assertion_replay(&state, &claims, unix_now())?;
+    record_client_assertion_replay(&state, &claims, unix_now()).await?;
 
-    let response = introspection_response_for_token(&state, &token, unix_now());
+    let response = introspection_response_for_token(&state, &token, unix_now()).await;
     Ok((token_headers(), Json(response)))
 }
 
@@ -45,9 +45,9 @@ pub(crate) async fn revoke(
     let token = required_online_token(&form, state.config.max_token_len)?.to_string();
     let endpoint = state.revocation_endpoint();
     let claims = authenticate_online_client(&state, &form, &endpoint)?;
-    record_client_assertion_replay(&state, &claims, unix_now())?;
+    record_client_assertion_replay(&state, &claims, unix_now()).await?;
 
-    if let Some(token_claims) = verified_sts_access_token(&state, &token, unix_now(), false) {
+    if let Some(token_claims) = verified_sts_access_token(&state, &token, unix_now(), false).await {
         // #57: RFC 7009 §2.1 — the AS "verifies whether the token was issued to
         // the client making the revocation request. If this validation fails, the
         // request is refused." Without this, any authenticated client can revoke
@@ -58,12 +58,10 @@ pub(crate) async fn revoke(
                 "token was not issued to the authenticated client",
             ));
         }
-        state.revocations.revoke(
-            &token,
-            token_claims.exp,
-            unix_now(),
-            state.config.max_seen_jti,
-        )?;
+        state
+            .revocations
+            .revoke(&token, token_claims.exp, unix_now(), state.config.max_seen_jti)
+            .await?;
     }
     Ok((StatusCode::OK, token_headers()).into_response())
 }
@@ -121,8 +119,10 @@ async fn token_inner(
     };
 
     match mode {
-        EffectiveExchangeMode::Delegation => exchange_delegation(state, request, exchange),
-        EffectiveExchangeMode::Impersonation => exchange_impersonation(state, request, exchange),
+        EffectiveExchangeMode::Delegation => exchange_delegation(state, request, exchange).await,
+        EffectiveExchangeMode::Impersonation => {
+            exchange_impersonation(state, request, exchange).await
+        }
     }
 }
 
@@ -142,7 +142,7 @@ pub(crate) fn delegation_client_id(
     authenticated_client_sub.unwrap_or(actor_sub).to_string()
 }
 
-fn exchange_delegation(
+async fn exchange_delegation(
     state: HttpState,
     request: ExchangeRequest,
     exchange: VerifiedExchange,
@@ -171,12 +171,13 @@ fn exchange_delegation(
     state
         .replay
         .check_and_record(&format!("act:{}:{actor_jti}", actor_claims.sub), actor_claims.exp, now)
+        .await
         .map_err(map_replay_error)?;
     if let Some(client_claims) = &exchange.client_claims {
-        record_client_assertion_replay(&state, client_claims, now)?;
+        record_client_assertion_replay(&state, client_claims, now).await?;
     }
     if let Some(binding) = &exchange.dpop_binding {
-        record_dpop_replay(&state, binding, now)?;
+        record_dpop_replay(&state, binding, now).await?;
     }
 
     let exp = [now + state.config.scoped_token_ttl, exchange.subject_claims.exp, actor_claims.exp]
@@ -226,7 +227,7 @@ fn exchange_delegation(
     ))
 }
 
-fn exchange_impersonation(
+async fn exchange_impersonation(
     state: HttpState,
     request: ExchangeRequest,
     exchange: VerifiedExchange,
@@ -263,9 +264,9 @@ fn exchange_impersonation(
     let signing_decision = signing_decision_for_target(&state, &exchange.target)?;
 
     let now = unix_now();
-    record_client_assertion_replay(&state, client_claims, now)?;
+    record_client_assertion_replay(&state, client_claims, now).await?;
     if let Some(binding) = &exchange.dpop_binding {
-        record_dpop_replay(&state, binding, now)?;
+        record_dpop_replay(&state, binding, now).await?;
     }
     let exp = [now + state.config.scoped_token_ttl, exchange.subject_claims.exp, client_claims.exp]
         .into_iter()

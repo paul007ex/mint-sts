@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use crate::model::{ReplayError, ReplayErrorKind, RevocationStore};
+use crate::model::{ReplayError, ReplayErrorKind, ReplayFuture, RevocationStore};
 
 /// In-memory revocation store for single-process validation and tests.
 #[derive(Debug, Default)]
@@ -19,23 +19,33 @@ impl InMemoryRevocationStore {
 }
 
 impl RevocationStore for InMemoryRevocationStore {
-    fn revoke(&self, key: &str, exp: i64, now: i64, max_seen: usize) -> Result<(), ReplayError> {
-        let mut revoked = self.revoked.lock().map_err(|_| revocation_store_unavailable())?;
-        revoked.retain(|_, stored| *stored >= now);
-        if !revoked.contains_key(key) && revoked.len() >= max_seen {
-            return Err(ReplayError::new(
-                ReplayErrorKind::StoreFull,
-                "revocation store full, retry shortly",
-            ));
-        }
-        revoked.insert(key.to_string(), exp);
-        Ok(())
+    fn revoke<'a>(
+        &'a self,
+        key: &'a str,
+        exp: i64,
+        now: i64,
+        max_seen: usize,
+    ) -> ReplayFuture<'a, ()> {
+        Box::pin(async move {
+            let mut revoked = self.revoked.lock().map_err(|_| revocation_store_unavailable())?;
+            revoked.retain(|_, stored| *stored >= now);
+            if !revoked.contains_key(key) && revoked.len() >= max_seen {
+                return Err(ReplayError::new(
+                    ReplayErrorKind::StoreFull,
+                    "revocation store full, retry shortly",
+                ));
+            }
+            revoked.insert(key.to_string(), exp);
+            Ok(())
+        })
     }
 
-    fn is_revoked(&self, key: &str, now: i64) -> Result<bool, ReplayError> {
-        let mut revoked = self.revoked.lock().map_err(|_| revocation_store_unavailable())?;
-        revoked.retain(|_, stored| *stored >= now);
-        Ok(revoked.contains_key(key))
+    fn is_revoked<'a>(&'a self, key: &'a str, now: i64) -> ReplayFuture<'a, bool> {
+        Box::pin(async move {
+            let mut revoked = self.revoked.lock().map_err(|_| revocation_store_unavailable())?;
+            revoked.retain(|_, stored| *stored >= now);
+            Ok(revoked.contains_key(key))
+        })
     }
 
     fn cache_size(&self) -> usize {
@@ -88,39 +98,49 @@ impl FileRevocationStore {
 }
 
 impl RevocationStore for FileRevocationStore {
-    fn revoke(&self, key: &str, exp: i64, now: i64, max_seen: usize) -> Result<(), ReplayError> {
-        self.sweep_expired(now)?;
-        let path = self.path_for(key);
-        let bound = max_seen.max(self.max_seen);
-        // Re-revoking an existing key is idempotent and never hits the bound.
-        if !path.exists() && self.active_count()? >= bound {
-            return Err(ReplayError::new(
-                ReplayErrorKind::StoreFull,
-                "revocation store full, retry shortly",
-            ));
-        }
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&path)
-            .map_err(|_| revocation_store_unavailable())?;
-        writeln!(file, "{exp}").map_err(|_| revocation_store_unavailable())?;
-        file.sync_all().map_err(|_| revocation_store_unavailable())?;
-        Ok(())
+    fn revoke<'a>(
+        &'a self,
+        key: &'a str,
+        exp: i64,
+        now: i64,
+        max_seen: usize,
+    ) -> ReplayFuture<'a, ()> {
+        Box::pin(async move {
+            self.sweep_expired(now)?;
+            let path = self.path_for(key);
+            let bound = max_seen.max(self.max_seen);
+            // Re-revoking an existing key is idempotent and never hits the bound.
+            if !path.exists() && self.active_count()? >= bound {
+                return Err(ReplayError::new(
+                    ReplayErrorKind::StoreFull,
+                    "revocation store full, retry shortly",
+                ));
+            }
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(&path)
+                .map_err(|_| revocation_store_unavailable())?;
+            writeln!(file, "{exp}").map_err(|_| revocation_store_unavailable())?;
+            file.sync_all().map_err(|_| revocation_store_unavailable())?;
+            Ok(())
+        })
     }
 
-    fn is_revoked(&self, key: &str, now: i64) -> Result<bool, ReplayError> {
-        let path = self.path_for(key);
-        match read_exp(&path) {
-            Some(exp) if exp >= now => Ok(true),
-            Some(_) => {
-                // expired revocation marker — clean it up, treat as not revoked
-                let _ = fs::remove_file(&path);
-                Ok(false)
+    fn is_revoked<'a>(&'a self, key: &'a str, now: i64) -> ReplayFuture<'a, bool> {
+        Box::pin(async move {
+            let path = self.path_for(key);
+            match read_exp(&path) {
+                Some(exp) if exp >= now => Ok(true),
+                Some(_) => {
+                    // expired revocation marker — clean it up, treat as not revoked
+                    let _ = fs::remove_file(&path);
+                    Ok(false)
+                }
+                None => Ok(false),
             }
-            None => Ok(false),
-        }
+        })
     }
 
     fn cache_size(&self) -> usize {
