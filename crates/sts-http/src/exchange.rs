@@ -1,5 +1,7 @@
 use super::*;
 
+#[path = "exchange/audit.rs"]
+mod audit;
 #[path = "exchange/client_auth.rs"]
 mod client_auth;
 #[path = "exchange/dpop.rs"]
@@ -13,6 +15,7 @@ mod policy;
 #[path = "exchange/token_lifecycle.rs"]
 mod token_lifecycle;
 
+use audit::ExchangeAuditContext;
 use client_auth::{
     authenticate_client_if_present, key_binding_registry, record_client_assertion_replay,
 };
@@ -21,7 +24,6 @@ use gates::apply_common_gates;
 pub(crate) use online::{introspect, revoke};
 pub(crate) use policy::resolve_target_for_request;
 use policy::{resolve_scope_for_request, signing_decision_for_target};
-use state::ExchangeAuditEvent;
 
 pub(crate) async fn token(
     headers: HeaderMap,
@@ -111,39 +113,6 @@ async fn token_inner(
         }
         EffectiveExchangeMode::Impersonation => {
             exchange_impersonation(state, request, exchange, audit_context).await
-        }
-    }
-}
-
-#[derive(Debug, Default)]
-struct ExchangeAuditContext {
-    mode: &'static str,
-    subject_sub: Option<String>,
-    actor_sub: Option<String>,
-    client_id: Option<String>,
-    target: Option<String>,
-    scope: Option<String>,
-    jti: Option<String>,
-}
-
-impl ExchangeAuditContext {
-    fn to_event(
-        &self,
-        decision: &'static str,
-        reason: String,
-        timestamp: i64,
-    ) -> ExchangeAuditEvent {
-        ExchangeAuditEvent {
-            timestamp,
-            mode: self.mode,
-            decision,
-            reason,
-            subject_sub: self.subject_sub.clone(),
-            actor_sub: self.actor_sub.clone(),
-            client_id: self.client_id.clone(),
-            target: self.target.clone(),
-            scope: self.scope.clone(),
-            jti: self.jti.clone(),
         }
     }
 }
