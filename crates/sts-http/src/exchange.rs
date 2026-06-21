@@ -192,22 +192,6 @@ impl ExchangeAuditContext {
     }
 }
 
-/// Choose the `client_id` claim for a minted delegation token (#179).
-///
-/// RFC 8693 §4.3 / RFC 9068 §2.2: the minted `client_id` carries "the client
-/// identifier of the OAuth 2.0 client that requested the token". When a
-/// `client_assertion` authenticated a client, that client's subject is the
-/// requesting client and MUST be used; otherwise (delegation with only an
-/// actor_token and no separate client authentication) the actor is the closest
-/// available requesting identity and is used as the fallback. The actor is
-/// preserved independently in the `act.sub` claim in both cases.
-pub(crate) fn delegation_client_id(
-    authenticated_client_sub: Option<&str>,
-    actor_sub: &str,
-) -> String {
-    authenticated_client_sub.unwrap_or(actor_sub).to_string()
-}
-
 async fn exchange_delegation(
     state: HttpState,
     request: ExchangeRequest,
@@ -236,7 +220,7 @@ async fn exchange_delegation(
         .into_iter()
         .min()
         .unwrap_or(now + state.config.scoped_token_ttl);
-    let expires_in = usable_issued_lifetime(exp, now)?;
+    let expires_in = usable_issued_lifetime(exp, now).map_err(HttpError::from)?;
     let prior_act = exchange.subject_claims.act.as_ref().map(act_claim_from_value).transpose()?;
     let act = build_act(actor_claims.sub.clone(), prior_act);
     let actor_jti =
@@ -342,7 +326,7 @@ async fn exchange_impersonation(
         .into_iter()
         .min()
         .unwrap_or(now + state.config.scoped_token_ttl);
-    let expires_in = usable_issued_lifetime(exp, now)?;
+    let expires_in = usable_issued_lifetime(exp, now).map_err(HttpError::from)?;
     record_client_assertion_replay(&state, client_claims, now).await?;
     if let Some(binding) = &exchange.dpop_binding {
         record_dpop_replay(&state, binding, now).await?;
@@ -384,23 +368,6 @@ async fn exchange_impersonation(
         }),
         jti,
     ))
-}
-
-fn usable_issued_lifetime(exp: i64, now: i64) -> Result<i64, HttpError> {
-    if exp <= now {
-        return Err(HttpError::invalid_request(
-            "issued token lifetime exhausted by input token expiry",
-        ));
-    }
-    Ok(exp.saturating_sub(now))
-}
-
-fn configured_exchange_mode(mode: TokenExchangeMode) -> ConfiguredExchangeMode {
-    match mode {
-        TokenExchangeMode::Delegation => ConfiguredExchangeMode::Delegation,
-        TokenExchangeMode::Impersonation => ConfiguredExchangeMode::Impersonation,
-        TokenExchangeMode::Both => ConfiguredExchangeMode::Both,
-    }
 }
 
 fn verify_actor_token(

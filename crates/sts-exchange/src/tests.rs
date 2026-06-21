@@ -214,6 +214,43 @@ fn signing_decision_for_target_rejects_required_pqc_when_signer_is_classical() {
 }
 
 #[test]
+fn configured_exchange_mode_maps_runtime_config_values() {
+    assert_eq!(
+        configured_exchange_mode(sts_config::TokenExchangeMode::Delegation),
+        ConfiguredExchangeMode::Delegation
+    );
+    assert_eq!(
+        configured_exchange_mode(sts_config::TokenExchangeMode::Impersonation),
+        ConfiguredExchangeMode::Impersonation
+    );
+    assert_eq!(
+        configured_exchange_mode(sts_config::TokenExchangeMode::Both),
+        ConfiguredExchangeMode::Both
+    );
+}
+
+// #179: RFC 8693 §4.3 / RFC 9068 §2.2 — the minted client_id names the OAuth
+// client that requested the token. When a distinct client authenticated via
+// client_assertion, the minted client_id is that client (NOT the actor); the
+// actor is preserved separately in act.sub. With no client authentication, the
+// actor is the fallback. (Verified live: distinct actor=databricks-mcp /
+// client=chat-mcp minted client_id=chat-mcp, act.sub=databricks-mcp.)
+#[test]
+fn delegation_client_id_prefers_authenticated_client_over_actor() {
+    assert_eq!(delegation_client_id(Some("chat-mcp"), "databricks-mcp"), "chat-mcp");
+    assert_eq!(delegation_client_id(None, "databricks-mcp"), "databricks-mcp");
+    assert_eq!(delegation_client_id(Some("chat-mcp"), "chat-mcp"), "chat-mcp");
+}
+
+#[test]
+fn usable_issued_lifetime_rejects_exhausted_input_lifetime() {
+    let error = usable_issued_lifetime(100, 100).expect_err("zero lifetime must fail");
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidRequest);
+    assert_eq!(error.description(), "issued token lifetime exhausted by input token expiry");
+    assert_eq!(usable_issued_lifetime(130, 100), Ok(30));
+}
+
+#[test]
 fn exchange_planner_builder_requires_explicit_production_values() {
     let error = ExchangePlanner::builder().build().expect_err("empty builder must fail");
     assert_eq!(error.kind(), ExchangeErrorKind::InvalidRequest);

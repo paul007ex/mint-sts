@@ -1,10 +1,10 @@
-use sts_config::{RuntimeConfig, TargetPolicy, TokenExchangeMode};
+use sts_config::{RuntimeConfig, TargetPolicy};
 use sts_core::ExchangeRequest;
 
 use crate::{
     ConfiguredExchangeMode, EffectiveExchangeMode, ExchangeError, SigningDecision,
-    effective_exchange_mode, resolve_scope_for_request, resolve_target_for_request,
-    signing_decision_for_target, validate_request_params,
+    configured_exchange_mode, effective_exchange_mode, resolve_scope_for_request,
+    resolve_target_for_request, signing_decision_for_target, validate_request_params,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -198,12 +198,4 @@ fn validate_config(config: &ExchangePlannerConfig) -> Result<(), ExchangeError> 
         ));
     }
     Ok(())
-}
-
-fn configured_exchange_mode(mode: TokenExchangeMode) -> ConfiguredExchangeMode {
-    match mode {
-        TokenExchangeMode::Delegation => ConfiguredExchangeMode::Delegation,
-        TokenExchangeMode::Impersonation => ConfiguredExchangeMode::Impersonation,
-        TokenExchangeMode::Both => ConfiguredExchangeMode::Both,
-    }
 }

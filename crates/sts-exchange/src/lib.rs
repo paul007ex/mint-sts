@@ -8,12 +8,14 @@
 //! stay in their owning crates until moved behind this boundary.
 
 mod error;
+mod issuance;
 mod mode;
 mod planner;
 mod policy;
 mod request;
 
 pub use error::{ExchangeError, ExchangeErrorKind};
+pub use issuance::{configured_exchange_mode, delegation_client_id, usable_issued_lifetime};
 pub use mode::{ConfiguredExchangeMode, EffectiveExchangeMode, effective_exchange_mode};
 pub use planner::{
     ExchangePlan, ExchangePlanner, ExchangePlannerBuilder, ExchangePlannerConfig, SubjectScope,

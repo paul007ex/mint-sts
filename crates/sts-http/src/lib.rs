@@ -31,7 +31,6 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sts_config::{
     ClientAuthPolicy, ConfigError, ConfigSource, ReplayBackend, RevocationBackend, RuntimeConfig,
-    TokenExchangeMode,
 };
 use sts_core::{
     ACCESS_TOKEN_TYPE, ActClaim, ExchangeRequest, TOKEN_EXCHANGE_GRANT_TYPE, build_act,
@@ -41,8 +40,9 @@ use sts_dpop::{
     DPOP_SIGNING_ALGS_SUPPORTED, DpopBinding, DpopError, DpopProofRequest, validate_dpop_proof,
 };
 use sts_exchange::{
-    ConfiguredExchangeMode, EffectiveExchangeMode, ExchangeError, ExchangeErrorKind,
-    SigningDecision, effective_exchange_mode, validate_request_params,
+    EffectiveExchangeMode, ExchangeError, ExchangeErrorKind, SigningDecision,
+    configured_exchange_mode, delegation_client_id, effective_exchange_mode,
+    usable_issued_lifetime, validate_request_params,
 };
 #[cfg(feature = "pqc-openssl-unstable")]
 use sts_jose::MlDsaJoseSigner;

@@ -1,4 +1,4 @@
-use super::exchange::{delegation_client_id, resolve_target_for_request};
+use super::exchange::resolve_target_for_request;
 use super::*;
 use aws_lc_rs::{
     encoding::{AsDer, Pkcs8V1Der},
@@ -1638,20 +1638,4 @@ async fn rfc8693_empty_resource_returns_invalid_target() -> TestResult {
         resolve_target_for_request(&request, &state).expect_err("empty resource must be rejected");
     assert_eq!(err.error, Some("invalid_target"));
     Ok(())
-}
-
-// #179: RFC 8693 §4.3 / RFC 9068 §2.2 — the minted client_id names the OAuth
-// client that requested the token. When a distinct client authenticated via
-// client_assertion, the minted client_id is that client (NOT the actor); the
-// actor is preserved separately in act.sub. With no client authentication, the
-// actor is the fallback. (Verified live: distinct actor=databricks-mcp /
-// client=chat-mcp minted client_id=chat-mcp, act.sub=databricks-mcp.)
-#[test]
-fn delegation_client_id_prefers_authenticated_client_over_actor() {
-    // distinct client authenticated -> client wins
-    assert_eq!(delegation_client_id(Some("chat-mcp"), "databricks-mcp"), "chat-mcp");
-    // no client authentication -> fall back to the actor
-    assert_eq!(delegation_client_id(None, "databricks-mcp"), "databricks-mcp");
-    // same identity (actor == client) -> unchanged
-    assert_eq!(delegation_client_id(Some("chat-mcp"), "chat-mcp"), "chat-mcp");
 }
