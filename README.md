@@ -33,6 +33,11 @@ The current Python implementation remains the behavior oracle until the Rust con
   verification and the remaining SBOM/provenance/signing work.
 - [Cloud deployment roadmap](docs/operations/cloud-roadmap.md) keeps KMS/HSM, shared
   replay, and Helm/Terraform work explicit instead of overclaiming it.
+- [Security policy](SECURITY.md) explains private vulnerability reporting,
+  supported versions, and strict supply-chain gates.
+- [Contributing guide](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md),
+  [Changelog](CHANGELOG.md), and [License](LICENSE) define the public project
+  hygiene and source-available terms.
 
 ## Runtime bootstrap
 
@@ -444,3 +449,14 @@ QuMint STS to third parties as a hosted or managed service. See [`LICENSE`](LICE
 for the full terms.
 
 Copyright (c) 2026 Paul Volosen.
+
+## Support and Security
+
+Use GitHub issues for non-sensitive bugs, release-readiness gaps, and feature
+work. Use GitHub private vulnerability reporting for suspected vulnerabilities:
+
+https://github.com/paul007ex/qumint-sts/security/advisories/new
+
+Release verification and supply-chain evidence are documented in
+[Release security](docs/operations/release-security.md). Contribution
+requirements are documented in [CONTRIBUTING.md](CONTRIBUTING.md).
