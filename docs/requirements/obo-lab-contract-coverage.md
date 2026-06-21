@@ -22,6 +22,7 @@ deterministic Rust tests.
 | --- | --- |
 | Discovery and JWKS shape | `contract_discovery_and_jwks_match_python_oracle_shape` |
 | Path-bearing issuer aliases | `contract_path_bearing_issuer_advertised_endpoints_are_live` |
+| STS endpoint vs assertion audience separation | `contract_actor_assertion_audience_uses_issuer_not_local_endpoint` |
 | Form content type and duplicate recognized parameters | `contract_token_rejects_wrong_content_type_and_duplicate_form_params` |
 | OAuth 2.1 empty optional token parameters | `rfc_oauth21_empty_*` tests |
 | Unknown extension parameters | `contract_unknown_extension_params_are_ignored` |
@@ -48,3 +49,9 @@ deterministic Rust tests.
 `example.com`, `issuer.example`, `sts.example`, and other fixture issuers are valid for
 offline tests only. They must not close live-tenant readiness work. Live proof must use
 configured real issuer values and redacted logs.
+
+Lab clients must keep the STS transport endpoint separate from the STS issuer/audience
+anchor. A local endpoint such as `http://127.0.0.1:8898/token` is valid only for the
+HTTP POST route. Actor and client assertions must use the configured public STS issuer
+as `aud`, for example `https://sts.example.invalid`, so RFC 7523 audience validation
+continues to fail closed.

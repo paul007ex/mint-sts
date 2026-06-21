@@ -917,6 +917,52 @@ async fn contract_token_rejects_wrong_content_type_and_duplicate_form_params() -
 }
 
 #[tokio::test]
+async fn contract_actor_assertion_audience_uses_issuer_not_local_endpoint() -> TestResult {
+    let (state, subject_signer, actor_signer, _) = test_state();
+    let now = unix_now();
+    let subject_token = signed_subject_token(&subject_signer, now);
+    let local_endpoint = "http://127.0.0.1:8898";
+
+    let local_audience_actor = signed_assertion_for_audience(
+        &actor_signer,
+        now,
+        "actor-local-endpoint-aud",
+        300,
+        local_endpoint,
+    );
+    let rejected =
+        post_token_form(state.clone(), delegation_form(&subject_token, &local_audience_actor))
+            .await;
+    assert_eq!(rejected.status(), StatusCode::UNAUTHORIZED);
+    let rejected_body = read_json(rejected).await;
+    assert_eq!(rejected_body["error"], "invalid_client");
+    assert!(
+        rejected_body["error_description"]
+            .as_str()
+            .unwrap_or("")
+            .contains("assertion audience does not identify this authorization server")
+    );
+
+    let issuer_audience_actor = signed_assertion_for_audience(
+        &actor_signer,
+        now,
+        "actor-public-issuer-aud",
+        300,
+        "https://sts.example",
+    );
+    let accepted =
+        post_token_form(state, delegation_form(&subject_token, &issuer_audience_actor)).await;
+    assert_eq!(accepted.status(), StatusCode::OK);
+    let accepted_body = read_json(accepted).await;
+    let token = accepted_body["access_token"].as_str().expect("access token");
+    let payload = jwt_segment(token, 1)?;
+    assert_eq!(payload["iss"], "https://sts.example");
+    assert_eq!(payload["aud"], "api://chat-mcp");
+    assert_eq!(payload["act"]["sub"], "chat-mcp");
+    Ok(())
+}
+
+#[tokio::test]
 async fn token_method_not_allowed_is_hardened() -> TestResult {
     let (state, _, _, _) = test_state();
 
