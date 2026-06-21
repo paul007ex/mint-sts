@@ -251,6 +251,14 @@ fn usable_issued_lifetime_rejects_exhausted_input_lifetime() {
 }
 
 #[test]
+fn assertion_audience_candidates_preserve_issuer_and_endpoint() {
+    assert_eq!(
+        assertion_audience_candidates("https://sts.example.com", "https://sts.example.com/token",),
+        vec!["https://sts.example.com".to_string(), "https://sts.example.com/token".to_string()]
+    );
+}
+
+#[test]
 fn actor_assertion_replay_key_namespaces_issuer_subject_and_jti() {
     assert_eq!(
         actor_assertion_replay_key(

@@ -16,8 +16,8 @@ mod request;
 
 pub use error::{ExchangeError, ExchangeErrorKind};
 pub use issuance::{
-    actor_assertion_replay_key, configured_exchange_mode, delegation_client_id,
-    usable_issued_lifetime,
+    actor_assertion_replay_key, assertion_audience_candidates, configured_exchange_mode,
+    delegation_client_id, usable_issued_lifetime,
 };
 pub use mode::{ConfiguredExchangeMode, EffectiveExchangeMode, effective_exchange_mode};
 pub use planner::{

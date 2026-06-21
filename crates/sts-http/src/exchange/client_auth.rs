@@ -33,8 +33,7 @@ pub(super) fn authenticate_online_client(
         .client_assertion
         .as_deref()
         .ok_or_else(|| HttpError::invalid_client_auth_failed("client_assertion required"))?;
-    let endpoint = endpoint.to_string();
-    let audiences = vec![state.config.our_issuer.clone(), endpoint];
+    let audiences = assertion_audience_candidates(&state.config.our_issuer, endpoint);
     let key_binding_registry = key_binding_registry(state);
     let claims = verify_assertion_with_allowed_algs(
         assertion,
@@ -123,7 +122,8 @@ pub(super) fn authenticate_client_if_present(
         .client_assertion
         .as_deref()
         .ok_or_else(|| HttpError::invalid_client_auth_failed("client_assertion required"))?;
-    let audiences = vec![state.config.our_issuer.clone(), state.token_endpoint()];
+    let audiences =
+        assertion_audience_candidates(&state.config.our_issuer, &state.token_endpoint());
     let key_binding_registry = key_binding_registry(state);
     let claims = verify_assertion_with_allowed_algs(
         assertion,

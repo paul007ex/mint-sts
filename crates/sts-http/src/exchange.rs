@@ -379,7 +379,8 @@ fn verify_actor_token(
     actor_token: &str,
     subject_token: &str,
 ) -> Result<AssertionClaims, HttpError> {
-    let audiences = vec![state.config.our_issuer.clone(), state.token_endpoint()];
+    let audiences =
+        assertion_audience_candidates(&state.config.our_issuer, &state.token_endpoint());
     let key_binding_registry = key_binding_registry(state);
     let self_issued = verify_assertion_with_allowed_algs(
         actor_token,

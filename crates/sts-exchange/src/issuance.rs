@@ -33,6 +33,15 @@ pub fn usable_issued_lifetime(exp: i64, now: i64) -> Result<i64, ExchangeError> 
     Ok(exp.saturating_sub(now))
 }
 
+/// Audience candidates accepted for OAuth JWT assertions sent to STS endpoints.
+///
+/// RFC 7523 assertions commonly target either the authorization-server issuer
+/// identifier or the concrete endpoint URL. Keep both explicit so token,
+/// introspection, revocation, and actor assertions do not drift independently.
+pub fn assertion_audience_candidates(issuer: &str, endpoint: &str) -> Vec<String> {
+    vec![issuer.to_string(), endpoint.to_string()]
+}
+
 /// Replay namespace for RFC 8693 actor assertions.
 ///
 /// The issuer is part of the namespace so self-issued actor assertions and
