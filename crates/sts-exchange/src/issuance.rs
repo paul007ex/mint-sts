@@ -1,7 +1,7 @@
 use sts_config::TokenExchangeMode;
-use sts_core::{ActClaim, MintedClaims, build_scoped_payload};
+use sts_core::{ActClaim, MintedClaims, build_act, build_scoped_payload};
 
-use crate::{ConfiguredExchangeMode, ExchangeError};
+use crate::{ConfiguredExchangeMode, ExchangeError, SigningDecision};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IssuedTokenPayloadInput {
@@ -18,6 +18,69 @@ pub struct IssuedTokenPayloadInput {
     pub auth_time: Option<i64>,
     pub acr: Option<String>,
     pub amr: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedSubjectInput {
+    pub sub: String,
+    pub exp: i64,
+    pub prior_act: Option<ActClaim>,
+    pub auth_time: Option<i64>,
+    pub acr: Option<String>,
+    pub amr: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedActorInput {
+    pub iss: String,
+    pub sub: String,
+    pub exp: i64,
+    pub jti: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DelegationIssuanceInput {
+    pub issuer: String,
+    pub subject: VerifiedSubjectInput,
+    pub actor: VerifiedActorInput,
+    pub authenticated_client_sub: Option<String>,
+    pub audience: String,
+    pub scope: String,
+    pub issued_at: i64,
+    pub scoped_token_ttl: i64,
+    pub issued_jti: String,
+    pub cnf_jkt: Option<String>,
+    pub signing_decision: SigningDecision,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImpersonationIssuanceInput {
+    pub issuer: String,
+    pub subject: VerifiedSubjectInput,
+    pub client_sub: String,
+    pub client_exp: i64,
+    pub audience: String,
+    pub scope: String,
+    pub issued_at: i64,
+    pub scoped_token_ttl: i64,
+    pub issued_jti: String,
+    pub cnf_jkt: Option<String>,
+    pub signing_decision: SigningDecision,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplayRecord {
+    pub key: String,
+    pub expires_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IssuancePlan {
+    pub payload: MintedClaims,
+    pub scope: String,
+    pub expires_in: i64,
+    pub signing_decision: SigningDecision,
+    pub replay_records: Vec<ReplayRecord>,
 }
 
 /// Convert deployment config into the transport-neutral exchange mode.
@@ -73,6 +136,96 @@ pub fn issued_token_payload(input: IssuedTokenPayloadInput) -> MintedClaims {
     payload.acr = input.acr;
     payload.amr = input.amr;
     payload
+}
+
+/// Build the post-verification delegation issuance plan.
+///
+/// This is intentionally side-effect-free. It decides the minted claim set,
+/// lifetime, selected signing metadata, and replay records the caller must
+/// perform. The HTTP/runtime layer still owns replay store calls, DPoP replay,
+/// and JOSE signing execution.
+pub fn delegation_issuance_plan(
+    input: DelegationIssuanceInput,
+) -> Result<IssuancePlan, ExchangeError> {
+    let actor_jti = input.actor.jti.trim();
+    if actor_jti.is_empty() {
+        return Err(ExchangeError::invalid_request("actor_token jti must be a non-empty string"));
+    }
+    let exp = issued_token_exp(
+        input.issued_at,
+        input.scoped_token_ttl,
+        input.subject.exp,
+        input.actor.exp,
+    );
+    let expires_in = usable_issued_lifetime(exp, input.issued_at)?;
+    let act = build_act(input.actor.sub.clone(), input.subject.prior_act);
+    let client_id =
+        delegation_client_id(input.authenticated_client_sub.as_deref(), input.actor.sub.as_str());
+    let scope = input.scope;
+    let payload = issued_token_payload(IssuedTokenPayloadInput {
+        issuer: input.issuer,
+        subject: input.subject.sub,
+        audience: input.audience,
+        scope: scope.clone(),
+        issued_at: input.issued_at,
+        expires_at: exp,
+        jti: input.issued_jti,
+        client_id,
+        act: Some(act),
+        cnf_jkt: input.cnf_jkt,
+        auth_time: input.subject.auth_time,
+        acr: input.subject.acr,
+        amr: input.subject.amr,
+    });
+    Ok(IssuancePlan {
+        payload,
+        scope,
+        expires_in,
+        signing_decision: input.signing_decision,
+        replay_records: vec![ReplayRecord {
+            key: actor_assertion_replay_key(&input.actor.iss, &input.actor.sub, actor_jti),
+            expires_at: input.actor.exp,
+        }],
+    })
+}
+
+/// Build the post-verification impersonation issuance plan.
+///
+/// Client assertion replay remains a caller-owned side effect because the
+/// client-auth boundary also owns invalid_client error mapping.
+pub fn impersonation_issuance_plan(
+    input: ImpersonationIssuanceInput,
+) -> Result<IssuancePlan, ExchangeError> {
+    let exp = issued_token_exp(
+        input.issued_at,
+        input.scoped_token_ttl,
+        input.subject.exp,
+        input.client_exp,
+    );
+    let expires_in = usable_issued_lifetime(exp, input.issued_at)?;
+    let scope = input.scope;
+    let payload = issued_token_payload(IssuedTokenPayloadInput {
+        issuer: input.issuer,
+        subject: input.subject.sub,
+        audience: input.audience,
+        scope: scope.clone(),
+        issued_at: input.issued_at,
+        expires_at: exp,
+        jti: input.issued_jti,
+        client_id: input.client_sub,
+        act: None,
+        cnf_jkt: input.cnf_jkt,
+        auth_time: input.subject.auth_time,
+        acr: input.subject.acr,
+        amr: input.subject.amr,
+    });
+    Ok(IssuancePlan {
+        payload,
+        scope,
+        expires_in,
+        signing_decision: input.signing_decision,
+        replay_records: Vec::new(),
+    })
 }
 
 pub fn usable_issued_lifetime(exp: i64, now: i64) -> Result<i64, ExchangeError> {

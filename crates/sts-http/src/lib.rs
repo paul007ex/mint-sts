@@ -31,19 +31,17 @@ use sha2::{Digest, Sha256};
 use sts_config::{
     ClientAuthPolicy, ConfigError, ConfigSource, ReplayBackend, RevocationBackend, RuntimeConfig,
 };
-use sts_core::{
-    ACCESS_TOKEN_TYPE, ActClaim, ExchangeRequest, TOKEN_EXCHANGE_GRANT_TYPE, build_act,
-};
+use sts_core::{ACCESS_TOKEN_TYPE, ActClaim, ExchangeRequest, TOKEN_EXCHANGE_GRANT_TYPE};
 use sts_dpop::{
     DPOP_SIGNING_ALGS_SUPPORTED, DpopBinding, DpopError, DpopProofRequest, validate_dpop_proof,
 };
 use sts_exchange::{
-    EffectiveExchangeMode, ExchangeError, ExchangeErrorKind, ExchangePlanner,
-    IssuedTokenPayloadInput, SigningDecision, StsEndpoints, SubjectScope,
-    actor_assertion_replay_key, assertion_audience_candidates, delegation_client_id,
-    issued_token_exp, issued_token_payload, usable_issued_lifetime, validate_actor_identity,
-    validate_impersonation_policy, validate_may_act, validate_target_actor_binding,
-    validate_target_client_binding,
+    DelegationIssuanceInput, EffectiveExchangeMode, ExchangeError, ExchangeErrorKind,
+    ExchangePlanner, ImpersonationIssuanceInput, IssuancePlan, ReplayRecord, SigningDecision,
+    StsEndpoints, SubjectScope, VerifiedActorInput, VerifiedSubjectInput,
+    assertion_audience_candidates, delegation_client_id, delegation_issuance_plan,
+    impersonation_issuance_plan, validate_actor_identity, validate_impersonation_policy,
+    validate_may_act, validate_target_actor_binding, validate_target_client_binding,
 };
 #[cfg(feature = "pqc-openssl-unstable")]
 use sts_jose::MlDsaJoseSigner;

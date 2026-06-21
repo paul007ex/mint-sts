@@ -151,28 +151,34 @@ async fn exchange_delegation(
         state.exchange_planner().map_err(HttpError::from)?.signing_decision(&exchange.target)?;
 
     let now = unix_now();
-    let exp = issued_token_exp(
-        now,
-        state.config.scoped_token_ttl,
-        exchange.subject_claims.exp,
-        actor_claims.exp,
-    );
-    let expires_in = usable_issued_lifetime(exp, now).map_err(HttpError::from)?;
     let prior_act = exchange.subject_claims.act.as_ref().map(act_claim_from_value).transpose()?;
-    let act = build_act(actor_claims.sub.clone(), prior_act);
-    let actor_jti =
-        actor_claims.jti.as_deref().filter(|value| !value.trim().is_empty()).ok_or_else(|| {
-            HttpError::invalid_request("actor_token jti must be a non-empty string")
-        })?;
-    state
-        .replay
-        .check_and_record(
-            &actor_assertion_replay_key(&actor_claims.iss, &actor_claims.sub, actor_jti),
-            actor_claims.exp,
-            now,
-        )
-        .await
-        .map_err(map_replay_error)?;
+    let plan = delegation_issuance_plan(DelegationIssuanceInput {
+        issuer: state.config.our_issuer.clone(),
+        subject: VerifiedSubjectInput {
+            sub: exchange.subject_sub,
+            exp: exchange.subject_claims.exp,
+            prior_act,
+            auth_time: exchange.subject_claims.auth_time,
+            acr: exchange.subject_claims.acr.clone(),
+            amr: exchange.subject_claims.amr.clone().unwrap_or_default(),
+        },
+        actor: VerifiedActorInput {
+            iss: actor_claims.iss.clone(),
+            sub: actor_claims.sub.clone(),
+            exp: actor_claims.exp,
+            jti: actor_claims.jti.clone().unwrap_or_default(),
+        },
+        authenticated_client_sub: exchange.client_claims.as_ref().map(|claims| claims.sub.clone()),
+        audience: exchange.target,
+        scope: exchange.scope.clone(),
+        issued_at: now,
+        scoped_token_ttl: state.config.scoped_token_ttl,
+        issued_jti: new_jti(),
+        cnf_jkt: exchange.dpop_binding.as_ref().map(|binding| binding.jkt.clone()),
+        signing_decision,
+    })
+    .map_err(HttpError::from)?;
+    record_replay_records(&state, &plan.replay_records, now).await?;
     if let Some(client_claims) = &exchange.client_claims {
         record_client_assertion_replay(&state, client_claims, now).await?;
     }
@@ -180,35 +186,7 @@ async fn exchange_delegation(
         record_dpop_replay(&state, binding, now).await?;
     }
 
-    // #179: the minted `client_id` must name the OAuth client that requested the
-    // token (see delegation_client_id). The actor is always preserved in `act.sub`.
-    let minted_client_id = delegation_client_id(
-        exchange.client_claims.as_ref().map(|claims| claims.sub.as_str()),
-        &actor_claims.sub,
-    );
-    let payload = issued_token_payload(IssuedTokenPayloadInput {
-        issuer: state.config.our_issuer.clone(),
-        subject: exchange.subject_sub,
-        audience: exchange.target,
-        scope: exchange.scope.clone(),
-        issued_at: now,
-        expires_at: exp,
-        jti: new_jti(),
-        client_id: minted_client_id,
-        act: Some(act),
-        cnf_jkt: exchange.dpop_binding.as_ref().map(|binding| binding.jkt.clone()),
-        auth_time: exchange.subject_claims.auth_time,
-        acr: exchange.subject_claims.acr.clone(),
-        amr: exchange.subject_claims.amr.clone().unwrap_or_default(),
-    });
-    sign_token_response(
-        state,
-        &payload,
-        exchange.scope,
-        &exchange.dpop_binding,
-        signing_decision,
-        expires_in,
-    )
+    sign_token_response(state, plan, &exchange.dpop_binding)
 }
 
 async fn exchange_impersonation(
@@ -238,38 +216,45 @@ async fn exchange_impersonation(
         state.exchange_planner().map_err(HttpError::from)?.signing_decision(&exchange.target)?;
 
     let now = unix_now();
-    let exp = issued_token_exp(
-        now,
-        state.config.scoped_token_ttl,
-        exchange.subject_claims.exp,
-        client_claims.exp,
-    );
-    let expires_in = usable_issued_lifetime(exp, now).map_err(HttpError::from)?;
+    let plan = impersonation_issuance_plan(ImpersonationIssuanceInput {
+        issuer: state.config.our_issuer.clone(),
+        subject: VerifiedSubjectInput {
+            sub: exchange.subject_sub,
+            exp: exchange.subject_claims.exp,
+            prior_act: None,
+            auth_time: exchange.subject_claims.auth_time,
+            acr: exchange.subject_claims.acr.clone(),
+            amr: exchange.subject_claims.amr.clone().unwrap_or_default(),
+        },
+        client_sub: client_claims.sub.clone(),
+        client_exp: client_claims.exp,
+        audience: exchange.target,
+        scope: exchange.scope.clone(),
+        issued_at: now,
+        scoped_token_ttl: state.config.scoped_token_ttl,
+        issued_jti: new_jti(),
+        cnf_jkt: exchange.dpop_binding.as_ref().map(|binding| binding.jkt.clone()),
+        signing_decision,
+    })
+    .map_err(HttpError::from)?;
     record_client_assertion_replay(&state, client_claims, now).await?;
     if let Some(binding) = &exchange.dpop_binding {
         record_dpop_replay(&state, binding, now).await?;
     }
-    let payload = issued_token_payload(IssuedTokenPayloadInput {
-        issuer: state.config.our_issuer.clone(),
-        subject: exchange.subject_sub,
-        audience: exchange.target,
-        scope: exchange.scope.clone(),
-        issued_at: now,
-        expires_at: exp,
-        jti: new_jti(),
-        client_id: client_claims.sub.clone(),
-        act: None,
-        cnf_jkt: exchange.dpop_binding.as_ref().map(|binding| binding.jkt.clone()),
-        auth_time: exchange.subject_claims.auth_time,
-        acr: exchange.subject_claims.acr.clone(),
-        amr: exchange.subject_claims.amr.clone().unwrap_or_default(),
-    });
-    sign_token_response(
-        state,
-        &payload,
-        exchange.scope,
-        &exchange.dpop_binding,
-        signing_decision,
-        expires_in,
-    )
+    sign_token_response(state, plan, &exchange.dpop_binding)
+}
+
+async fn record_replay_records(
+    state: &HttpState,
+    records: &[ReplayRecord],
+    now: i64,
+) -> Result<(), HttpError> {
+    for record in records {
+        state
+            .replay
+            .check_and_record(&record.key, record.expires_at, now)
+            .await
+            .map_err(map_replay_error)?;
+    }
+    Ok(())
 }

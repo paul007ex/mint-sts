@@ -349,6 +349,115 @@ fn issued_token_payload_omits_impersonation_act_claim() {
     assert!(payload.amr.is_empty());
 }
 
+fn test_signing_decision() -> SigningDecision {
+    SigningDecision { alg: "RS256".to_string(), pqc_fallback: false, pqc_fallback_reason: None }
+}
+
+fn verified_subject() -> VerifiedSubjectInput {
+    VerifiedSubjectInput {
+        sub: "alice@example.com".to_string(),
+        exp: 180,
+        prior_act: None,
+        auth_time: Some(90),
+        acr: Some("urn:example:acr".to_string()),
+        amr: vec!["pwd".to_string(), "mfa".to_string()],
+    }
+}
+
+#[test]
+fn delegation_issuance_plan_builds_payload_and_actor_replay_record() {
+    let plan_result = delegation_issuance_plan(DelegationIssuanceInput {
+        issuer: "https://sts.example.com".to_string(),
+        subject: verified_subject(),
+        actor: VerifiedActorInput {
+            iss: "chat-mcp".to_string(),
+            sub: "chat-mcp".to_string(),
+            exp: 150,
+            jti: "actor-jti".to_string(),
+        },
+        authenticated_client_sub: Some("oauth-client".to_string()),
+        audience: "api://target".to_string(),
+        scope: "read".to_string(),
+        issued_at: 100,
+        scoped_token_ttl: 60,
+        issued_jti: "issued-jti".to_string(),
+        cnf_jkt: Some("holder-thumbprint".to_string()),
+        signing_decision: test_signing_decision(),
+    });
+    assert!(plan_result.is_ok(), "valid delegation plan should build: {plan_result:?}");
+    let Ok(plan) = plan_result else {
+        return;
+    };
+
+    assert_eq!(plan.expires_in, 50);
+    assert_eq!(plan.scope, "read");
+    assert_eq!(plan.signing_decision, test_signing_decision());
+    assert_eq!(plan.payload.sub, "alice@example.com");
+    assert_eq!(plan.payload.aud, "api://target");
+    assert_eq!(plan.payload.client_id, "oauth-client");
+    assert_eq!(plan.payload.act.as_ref().map(|act| act.sub.as_str()), Some("chat-mcp"));
+    assert_eq!(plan.payload.cnf_jkt.as_deref(), Some("holder-thumbprint"));
+    assert_eq!(plan.payload.auth_time, Some(90));
+    assert_eq!(plan.payload.acr.as_deref(), Some("urn:example:acr"));
+    assert_eq!(plan.payload.amr, vec!["pwd".to_string(), "mfa".to_string()]);
+    assert_eq!(
+        plan.replay_records,
+        vec![ReplayRecord { key: "act:chat-mcp:chat-mcp:actor-jti".to_string(), expires_at: 150 }]
+    );
+}
+
+#[test]
+fn delegation_issuance_plan_rejects_missing_actor_jti_before_replay_side_effect() {
+    let error = delegation_issuance_plan(DelegationIssuanceInput {
+        issuer: "https://sts.example.com".to_string(),
+        subject: verified_subject(),
+        actor: VerifiedActorInput {
+            iss: "chat-mcp".to_string(),
+            sub: "chat-mcp".to_string(),
+            exp: 150,
+            jti: " ".to_string(),
+        },
+        authenticated_client_sub: None,
+        audience: "api://target".to_string(),
+        scope: "read".to_string(),
+        issued_at: 100,
+        scoped_token_ttl: 60,
+        issued_jti: "issued-jti".to_string(),
+        cnf_jkt: None,
+        signing_decision: test_signing_decision(),
+    })
+    .expect_err("empty actor jti must fail");
+
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidRequest);
+    assert_eq!(error.description(), "actor_token jti must be a non-empty string");
+}
+
+#[test]
+fn impersonation_issuance_plan_omits_act_and_replay_records() {
+    let plan_result = impersonation_issuance_plan(ImpersonationIssuanceInput {
+        issuer: "https://sts.example.com".to_string(),
+        subject: verified_subject(),
+        client_sub: "service-client".to_string(),
+        client_exp: 140,
+        audience: "api://target".to_string(),
+        scope: "read".to_string(),
+        issued_at: 100,
+        scoped_token_ttl: 60,
+        issued_jti: "issued-jti".to_string(),
+        cnf_jkt: None,
+        signing_decision: test_signing_decision(),
+    });
+    assert!(plan_result.is_ok(), "valid impersonation plan should build: {plan_result:?}");
+    let Ok(plan) = plan_result else {
+        return;
+    };
+
+    assert_eq!(plan.expires_in, 40);
+    assert_eq!(plan.payload.client_id, "service-client");
+    assert!(plan.payload.act.is_none());
+    assert!(plan.replay_records.is_empty());
+}
+
 #[test]
 fn usable_issued_lifetime_rejects_exhausted_input_lifetime() {
     let error = usable_issued_lifetime(100, 100).expect_err("zero lifetime must fail");

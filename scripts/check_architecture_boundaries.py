@@ -56,7 +56,7 @@ TEST_SOURCE_MAX_LINES = 4_000
 # current size so new work has to split or move code instead of growing hotspots.
 SOURCE_LINE_LIMITS = {
     "crates/sts-http/src/exchange.rs": (
-        290,
+        275,
         "#237: transport-neutral sts-exchange extraction must shrink this file",
     ),
 }
