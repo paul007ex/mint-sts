@@ -292,6 +292,31 @@ YAML
 
 kubectl -n qumint-sts rollout status deploy/qumint-sts --timeout=120s
 kubectl -n qumint-sts get pods -o wide
+initial_pod_name="$(kubectl -n qumint-sts get pod -l app.kubernetes.io/name=qumint-sts -o jsonpath='{.items[0].metadata.name}')"
+initial_pod_uid="$(kubectl -n qumint-sts get "pod/${initial_pod_name}" -o jsonpath='{.metadata.uid}')"
+initial_revision="$(kubectl -n qumint-sts get deployment qumint-sts -o jsonpath='{.spec.template.metadata.annotations.qumint-sts\.io/secret-revision}')"
+if [[ "$initial_revision" != "e2e-initial" ]]; then
+  echo "secret_revision_initial=fail value=$initial_revision" >&2
+  exit 1
+fi
+echo "secret_revision_initial=pass"
+
+kubectl -n qumint-sts patch deployment qumint-sts \
+  -p '{"spec":{"template":{"metadata":{"annotations":{"qumint-sts.io/secret-revision":"e2e-rotated"}}}}}'
+kubectl -n qumint-sts rollout status deploy/qumint-sts --timeout=120s
+kubectl -n qumint-sts wait --for=delete "pod/${initial_pod_name}" --timeout=120s
+rotated_pod_uid="$(kubectl -n qumint-sts get pod -l app.kubernetes.io/name=qumint-sts -o jsonpath='{.items[0].metadata.uid}')"
+rotated_revision="$(kubectl -n qumint-sts get deployment qumint-sts -o jsonpath='{.spec.template.metadata.annotations.qumint-sts\.io/secret-revision}')"
+if [[ "$rotated_revision" != "e2e-rotated" ]]; then
+  echo "secret_revision_rotated=fail value=$rotated_revision" >&2
+  exit 1
+fi
+if [[ "$initial_pod_uid" == "$rotated_pod_uid" ]]; then
+  echo "secret_revision_rollout=fail pod_uid_unchanged=$rotated_pod_uid" >&2
+  exit 1
+fi
+echo "secret_revision_rollout=pass"
+kubectl -n qumint-sts get pods -o wide
 
 kubectl -n qumint-sts port-forward svc/qumint-sts "${port}:8888" >"$workdir/port-forward.log" 2>&1 &
 pf_pid="$!"
