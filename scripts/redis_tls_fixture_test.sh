@@ -15,7 +15,10 @@ need python3
 
 workdir="$(mktemp -d "${TMPDIR:-/tmp}/qumint-sts-redis-tls.XXXXXX")"
 container="qumint-sts-redis-tls-$$"
-password="$(openssl rand -base64 32 | tr -d '\n')"
+# Keep fixture credentials URL-safe. This value is embedded in a rediss://
+# userinfo field below; raw base64 can contain '/', '+', or '=' and make the
+# Rust client parse a different URL than redis-cli's raw -a password path.
+password="$(openssl rand -hex 32 | tr -d '\n')"
 port="${STS_REDIS_TLS_FIXTURE_PORT:-}"
 
 cleanup() {
