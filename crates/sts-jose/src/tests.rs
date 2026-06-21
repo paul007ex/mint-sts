@@ -279,6 +279,19 @@ fn jwks_verifier_returns_selected_kid_with_claims() -> TestResult {
 }
 
 #[test]
+fn signature_only_verifier_ignores_expiration() -> TestResult {
+    let signer = test_signer()?;
+    let mut minted = claims();
+    minted.exp = 0;
+    let token = signer.sign_claims(&minted)?;
+    let decoded =
+        verify_signature_only_claims_against_jwks::<MintedClaims>(&token, &signer.public_jwks())?;
+    assert_eq!(decoded.exp, 0);
+    assert_eq!(decoded.sub, "user@example.com");
+    Ok(())
+}
+
+#[test]
 fn pqc_jws_algorithm_detection_is_explicit() {
     assert!(is_pqc_jws_alg("ML-DSA-44"));
     assert!(is_pqc_jws_alg("ML-DSA-65"));

@@ -38,26 +38,62 @@ pub(crate) fn parse_compact_jws(token: &str) -> Result<(&str, &str, &str), JoseE
 
 /// Verify a compact JWS against a JWKS and deserialize the payload.
 ///
-/// RFC 8693 and RFC 9068 both rely on normal JWT/JWS behavior once the token is
-/// minted; this helper keeps signature verification and header/kid selection in
-/// the JOSE layer so the transport and policy layers do not reimplement it.
+/// NOTE: this performs only JOSE signature verification. Callers are still
+/// responsible for validating token lifetime, issuer, audience, and any domain-
+/// specific claim rules after claims decoding.
 pub fn verify_claims_against_jwks<T: DeserializeOwned>(
     token: &str,
     jwks: &JwksDocument,
 ) -> Result<T, JoseError> {
-    verify_claims_against_jwks_with_header(token, jwks).map(|verified| verified.claims)
+    verify_signature_only_claims_against_jwks::<T>(token, jwks)
 }
 
 /// Verify a compact JWS against a JWKS and return claims plus selected header data.
+///
+/// NOTE: this performs only JOSE signature verification. Callers are still
+/// responsible for validating token lifetime, issuer, audience, and any domain-
+/// specific claim rules after claims decoding.
 pub fn verify_claims_against_jwks_with_header<T: DeserializeOwned>(
+    token: &str,
+    jwks: &JwksDocument,
+) -> Result<VerifiedJws<T>, JoseError> {
+    verify_signature_only_claims_against_jwks_with_header(token, jwks)
+}
+
+/// Verify a compact JWS against a JWKS with an explicit algorithm allowlist.
+///
+/// NOTE: this performs only JOSE signature verification. Callers are still
+/// responsible for validating token lifetime, issuer, audience, and any domain-
+/// specific claim rules after claims decoding.
+pub fn verify_claims_against_jwks_with_allowed_algs<T: DeserializeOwned>(
+    token: &str,
+    jwks: &JwksDocument,
+    allowed_algs: &[&str],
+) -> Result<VerifiedJws<T>, JoseError> {
+    verify_signature_only_claims_against_jwks_with_allowed_algs(token, jwks, allowed_algs)
+}
+
+/// Verify a compact JWS against a JWKS and deserialize the payload using signature-only validation.
+pub fn verify_signature_only_claims_against_jwks<T: DeserializeOwned>(
+    token: &str,
+    jwks: &JwksDocument,
+) -> Result<T, JoseError> {
+    verify_signature_only_claims_against_jwks_with_header(token, jwks)
+        .map(|verified| verified.claims)
+}
+
+/// Verify a compact JWS against a JWKS and return claims plus selected header data
+/// with signature-only checks.
+pub fn verify_signature_only_claims_against_jwks_with_header<T: DeserializeOwned>(
     token: &str,
     jwks: &JwksDocument,
 ) -> Result<VerifiedJws<T>, JoseError> {
     verify_claims_against_jwks_inner(token, jwks, None)
 }
 
-/// Verify a compact JWS against a JWKS with an explicit algorithm allowlist.
-pub fn verify_claims_against_jwks_with_allowed_algs<T: DeserializeOwned>(
+/// Verify a compact JWS against a JWKS with an explicit algorithm allowlist and
+/// signature-only checks.
+pub fn verify_signature_only_claims_against_jwks_with_allowed_algs<T: DeserializeOwned>(
     token: &str,
     jwks: &JwksDocument,
     allowed_algs: &[&str],

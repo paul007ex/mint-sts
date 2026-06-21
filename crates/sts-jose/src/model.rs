@@ -109,6 +109,10 @@ fn default_jwk_alg() -> String {
 }
 
 /// Deserialized claims plus the protected-header key id selected for verification.
+///
+/// This performs **signature verification only** against the provided JWKS.
+/// Callers MUST still validate expiry (`exp`), audience (`aud`), issuer (`iss`),
+/// and any domain-specific claim constraints after deserialization.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedJws<T> {
     pub claims: T,

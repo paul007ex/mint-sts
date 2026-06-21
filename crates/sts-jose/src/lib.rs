@@ -39,7 +39,9 @@ use verification::{
 };
 pub use verification::{
     verify_claims_against_jwks, verify_claims_against_jwks_with_allowed_algs,
-    verify_claims_against_jwks_with_header,
+    verify_claims_against_jwks_with_header, verify_signature_only_claims_against_jwks,
+    verify_signature_only_claims_against_jwks_with_allowed_algs,
+    verify_signature_only_claims_against_jwks_with_header,
 };
 
 #[derive(Debug, Deserialize)]
