@@ -42,9 +42,9 @@ use sts_dpop::{
 use sts_exchange::{
     EffectiveExchangeMode, ExchangeError, ExchangeErrorKind, SigningDecision,
     actor_assertion_replay_key, assertion_audience_candidates, configured_exchange_mode,
-    delegation_client_id, effective_exchange_mode, usable_issued_lifetime, validate_actor_identity,
-    validate_impersonation_policy, validate_may_act, validate_request_params,
-    validate_target_actor_binding, validate_target_client_binding,
+    delegation_client_id, effective_exchange_mode, issued_token_exp, usable_issued_lifetime,
+    validate_actor_identity, validate_impersonation_policy, validate_may_act,
+    validate_request_params, validate_target_actor_binding, validate_target_client_binding,
 };
 #[cfg(feature = "pqc-openssl-unstable")]
 use sts_jose::MlDsaJoseSigner;

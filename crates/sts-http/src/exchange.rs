@@ -216,10 +216,12 @@ async fn exchange_delegation(
     let signing_decision = signing_decision_for_target(&state, &exchange.target)?;
 
     let now = unix_now();
-    let exp = [now + state.config.scoped_token_ttl, exchange.subject_claims.exp, actor_claims.exp]
-        .into_iter()
-        .min()
-        .unwrap_or(now + state.config.scoped_token_ttl);
+    let exp = issued_token_exp(
+        now,
+        state.config.scoped_token_ttl,
+        exchange.subject_claims.exp,
+        actor_claims.exp,
+    );
     let expires_in = usable_issued_lifetime(exp, now).map_err(HttpError::from)?;
     let prior_act = exchange.subject_claims.act.as_ref().map(act_claim_from_value).transpose()?;
     let act = build_act(actor_claims.sub.clone(), prior_act);
@@ -314,10 +316,12 @@ async fn exchange_impersonation(
     let signing_decision = signing_decision_for_target(&state, &exchange.target)?;
 
     let now = unix_now();
-    let exp = [now + state.config.scoped_token_ttl, exchange.subject_claims.exp, client_claims.exp]
-        .into_iter()
-        .min()
-        .unwrap_or(now + state.config.scoped_token_ttl);
+    let exp = issued_token_exp(
+        now,
+        state.config.scoped_token_ttl,
+        exchange.subject_claims.exp,
+        client_claims.exp,
+    );
     let expires_in = usable_issued_lifetime(exp, now).map_err(HttpError::from)?;
     record_client_assertion_replay(&state, client_claims, now).await?;
     if let Some(binding) = &exchange.dpop_binding {

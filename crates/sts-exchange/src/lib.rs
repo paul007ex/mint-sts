@@ -22,7 +22,7 @@ pub use authorization::{
 pub use error::{ExchangeError, ExchangeErrorKind};
 pub use issuance::{
     actor_assertion_replay_key, assertion_audience_candidates, configured_exchange_mode,
-    delegation_client_id, usable_issued_lifetime,
+    delegation_client_id, issued_token_exp, usable_issued_lifetime,
 };
 pub use mode::{ConfiguredExchangeMode, EffectiveExchangeMode, effective_exchange_mode};
 pub use planner::{

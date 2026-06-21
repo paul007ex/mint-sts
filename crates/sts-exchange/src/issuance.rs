@@ -24,6 +24,16 @@ pub fn delegation_client_id(authenticated_client_sub: Option<&str>, actor_sub: &
     authenticated_client_sub.unwrap_or(actor_sub).to_string()
 }
 
+/// Cap issued-token expiry by local STS TTL and both validated input tokens.
+///
+/// RFC 8693 does not require a token exchange response to inherit the full
+/// lifetime of any input token. For this STS profile, issued tokens must expire
+/// no later than the configured STS TTL, the subject token, and the actor/client
+/// credential used for the exchange.
+pub fn issued_token_exp(now: i64, scoped_token_ttl: i64, subject_exp: i64, actor_exp: i64) -> i64 {
+    [now.saturating_add(scoped_token_ttl), subject_exp, actor_exp].into_iter().min().unwrap_or(now)
+}
+
 pub fn usable_issued_lifetime(exp: i64, now: i64) -> Result<i64, ExchangeError> {
     if exp <= now {
         return Err(ExchangeError::invalid_request(

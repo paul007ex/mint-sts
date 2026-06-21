@@ -258,6 +258,18 @@ fn delegation_client_id_prefers_authenticated_client_over_actor() {
 }
 
 #[test]
+fn issued_token_exp_is_capped_by_sts_subject_and_actor_lifetimes() {
+    assert_eq!(issued_token_exp(100, 60, 150, 155), 150);
+    assert_eq!(issued_token_exp(100, 60, 180, 140), 140);
+    assert_eq!(issued_token_exp(100, 60, 180, 190), 160);
+}
+
+#[test]
+fn issued_token_exp_saturates_configured_ttl_addition() {
+    assert_eq!(issued_token_exp(i64::MAX - 5, 10, i64::MAX, i64::MAX), i64::MAX);
+}
+
+#[test]
 fn usable_issued_lifetime_rejects_exhausted_input_lifetime() {
     let error = usable_issued_lifetime(100, 100).expect_err("zero lifetime must fail");
     assert_eq!(error.kind(), ExchangeErrorKind::InvalidRequest);
