@@ -1341,7 +1341,9 @@ fn assert_expires_in_matches_payload_lifetime(
     let expires_in = response_body["expires_in"].as_i64().ok_or_else(|| {
         std::io::Error::new(std::io::ErrorKind::InvalidData, "missing expires_in")
     })?;
-    assert_eq!(expires_in, (exp - iat).max(0), "expires_in must match the minted token lifetime");
+    assert!(exp > iat, "successful exchanges must not mint an already-expired token");
+    assert!(expires_in > 0, "successful exchanges must return a usable lifetime");
+    assert_eq!(expires_in, exp - iat, "expires_in must match the minted token lifetime");
     Ok(())
 }
 
@@ -2629,6 +2631,67 @@ async fn contract_delegation_lifetime_is_capped_by_subject_and_actor_exp() -> Te
     assert!(payload.get("act").is_none(), "impersonation must omit act");
     assert_expires_in_matches_payload_lifetime(&response_body, &payload)?;
     Ok(())
+}
+
+#[tokio::test]
+async fn contract_delegation_rejects_zero_lifetime_issued_token() {
+    let (state, subject_signer, actor_signer, _client_signer) = test_state();
+    let now = unix_now();
+    let exhausted_subject = signed_subject_token_with_exp_delta(&subject_signer, now, 0);
+    let actor_token = signed_assertion(&actor_signer, now, "actor-lifetime-zero-delegation");
+    let body = serde_urlencoded::to_string([
+        ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
+        ("subject_token", exhausted_subject.as_str()),
+        ("subject_token_type", ACCESS_TOKEN_TYPE),
+        ("actor_token", actor_token.as_str()),
+        ("actor_token_type", JWT_TOKEN_TYPE),
+        ("audience", "api://chat-mcp"),
+        ("scope", "chat.read"),
+    ])
+    .expect("form");
+
+    let response = post_token_form(state, body).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let body = read_json(response).await;
+    assert_eq!(body["error"], "invalid_request");
+    assert!(
+        body["error_description"]
+            .as_str()
+            .unwrap_or("")
+            .contains("issued token lifetime exhausted"),
+    );
+}
+
+#[tokio::test]
+async fn contract_impersonation_rejects_zero_lifetime_issued_token() {
+    let (mut state, subject_signer, _actor_signer, client_signer) = test_state();
+    state.config.token_exchange_mode = TokenExchangeMode::Impersonation;
+    allow_impersonation_anywhere(&mut state, "chat-mcp");
+    let now = unix_now();
+    let exhausted_subject = signed_subject_token_with_exp_delta(&subject_signer, now, 0);
+    let client_assertion = signed_assertion(&client_signer, now, "client-lifetime-zero-imp");
+    let body = serde_urlencoded::to_string([
+        ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
+        ("subject_token", exhausted_subject.as_str()),
+        ("subject_token_type", ACCESS_TOKEN_TYPE),
+        ("audience", "api://chat-mcp"),
+        ("scope", "chat.read"),
+        ("client_id", "chat-mcp"),
+        ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
+        ("client_assertion", client_assertion.as_str()),
+    ])
+    .expect("form");
+
+    let response = post_token_form(state, body).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let body = read_json(response).await;
+    assert_eq!(body["error"], "invalid_request");
+    assert!(
+        body["error_description"]
+            .as_str()
+            .unwrap_or("")
+            .contains("issued token lifetime exhausted"),
+    );
 }
 
 #[tokio::test]

@@ -162,6 +162,11 @@ async fn exchange_delegation(
     let signing_decision = signing_decision_for_target(&state, &exchange.target)?;
 
     let now = unix_now();
+    let exp = [now + state.config.scoped_token_ttl, exchange.subject_claims.exp, actor_claims.exp]
+        .into_iter()
+        .min()
+        .unwrap_or(now + state.config.scoped_token_ttl);
+    let expires_in = usable_issued_lifetime(exp, now)?;
     let prior_act = exchange.subject_claims.act.as_ref().map(act_claim_from_value).transpose()?;
     let act = build_act(actor_claims.sub.clone(), prior_act);
     let actor_jti =
@@ -180,10 +185,6 @@ async fn exchange_delegation(
         record_dpop_replay(&state, binding, now).await?;
     }
 
-    let exp = [now + state.config.scoped_token_ttl, exchange.subject_claims.exp, actor_claims.exp]
-        .into_iter()
-        .min()
-        .unwrap_or(now + state.config.scoped_token_ttl);
     // #179: the minted `client_id` must name the OAuth client that requested the
     // token (see delegation_client_id). The actor is always preserved in `act.sub`.
     let minted_client_id = delegation_client_id(
@@ -218,7 +219,7 @@ async fn exchange_delegation(
             access_token,
             issued_token_type: ACCESS_TOKEN_TYPE.to_string(),
             token_type: token_type_for_sender(&exchange.dpop_binding).to_string(),
-            expires_in: (exp - now).max(0),
+            expires_in,
             scope: exchange.scope,
             signing_alg_selected: signing_decision.alg,
             pqc_fallback: signing_decision.pqc_fallback,
@@ -264,14 +265,15 @@ async fn exchange_impersonation(
     let signing_decision = signing_decision_for_target(&state, &exchange.target)?;
 
     let now = unix_now();
-    record_client_assertion_replay(&state, client_claims, now).await?;
-    if let Some(binding) = &exchange.dpop_binding {
-        record_dpop_replay(&state, binding, now).await?;
-    }
     let exp = [now + state.config.scoped_token_ttl, exchange.subject_claims.exp, client_claims.exp]
         .into_iter()
         .min()
         .unwrap_or(now + state.config.scoped_token_ttl);
+    let expires_in = usable_issued_lifetime(exp, now)?;
+    record_client_assertion_replay(&state, client_claims, now).await?;
+    if let Some(binding) = &exchange.dpop_binding {
+        record_dpop_replay(&state, binding, now).await?;
+    }
     let mut payload = build_scoped_payload(
         state.config.our_issuer.clone(),
         exchange.subject_sub,
@@ -300,13 +302,22 @@ async fn exchange_impersonation(
             access_token,
             issued_token_type: ACCESS_TOKEN_TYPE.to_string(),
             token_type: token_type_for_sender(&exchange.dpop_binding).to_string(),
-            expires_in: (exp - now).max(0),
+            expires_in,
             scope: exchange.scope,
             signing_alg_selected: signing_decision.alg,
             pqc_fallback: signing_decision.pqc_fallback,
             pqc_fallback_reason: signing_decision.pqc_fallback_reason.map(ToString::to_string),
         }),
     ))
+}
+
+fn usable_issued_lifetime(exp: i64, now: i64) -> Result<i64, HttpError> {
+    if exp <= now {
+        return Err(HttpError::invalid_request(
+            "issued token lifetime exhausted by input token expiry",
+        ));
+    }
+    Ok(exp.saturating_sub(now))
 }
 
 /// Resolve RFC 8693 delegation versus impersonation before caller authentication.
