@@ -110,7 +110,11 @@ async fn token_inner(
     validate_request_params(&request, state.config.max_token_len)?;
     let target = resolve_target_for_request(&request, &state)?;
     audit_context.target = Some(target.clone());
-    let mode = effective_exchange_mode(&state.config, &request, empty_actor_token_supplied);
+    let mode = effective_exchange_mode(
+        configured_exchange_mode(state.config.token_exchange_mode),
+        &request,
+        empty_actor_token_supplied,
+    );
     audit_context.mode = mode.label();
     let client_claims = authenticate_client_if_present(&state, &request, mode)?;
     audit_context.client_id = client_claims.as_ref().map(|claims| claims.sub.clone());
@@ -382,15 +386,6 @@ async fn exchange_impersonation(
     ))
 }
 
-impl EffectiveExchangeMode {
-    fn label(self) -> &'static str {
-        match self {
-            Self::Delegation => "delegation",
-            Self::Impersonation => "impersonation",
-        }
-    }
-}
-
 fn usable_issued_lifetime(exp: i64, now: i64) -> Result<i64, HttpError> {
     if exp <= now {
         return Err(HttpError::invalid_request(
@@ -400,105 +395,12 @@ fn usable_issued_lifetime(exp: i64, now: i64) -> Result<i64, HttpError> {
     Ok(exp.saturating_sub(now))
 }
 
-/// Resolve RFC 8693 delegation versus impersonation before caller authentication.
-///
-/// In `Both`, request shape is the dispatch signal: an `actor_token` selects
-/// delegation, and its absence selects the private_key_jwt impersonation path.
-fn effective_exchange_mode(
-    config: &RuntimeConfig,
-    request: &ExchangeRequest,
-    empty_actor_token_supplied: bool,
-) -> EffectiveExchangeMode {
-    match config.token_exchange_mode {
-        TokenExchangeMode::Delegation => EffectiveExchangeMode::Delegation,
-        TokenExchangeMode::Impersonation => EffectiveExchangeMode::Impersonation,
-        TokenExchangeMode::Both => {
-            if request.actor_token.is_some() || empty_actor_token_supplied {
-                EffectiveExchangeMode::Delegation
-            } else {
-                EffectiveExchangeMode::Impersonation
-            }
-        }
+fn configured_exchange_mode(mode: TokenExchangeMode) -> ConfiguredExchangeMode {
+    match mode {
+        TokenExchangeMode::Delegation => ConfiguredExchangeMode::Delegation,
+        TokenExchangeMode::Impersonation => ConfiguredExchangeMode::Impersonation,
+        TokenExchangeMode::Both => ConfiguredExchangeMode::Both,
     }
-}
-
-fn validate_request_params(
-    request: &ExchangeRequest,
-    max_token_len: usize,
-) -> Result<(), HttpError> {
-    if request.grant_type.is_empty() {
-        return Err(HttpError::invalid_request("grant_type is required"));
-    }
-    if request.grant_type != TOKEN_EXCHANGE_GRANT_TYPE {
-        return Err(HttpError::unsupported_grant_type(format!(
-            "grant_type must be {TOKEN_EXCHANGE_GRANT_TYPE}"
-        )));
-    }
-    if request.subject_token.is_empty() || request.subject_token_type.is_empty() {
-        return Err(HttpError::invalid_request(
-            "subject_token and subject_token_type are required",
-        ));
-    }
-    if request.subject_token.len() > max_token_len {
-        return Err(HttpError::invalid_request("subject_token too large"));
-    }
-    if let Some(actor_token) = &request.actor_token {
-        if actor_token.is_empty() {
-            return Err(HttpError::invalid_request("actor_token must be a non-empty string"));
-        }
-        if actor_token.len() > max_token_len {
-            return Err(HttpError::invalid_request("actor_token too large"));
-        }
-        if request.actor_token_type.as_deref().unwrap_or("").is_empty() {
-            return Err(HttpError::invalid_request(
-                "actor_token_type required when actor_token is present",
-            ));
-        }
-    }
-    if request.actor_token_type.is_some() && request.actor_token.is_none() {
-        return Err(HttpError::invalid_request("actor_token_type present without actor_token"));
-    }
-    if !is_supported_input_token_type(&request.subject_token_type) {
-        return Err(HttpError::invalid_request(format!(
-            "unsupported subject_token_type {}",
-            request.subject_token_type
-        )));
-    }
-    if let Some(actor_type) = &request.actor_token_type
-        && !is_supported_input_token_type(actor_type)
-    {
-        return Err(HttpError::invalid_request(format!(
-            "unsupported actor_token_type {actor_type}"
-        )));
-    }
-    if let Some(requested_type) = &request.requested_token_type
-        && !is_supported_requested_token_type(requested_type)
-    {
-        return Err(HttpError::invalid_request(format!(
-            "unsupported requested_token_type {requested_type}"
-        )));
-    }
-    for (field, value) in [
-        ("scope", request.scope.as_ref()),
-        ("audience", request.audience.as_ref()),
-        ("resource", request.resource.as_ref()),
-        ("client_assertion", request.client_assertion.as_ref()),
-    ] {
-        if let Some(value) = value
-            && value.len() > max_token_len
-        {
-            return Err(HttpError::invalid_request(format!("{field} too large")));
-        }
-    }
-    Ok(())
-}
-
-fn is_supported_input_token_type(value: &str) -> bool {
-    matches!(value, ACCESS_TOKEN_TYPE | JWT_TOKEN_TYPE)
-}
-
-fn is_supported_requested_token_type(value: &str) -> bool {
-    value == ACCESS_TOKEN_TYPE
 }
 
 fn verify_actor_token(

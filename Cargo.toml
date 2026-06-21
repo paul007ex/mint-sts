@@ -5,6 +5,7 @@ members = [
     "crates/sts-jose",
     "crates/sts-verify",
     "crates/sts-replay",
+    "crates/sts-exchange",
     "crates/sts-config",
     "crates/sts-http",
     "crates/qumint-sts-cli",

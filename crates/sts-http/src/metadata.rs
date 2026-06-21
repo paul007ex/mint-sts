@@ -318,6 +318,17 @@ impl HttpError {
     }
 }
 
+impl From<ExchangeError> for HttpError {
+    fn from(error: ExchangeError) -> Self {
+        match error.kind() {
+            ExchangeErrorKind::InvalidRequest => Self::invalid_request(error.description()),
+            ExchangeErrorKind::UnsupportedGrantType => {
+                Self::unsupported_grant_type(error.description())
+            }
+        }
+    }
+}
+
 impl fmt::Display for HttpError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(error) = self.error {

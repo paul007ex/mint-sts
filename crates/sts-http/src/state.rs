@@ -121,12 +121,6 @@ impl HttpState {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum EffectiveExchangeMode {
-    Delegation,
-    Impersonation,
-}
-
 pub(crate) struct VerifiedExchange {
     pub(crate) subject_claims: SubjectTokenClaims,
     pub(crate) subject_sub: String,

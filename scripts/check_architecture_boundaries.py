@@ -13,6 +13,7 @@ WORKSPACE_CRATES = {
     "sts-config",
     "sts-core",
     "sts-dpop",
+    "sts-exchange",
     "sts-http",
     "sts-jose",
     "sts-replay",
@@ -27,7 +28,16 @@ ALLOWED_NORMAL_WORKSPACE_DEPS = {
     "sts-config": set(),
     "sts-core": set(),
     "sts-dpop": set(),
-    "sts-http": {"sts-config", "sts-core", "sts-dpop", "sts-jose", "sts-replay", "sts-verify"},
+    "sts-exchange": {"sts-core"},
+    "sts-http": {
+        "sts-config",
+        "sts-core",
+        "sts-dpop",
+        "sts-exchange",
+        "sts-jose",
+        "sts-replay",
+        "sts-verify",
+    },
     # `sts-jose` owns compact JWS signing and currently has a typed access-token
     # helper for `MintedClaims`. Keep this edge explicit until the JOSE API is fully generic.
     "sts-jose": {"sts-core"},
@@ -46,7 +56,7 @@ TEST_SOURCE_MAX_LINES = 4_000
 # current size so new work has to split or move code instead of growing hotspots.
 SOURCE_LINE_LIMITS = {
     "crates/sts-http/src/exchange.rs": (
-        575,
+        500,
         "#237: transport-neutral sts-exchange extraction must shrink this file",
     ),
     "crates/sts-jose/src/lib.rs": (

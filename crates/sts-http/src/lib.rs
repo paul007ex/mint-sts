@@ -34,11 +34,15 @@ use sts_config::{
     TokenExchangeMode,
 };
 use sts_core::{
-    ACCESS_TOKEN_TYPE, ActClaim, ExchangeRequest, JWT_TOKEN_TYPE, TOKEN_EXCHANGE_GRANT_TYPE,
-    build_act, build_scoped_payload, downscope, resolve_target,
+    ACCESS_TOKEN_TYPE, ActClaim, ExchangeRequest, TOKEN_EXCHANGE_GRANT_TYPE, build_act,
+    build_scoped_payload, downscope, resolve_target,
 };
 use sts_dpop::{
     DPOP_SIGNING_ALGS_SUPPORTED, DpopBinding, DpopError, DpopProofRequest, validate_dpop_proof,
+};
+use sts_exchange::{
+    ConfiguredExchangeMode, EffectiveExchangeMode, ExchangeError, ExchangeErrorKind,
+    effective_exchange_mode, validate_request_params,
 };
 #[cfg(feature = "pqc-openssl-unstable")]
 use sts_jose::MlDsaJoseSigner;
@@ -79,7 +83,7 @@ use metadata::{
 };
 pub use router::router;
 pub use state::HttpState;
-use state::{EffectiveExchangeMode, RevocationState, SigningDecision, VerifiedExchange};
+use state::{RevocationState, SigningDecision, VerifiedExchange};
 use util::{
     act_claim_from_value, hex_lower, join_scopes, new_jti, public_cache_headers, token_headers,
     unix_now,
@@ -91,6 +95,9 @@ const X_REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 const DPOP_HEADER: HeaderName = HeaderName::from_static("dpop");
 const METRICS_CONTENT_TYPE: &str = "text/plain; version=0.0.4; charset=utf-8";
 const CURATED_OPENAPI_JSON: &str = include_str!("../openapi.json");
+
+#[cfg(test)]
+use sts_core::JWT_TOKEN_TYPE;
 
 #[cfg(test)]
 mod tests;

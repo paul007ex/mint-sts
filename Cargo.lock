@@ -1772,6 +1772,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-exchange"
+version = "0.1.0"
+dependencies = [
+ "sts-core",
+]
+
+[[package]]
 name = "sts-http"
 version = "0.1.0"
 dependencies = [
@@ -1791,6 +1798,7 @@ dependencies = [
  "sts-config",
  "sts-core",
  "sts-dpop",
+ "sts-exchange",
  "sts-jose",
  "sts-replay",
  "sts-verify",
