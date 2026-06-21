@@ -19,6 +19,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use sts_config::{
     ConfigSource, ImpersonationPolicyEntry, ImpersonationSelector, TokenExchangeMode,
+    TrustedActorIssuer,
 };
 use sts_jose::RsaJoseSigner;
 use sts_replay::{ReplayStore, RevocationStore};
@@ -870,6 +871,28 @@ fn test_state() -> TestResult<(HttpState, RsaJoseSigner, RsaJoseSigner, RsaJoseS
     build_test_state(false)
 }
 
+fn enable_trusted_gateway_actor_issuer(
+    state: &mut HttpState,
+    gateway_signer: &RsaJoseSigner,
+    issuer: &str,
+    allowed_subjects: &[&str],
+    allowed_kids: &[&str],
+) {
+    state.actor_jwks.keys.push(gateway_signer.public_jwks().keys[0].clone());
+    state.config.trusted_actor_issuers.insert(
+        issuer.to_string(),
+        TrustedActorIssuer {
+            issuer: issuer.to_string(),
+            allowed_actor_subjects: allowed_subjects
+                .iter()
+                .map(|value| value.to_string())
+                .collect(),
+            allowed_kids: allowed_kids.iter().map(|value| value.to_string()).collect(),
+            require_subject_binding: true,
+        },
+    );
+}
+
 fn test_state_with_audit_chain()
 -> TestResult<(HttpState, RsaJoseSigner, RsaJoseSigner, RsaJoseSigner)> {
     build_test_state(true)
@@ -1022,6 +1045,27 @@ fn signed_assertion_with_audience(
         iat: now,
         jti: jti.to_string(),
         sub_tok_hash: None,
+    })?)
+}
+
+fn signed_gateway_actor_assertion(
+    signer: &RsaJoseSigner,
+    now: i64,
+    jti: &str,
+    issuer: &str,
+    subject: &str,
+    audience: &str,
+    subject_token: &str,
+) -> TestResult<String> {
+    let hash = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, subject_token.as_bytes());
+    Ok(signer.sign_json_claims(&AssertionWireClaims {
+        iss: issuer.to_string(),
+        sub: subject.to_string(),
+        aud: audience.to_string(),
+        exp: now + 300,
+        iat: now,
+        jti: jti.to_string(),
+        sub_tok_hash: Some(URL_SAFE_NO_PAD.encode(hash.as_ref())),
     })?)
 }
 
@@ -1403,6 +1447,187 @@ async fn token_route_accepts_private_key_jwt_client_auth_with_actor_delegation()
     assert_eq!(minted.sub, "user@example.com");
     assert_eq!(minted.client_id, "chat-mcp");
     assert_eq!(minted.act.ok_or_else(|| std::io::Error::other("act missing"))?.sub, "chat-mcp");
+    Ok(())
+}
+
+#[tokio::test]
+async fn token_route_accepts_trusted_gateway_issued_actor_assertion() -> TestResult {
+    let (mut state, subject_signer, _, _) = test_state()?;
+    let gateway_signer = signer(7, "agentgateway-key-1")?;
+    let gateway_issuer = "https://agentgateway.example.com/actors";
+    enable_trusted_gateway_actor_issuer(
+        &mut state,
+        &gateway_signer,
+        gateway_issuer,
+        &["chat-mcp"],
+        &["agentgateway-key-1"],
+    );
+    let now = unix_now();
+    let subject_token = signed_subject_token(&subject_signer, now)?;
+    let actor_token = signed_gateway_actor_assertion(
+        &gateway_signer,
+        now,
+        "gateway-actor-jti-1",
+        gateway_issuer,
+        "chat-mcp",
+        "https://sts.example",
+        &subject_token,
+    )?;
+
+    let body = serde_urlencoded::to_string([
+        ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
+        ("subject_token", subject_token.as_str()),
+        ("subject_token_type", ACCESS_TOKEN_TYPE),
+        ("actor_token", actor_token.as_str()),
+        ("actor_token_type", JWT_TOKEN_TYPE),
+        ("audience", "api://chat-mcp"),
+        ("scope", "chat.read"),
+    ])
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
+
+    let response = post_token_form(state.clone(), body).await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = read_json(response).await?;
+    let token = body["access_token"]
+        .as_str()
+        .ok_or_else(|| std::io::Error::other("access token missing"))?;
+    let minted: sts_core::MintedClaims =
+        sts_jose::verify_claims_against_jwks(token, &state.signer.public_jwks())?;
+    assert_eq!(minted.sub, "user@example.com");
+    assert_eq!(minted.aud, "api://chat-mcp");
+    assert_eq!(minted.client_id, "chat-mcp");
+    assert_eq!(minted.act.ok_or_else(|| std::io::Error::other("act missing"))?.sub, "chat-mcp");
+    Ok(())
+}
+
+#[tokio::test]
+async fn token_route_rejects_trusted_gateway_actor_subject_not_allowed() -> TestResult {
+    let (mut state, subject_signer, _, _) = test_state()?;
+    state.config.actor_ids.insert("servicenow-mcp".to_string());
+    let gateway_signer = signer(8, "agentgateway-key-1")?;
+    let gateway_issuer = "https://agentgateway.example.com/actors";
+    enable_trusted_gateway_actor_issuer(
+        &mut state,
+        &gateway_signer,
+        gateway_issuer,
+        &["chat-mcp"],
+        &["agentgateway-key-1"],
+    );
+    let now = unix_now();
+    let subject_token = signed_subject_token(&subject_signer, now)?;
+    let actor_token = signed_gateway_actor_assertion(
+        &gateway_signer,
+        now,
+        "gateway-actor-jti-unallowed-sub",
+        gateway_issuer,
+        "servicenow-mcp",
+        "https://sts.example",
+        &subject_token,
+    )?;
+
+    let body = serde_urlencoded::to_string([
+        ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
+        ("subject_token", subject_token.as_str()),
+        ("subject_token_type", ACCESS_TOKEN_TYPE),
+        ("actor_token", actor_token.as_str()),
+        ("actor_token_type", JWT_TOKEN_TYPE),
+        ("audience", "api://chat-mcp"),
+        ("scope", "chat.read"),
+    ])
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
+
+    let response = post_token_form(state, body).await?;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let body = read_json(response).await?;
+    assert_eq!(body["error"], "invalid_client");
+    assert_eq!(body["error_description"], "client authentication failed");
+    Ok(())
+}
+
+#[tokio::test]
+async fn token_route_rejects_trusted_gateway_actor_assertion_wrong_kid() -> TestResult {
+    let (mut state, subject_signer, _, _) = test_state()?;
+    let gateway_signer = signer(9, "other-gateway-key-1")?;
+    let gateway_issuer = "https://agentgateway.example.com/actors";
+    enable_trusted_gateway_actor_issuer(
+        &mut state,
+        &gateway_signer,
+        gateway_issuer,
+        &["chat-mcp"],
+        &["agentgateway-key-1"],
+    );
+    let now = unix_now();
+    let subject_token = signed_subject_token(&subject_signer, now)?;
+    let actor_token = signed_gateway_actor_assertion(
+        &gateway_signer,
+        now,
+        "gateway-actor-jti-wrong-kid",
+        gateway_issuer,
+        "chat-mcp",
+        "https://sts.example",
+        &subject_token,
+    )?;
+
+    let body = serde_urlencoded::to_string([
+        ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
+        ("subject_token", subject_token.as_str()),
+        ("subject_token_type", ACCESS_TOKEN_TYPE),
+        ("actor_token", actor_token.as_str()),
+        ("actor_token_type", JWT_TOKEN_TYPE),
+        ("audience", "api://chat-mcp"),
+        ("scope", "chat.read"),
+    ])
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
+
+    let response = post_token_form(state, body).await?;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let body = read_json(response).await?;
+    assert_eq!(body["error"], "invalid_client");
+    assert_eq!(body["error_description"], "client authentication failed");
+    Ok(())
+}
+
+#[tokio::test]
+async fn token_route_rejects_trusted_gateway_actor_assertion_replay() -> TestResult {
+    let (mut state, subject_signer, _, _) = test_state()?;
+    let gateway_signer = signer(10, "agentgateway-key-1")?;
+    let gateway_issuer = "https://agentgateway.example.com/actors";
+    enable_trusted_gateway_actor_issuer(
+        &mut state,
+        &gateway_signer,
+        gateway_issuer,
+        &["chat-mcp"],
+        &["agentgateway-key-1"],
+    );
+    let now = unix_now();
+    let subject_token = signed_subject_token(&subject_signer, now)?;
+    let actor_token = signed_gateway_actor_assertion(
+        &gateway_signer,
+        now,
+        "gateway-actor-jti-replay",
+        gateway_issuer,
+        "chat-mcp",
+        "https://sts.example",
+        &subject_token,
+    )?;
+    let body = serde_urlencoded::to_string([
+        ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
+        ("subject_token", subject_token.as_str()),
+        ("subject_token_type", ACCESS_TOKEN_TYPE),
+        ("actor_token", actor_token.as_str()),
+        ("actor_token_type", JWT_TOKEN_TYPE),
+        ("audience", "api://chat-mcp"),
+        ("scope", "chat.read"),
+    ])
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
+
+    let first = post_token_form(state.clone(), body.clone()).await?;
+    assert_eq!(first.status(), StatusCode::OK);
+    let replay = post_token_form(state, body).await?;
+    assert_eq!(replay.status(), StatusCode::BAD_REQUEST);
+    let body = read_json(replay).await?;
+    assert_eq!(body["error"], "invalid_request");
+    assert_eq!(body["error_description"], "actor_token replay detected");
     Ok(())
 }
 

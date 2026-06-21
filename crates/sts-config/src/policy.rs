@@ -1,9 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
+use crate::helpers::validate_issuer;
 use crate::{
     ConfigError, ConfigErrorKind, ConfigSource, ImpersonationPolicy, ImpersonationPolicyEntry,
-    ImpersonationSelector, TargetPolicy, TargetPolicyEntry,
+    ImpersonationSelector, TargetPolicy, TargetPolicyEntry, TrustedActorIssuer,
 };
 
 /// Load deployment-owned target policy data from env/file.
@@ -133,6 +134,74 @@ pub(crate) fn parse_impersonation_policy(
     normalize_impersonation_policy(&parsed)
 }
 
+pub(crate) fn parse_trusted_actor_issuers(
+    source: &ConfigSource,
+) -> Result<BTreeMap<String, TrustedActorIssuer>, ConfigError> {
+    let Some(raw) =
+        source.get("TRUSTED_ACTOR_ISSUERS_JSON").map(str::trim).filter(|value| !value.is_empty())
+    else {
+        return Ok(BTreeMap::new());
+    };
+    let parsed: serde_json::Value = serde_json::from_str(raw).map_err(|err| {
+        ConfigError::new(
+            ConfigErrorKind::InvalidJson,
+            Some("TRUSTED_ACTOR_ISSUERS_JSON".to_string()),
+            format!("trusted actor issuers JSON could not be parsed: {err}"),
+        )
+    })?;
+    normalize_trusted_actor_issuers(&parsed)
+}
+
+fn normalize_trusted_actor_issuers(
+    data: &serde_json::Value,
+) -> Result<BTreeMap<String, TrustedActorIssuer>, ConfigError> {
+    let Some(map) = data.as_object() else {
+        return Err(ConfigError::new(
+            ConfigErrorKind::InvalidPolicy,
+            Some("TRUSTED_ACTOR_ISSUERS_JSON".to_string()),
+            "trusted actor issuers policy must be a JSON object",
+        ));
+    };
+    let mut issuers = BTreeMap::new();
+    for (raw_issuer, policy) in map {
+        let issuer = validate_issuer(raw_issuer, "TRUSTED_ACTOR_ISSUERS_JSON")?;
+        let Some(entry) = policy.as_object() else {
+            return Err(ConfigError::new(
+                ConfigErrorKind::InvalidPolicy,
+                Some(raw_issuer.to_string()),
+                "trusted actor issuer entry must be an object",
+            ));
+        };
+        let allowed_actor_subjects = parse_required_string_set(
+            raw_issuer,
+            "allowed_actor_subjects",
+            entry.get("allowed_actor_subjects"),
+        )?;
+        let allowed_kids =
+            parse_required_string_set(raw_issuer, "allowed_kids", entry.get("allowed_kids"))?;
+        let require_subject_binding = match entry.get("require_subject_binding") {
+            Some(value) => value.as_bool().ok_or_else(|| {
+                ConfigError::new(
+                    ConfigErrorKind::InvalidPolicy,
+                    Some(raw_issuer.to_string()),
+                    "require_subject_binding must be a boolean",
+                )
+            })?,
+            None => true,
+        };
+        issuers.insert(
+            issuer.clone(),
+            TrustedActorIssuer {
+                issuer,
+                allowed_actor_subjects,
+                allowed_kids,
+                require_subject_binding,
+            },
+        );
+    }
+    Ok(issuers)
+}
+
 fn parse_impersonation_selector(
     client_id: &str,
     field: &str,
@@ -230,6 +299,22 @@ fn parse_string_set(
             ));
         }
         values.insert(item.to_string());
+    }
+    Ok(values)
+}
+
+fn parse_required_string_set(
+    aud: &str,
+    key: &str,
+    value: Option<&serde_json::Value>,
+) -> Result<BTreeSet<String>, ConfigError> {
+    let values = parse_string_set(aud, key, value)?;
+    if values.is_empty() {
+        return Err(ConfigError::new(
+            ConfigErrorKind::InvalidPolicy,
+            Some(aud.to_string()),
+            format!("{key} must contain at least one value"),
+        ));
     }
     Ok(values)
 }

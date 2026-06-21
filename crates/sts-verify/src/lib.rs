@@ -18,7 +18,7 @@ use url::{Host, Url};
 mod model;
 
 pub use model::{
-    AssertionClaims, AssertionVerificationOptions, DiscoveryDocument,
+    AssertionClaims, AssertionIssuerPolicy, AssertionVerificationOptions, DiscoveryDocument,
     LEGACY_ASSERTION_SIGNING_ALGS, SubjectTokenClaims, TrustAnchorKind, TrustAnchorRef,
     VerificationPlan, VerifyError, VerifyErrorKind,
 };
@@ -266,12 +266,7 @@ fn verify_assertion_with_allowed_alg_refs(
     // validate the CONFIGURED issuer value for well-formedness so a misconfigured
     // deployment fails loudly at verification time rather than silently.
     validate_issuer(options.expected_issuer).map_err(map_verify_error)?;
-    if claims.iss != claims.sub {
-        return Err(VerifyError::new(
-            VerifyErrorKind::InvalidClaims,
-            "assertion iss and sub must match",
-        ));
-    }
+    validate_assertion_issuer_policy(&claims, &verified.kid, options.issuer_policy)?;
     // RFC 7523 §3 item 3 requires every assertion to identify this authorization
     // server as an intended audience. Issuer equality is not an audience substitute.
     let aud_ok =
@@ -306,6 +301,44 @@ fn verify_assertion_with_allowed_alg_refs(
         }
     }
     Ok(claims)
+}
+
+fn validate_assertion_issuer_policy(
+    claims: &AssertionClaims,
+    kid: &str,
+    policy: AssertionIssuerPolicy<'_>,
+) -> Result<(), VerifyError> {
+    match policy {
+        AssertionIssuerPolicy::SelfIssued => {
+            if claims.iss != claims.sub {
+                return Err(VerifyError::new(
+                    VerifyErrorKind::InvalidClaims,
+                    "assertion iss and sub must match",
+                ));
+            }
+        }
+        AssertionIssuerPolicy::TrustedIssuer { issuer, allowed_kids } => {
+            if claims.iss != issuer {
+                return Err(VerifyError::new(
+                    VerifyErrorKind::InvalidIssuer,
+                    "assertion issuer is not a trusted actor issuer",
+                ));
+            }
+            if claims.sub.trim().is_empty() {
+                return Err(VerifyError::new(
+                    VerifyErrorKind::InvalidClaims,
+                    "assertion subject must not be empty",
+                ));
+            }
+            if kid.is_empty() || !allowed_kids.contains(kid) {
+                return Err(VerifyError::new(
+                    VerifyErrorKind::KeyBindingMismatch,
+                    "assertion signing key is not allowed for the trusted actor issuer",
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn kid_belongs_to_claimed_identity(

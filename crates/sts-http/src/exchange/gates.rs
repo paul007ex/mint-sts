@@ -25,8 +25,16 @@ fn validate_actor_identity(
             actor_claims.sub
         )));
     }
-    if actor_claims.iss != actor_claims.sub {
+    if actor_claims.iss == actor_claims.sub {
+        return Ok(());
+    }
+    let Some(trusted) = state.config.trusted_actor_issuers.get(&actor_claims.iss) else {
         return Err(HttpError::invalid_client("actor_token iss and sub must match"));
+    };
+    if !trusted.allowed_actor_subjects.contains(&actor_claims.sub) {
+        return Err(HttpError::invalid_client(
+            "actor identity not permitted for trusted actor issuer",
+        ));
     }
     Ok(())
 }

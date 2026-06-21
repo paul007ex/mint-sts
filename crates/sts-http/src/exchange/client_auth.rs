@@ -48,6 +48,7 @@ pub(super) fn authenticate_online_client(
             binding_subject_token: None,
             require_subject_binding: false,
             key_binding_registry: Some(&key_binding_registry),
+            issuer_policy: AssertionIssuerPolicy::SelfIssued,
         },
     )
     .map_err(|err| HttpError::invalid_client_auth_failed(err.message))?;
@@ -136,6 +137,7 @@ pub(super) fn authenticate_client_if_present(
             binding_subject_token: None,
             require_subject_binding: false,
             key_binding_registry: Some(&key_binding_registry),
+            issuer_policy: AssertionIssuerPolicy::SelfIssued,
         },
     )
     .map_err(|err| HttpError::invalid_client_auth_failed(err.message))?;

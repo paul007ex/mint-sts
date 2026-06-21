@@ -1,5 +1,7 @@
 use super::*;
-use crate::policy::{load_target_policy_from_source, parse_impersonation_policy};
+use crate::policy::{
+    load_target_policy_from_source, parse_impersonation_policy, parse_trusted_actor_issuers,
+};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -124,6 +126,30 @@ fn target_policy_rejects_invalid_pqc_signing_capabilities() {
         r#"{"api://pqc-vpn":{"allowed_scopes":["vpn.connect"],"accepted_token_signing_algs":[""]}}"#,
     )]);
     let err = load_target_policy_from_source(&source).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::InvalidPolicy);
+}
+
+#[test]
+fn trusted_actor_issuer_policy_parses_explicit_gateway_profile() -> TestResult {
+    let source = ConfigSource::from_pairs([(
+        "TRUSTED_ACTOR_ISSUERS_JSON",
+        r#"{"https://agentgateway.example.com/actors/":{"allowed_actor_subjects":["chat-mcp"],"allowed_kids":["agentgateway-key-1"],"require_subject_binding":true}}"#,
+    )]);
+    let issuers = parse_trusted_actor_issuers(&source)?;
+    let issuer = issuers.get("https://agentgateway.example.com/actors").ok_or("issuer missing")?;
+    assert!(issuer.allowed_actor_subjects.contains("chat-mcp"));
+    assert!(issuer.allowed_kids.contains("agentgateway-key-1"));
+    assert!(issuer.require_subject_binding);
+    Ok(())
+}
+
+#[test]
+fn trusted_actor_issuer_policy_requires_allowed_kids() {
+    let source = ConfigSource::from_pairs([(
+        "TRUSTED_ACTOR_ISSUERS_JSON",
+        r#"{"https://agentgateway.example.com/actors":{"allowed_actor_subjects":["chat-mcp"]}}"#,
+    )]);
+    let err = parse_trusted_actor_issuers(&source).unwrap_err();
     assert_eq!(err.kind, ConfigErrorKind::InvalidPolicy);
 }
 

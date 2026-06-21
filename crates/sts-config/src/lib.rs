@@ -215,6 +215,15 @@ impl TargetPolicy {
     }
 }
 
+/// Trusted gateway actor issuer profile for RFC 8693 delegation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrustedActorIssuer {
+    pub issuer: String,
+    pub allowed_actor_subjects: BTreeSet<String>,
+    pub allowed_kids: BTreeSet<String>,
+    pub require_subject_binding: bool,
+}
+
 /// Per-client impersonation authorization policy.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct ImpersonationPolicy {
@@ -288,6 +297,7 @@ pub struct RuntimeConfig {
     pub client_jwks_file: PathBuf,
     pub obo_sts_extra_jwks_file: Option<PathBuf>,
     pub actor_ids: BTreeSet<String>,
+    pub trusted_actor_issuers: BTreeMap<String, TrustedActorIssuer>,
     pub actor_id: String,
     pub client_ids: BTreeSet<String>,
     pub token_exchange_mode: TokenExchangeMode,
@@ -408,6 +418,7 @@ impl RuntimeConfig {
             client_jwks_file,
             obo_sts_extra_jwks_file,
             actor_ids,
+            trusted_actor_issuers: policy::parse_trusted_actor_issuers(source)?,
             actor_id,
             client_ids,
             token_exchange_mode: parse_token_exchange_mode(source)?,

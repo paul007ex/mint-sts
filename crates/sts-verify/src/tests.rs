@@ -214,6 +214,7 @@ fn assertion_verification_requires_subject_binding() -> TestResult {
             binding_subject_token: Some("subject-token"),
             require_subject_binding: true,
             key_binding_registry: None,
+            issuer_policy: AssertionIssuerPolicy::SelfIssued,
         },
     )?;
     assert_eq!(claims.sub, "chat-mcp");
@@ -249,6 +250,7 @@ fn rfc7523_assertion_audience_is_always_validated() -> TestResult {
             binding_subject_token: Some("subject-token"),
             require_subject_binding: true,
             key_binding_registry: None,
+            issuer_policy: AssertionIssuerPolicy::SelfIssued,
         },
     ) {
         Ok(_) => return Err("assertion with wrong audience was accepted".into()),
@@ -295,6 +297,7 @@ fn rfc7523_assertion_iss_need_not_equal_configured_issuer() -> TestResult {
             binding_subject_token: Some("subject-token"),
             require_subject_binding: true,
             key_binding_registry: None,
+            issuer_policy: AssertionIssuerPolicy::SelfIssued,
         },
     )?;
     assert_eq!(claims.iss, "chat-mcp");
@@ -359,6 +362,7 @@ fn rfc7523_assertion_with_future_nbf_is_rejected() -> TestResult {
             binding_subject_token: Some("subject-token"),
             require_subject_binding: true,
             key_binding_registry: None,
+            issuer_policy: AssertionIssuerPolicy::SelfIssued,
         },
     );
     let err = result.expect_err("assertion with a future nbf must not be accepted");
@@ -393,6 +397,7 @@ fn rfc7523_assertion_with_past_nbf_is_accepted() -> TestResult {
             binding_subject_token: Some("subject-token"),
             require_subject_binding: true,
             key_binding_registry: None,
+            issuer_policy: AssertionIssuerPolicy::SelfIssued,
         },
     )?;
     Ok(())

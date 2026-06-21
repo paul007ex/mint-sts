@@ -155,6 +155,18 @@ pub struct AssertionVerificationOptions<'a> {
     pub binding_subject_token: Option<&'a str>,
     pub require_subject_binding: bool,
     pub key_binding_registry: Option<&'a BTreeSet<String>>,
+    pub issuer_policy: AssertionIssuerPolicy<'a>,
 }
 
 pub const LEGACY_ASSERTION_SIGNING_ALGS: &[&str] = &["RS256"];
+
+/// Deployment profile for the assertion issuer/subject relationship.
+#[derive(Debug, Clone, Copy, Default)]
+pub enum AssertionIssuerPolicy<'a> {
+    /// Existing self-issued client/actor assertion profile: `iss == sub`.
+    #[default]
+    SelfIssued,
+    /// Trusted gateway actor assertion profile: `iss` is a configured gateway
+    /// actor issuer and `sub` is the delegated actor subject.
+    TrustedIssuer { issuer: &'a str, allowed_kids: &'a BTreeSet<String> },
+}
