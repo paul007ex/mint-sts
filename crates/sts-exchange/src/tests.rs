@@ -1,6 +1,9 @@
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
-use sts_config::{TargetPolicy, TargetPolicyEntry};
+use sts_config::{
+    ImpersonationPolicy, ImpersonationPolicyEntry, ImpersonationSelector, TargetPolicy,
+    TargetPolicyEntry,
+};
 use sts_core::{ACCESS_TOKEN_TYPE, ExchangeRequest, JWT_TOKEN_TYPE, TOKEN_EXCHANGE_GRANT_TYPE};
 
 fn target_policy() -> TargetPolicy {
@@ -17,6 +20,18 @@ fn target_policy() -> TargetPolicy {
         },
     );
     TargetPolicy { targets }
+}
+
+fn impersonation_policy() -> ImpersonationPolicy {
+    let mut clients = BTreeMap::new();
+    clients.insert(
+        "client-a".to_string(),
+        ImpersonationPolicyEntry {
+            targets: ImpersonationSelector::Values(["api://target".to_string()].into()),
+            subjects: ImpersonationSelector::Values(["alice@example.com".to_string()].into()),
+        },
+    );
+    ImpersonationPolicy { clients }
 }
 
 fn valid_request() -> ExchangeRequest {
@@ -335,5 +350,66 @@ fn exchange_planner_builds_transport_neutral_exchange_plan() {
             pqc_fallback: false,
             pqc_fallback_reason: None,
         }
+    );
+}
+
+#[test]
+fn validate_impersonation_policy_accepts_authorized_client_target_subject() {
+    assert_eq!(
+        validate_impersonation_policy(
+            &impersonation_policy(),
+            "client-a",
+            "api://target",
+            "alice@example.com",
+        ),
+        Ok(())
+    );
+}
+
+#[test]
+fn validate_impersonation_policy_rejects_unknown_client_as_invalid_request() {
+    let error = validate_impersonation_policy(
+        &impersonation_policy(),
+        "client-b",
+        "api://target",
+        "alice@example.com",
+    )
+    .expect_err("unknown impersonation client must fail");
+
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidRequest);
+    assert_eq!(error.description(), "impersonation not authorized for client \"client-b\"");
+}
+
+#[test]
+fn validate_impersonation_policy_rejects_wrong_target_as_invalid_target() {
+    let error = validate_impersonation_policy(
+        &impersonation_policy(),
+        "client-a",
+        "api://other",
+        "alice@example.com",
+    )
+    .expect_err("wrong impersonation target must fail");
+
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidTarget);
+    assert_eq!(
+        error.description(),
+        "impersonation to \"api://other\" not authorized for client \"client-a\""
+    );
+}
+
+#[test]
+fn validate_impersonation_policy_rejects_wrong_subject_as_invalid_request() {
+    let error = validate_impersonation_policy(
+        &impersonation_policy(),
+        "client-a",
+        "api://target",
+        "bob@example.com",
+    )
+    .expect_err("wrong impersonation subject must fail");
+
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidRequest);
+    assert_eq!(
+        error.description(),
+        "impersonation of subject \"bob@example.com\" not authorized for client \"client-a\""
     );
 }

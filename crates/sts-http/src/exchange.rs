@@ -303,25 +303,13 @@ async fn exchange_impersonation(
         HttpError::invalid_client_auth_failed("impersonation requires client_assertion")
     })?;
     audit_context.actor_sub = Some(client_claims.sub.clone());
-    let Some(policy_entry) = state.config.impersonation_policy.clients.get(&client_claims.sub)
-    else {
-        return Err(HttpError::invalid_request(format!(
-            "impersonation not authorized for client {:?}",
-            client_claims.sub
-        )));
-    };
-    if !policy_entry.targets.allows(&exchange.target) {
-        return Err(HttpError::invalid_target(format!(
-            "impersonation to {:?} not authorized for client {:?}",
-            exchange.target, client_claims.sub
-        )));
-    }
-    if !policy_entry.subjects.allows(&exchange.subject_sub) {
-        return Err(HttpError::invalid_request(format!(
-            "impersonation of subject {:?} not authorized for client {:?}",
-            exchange.subject_sub, client_claims.sub
-        )));
-    }
+    validate_impersonation_policy(
+        &state.config.impersonation_policy,
+        &client_claims.sub,
+        &exchange.target,
+        &exchange.subject_sub,
+    )
+    .map_err(HttpError::from)?;
     apply_common_gates(&state, &exchange, client_claims, EffectiveExchangeMode::Impersonation)?;
     let signing_decision = signing_decision_for_target(&state, &exchange.target)?;
 

@@ -7,6 +7,7 @@
 //! signing-policy decisions. Signing execution, replay, DPoP, and claim issuance
 //! stay in their owning crates until moved behind this boundary.
 
+mod authorization;
 mod error;
 mod issuance;
 mod mode;
@@ -14,6 +15,7 @@ mod planner;
 mod policy;
 mod request;
 
+pub use authorization::validate_impersonation_policy;
 pub use error::{ExchangeError, ExchangeErrorKind};
 pub use issuance::{
     actor_assertion_replay_key, assertion_audience_candidates, configured_exchange_mode,
