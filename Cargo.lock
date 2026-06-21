@@ -1778,6 +1778,7 @@ dependencies = [
  "serde_json",
  "sts-config",
  "sts-core",
+ "url",
 ]
 
 [[package]]
