@@ -18,6 +18,16 @@ output "secret_name" {
   value       = kubernetes_secret_v1.this.metadata[0].name
 }
 
+output "service_account_name" {
+  description = "ServiceAccount resource name. Token automount is disabled because the STS does not call the Kubernetes API."
+  value       = kubernetes_service_account_v1.this.metadata[0].name
+}
+
+output "pod_disruption_budget_name" {
+  description = "PodDisruptionBudget resource name for multi-replica deployments; null for single-replica reference deployments."
+  value       = var.replicas > 1 ? kubernetes_pod_disruption_budget_v1.this[0].metadata[0].name : null
+}
+
 output "service_name" {
   description = "ClusterIP service name for qumint-sts."
   value       = kubernetes_service_v1.this.metadata[0].name

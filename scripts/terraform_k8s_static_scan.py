@@ -26,6 +26,18 @@ def main() -> int:
     require(versions_tf, 'provider "kubernetes"', "explicit Kubernetes provider block", findings)
     require(versions_tf, "config_path", "explicit kubeconfig path binding", findings)
 
+    require(
+        main_tf,
+        'resource "kubernetes_service_account_v1" "this"',
+        "dedicated Kubernetes ServiceAccount",
+        findings,
+    )
+    require(
+        main_tf,
+        "automount_service_account_token = false",
+        "disabled ServiceAccount token automount",
+        findings,
+    )
     require(main_tf, 'resource "kubernetes_secret_v1" "this"', "Kubernetes Secret resource", findings)
     require(main_tf, '"redis_url"                = var.sts_redis_url', "Secret-backed Redis URL", findings)
     if "STS_REDIS_URL" in main_tf and "secret_key_ref" not in main_tf:
@@ -59,6 +71,9 @@ def main() -> int:
         ('max_unavailable = "1"', "single-replica rollout max_unavailable"),
         ('topology_key       = "kubernetes.io/hostname"', "hostname topology spread"),
         ('when_unsatisfiable = "DoNotSchedule"', "fail-visible topology spread"),
+        ('resource "kubernetes_pod_disruption_budget_v1" "this"', "multi-replica PDB resource"),
+        ("count = var.replicas > 1 ? 1 : 0", "PDB limited to multi-replica deployments"),
+        ("min_available = 1", "PDB minimum availability"),
         ('force-ssl-redirect" = "true"', "ingress SSL redirect"),
         ("secret_name = var.ingress_tls_secret_name", "ingress TLS secret"),
     ]:
