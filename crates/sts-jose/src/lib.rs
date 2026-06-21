@@ -26,8 +26,13 @@ use serde::{Deserialize, Serialize};
 use simple_asn1::{ASN1Block, BigInt, BigUint};
 use sts_core::MintedClaims;
 
+mod backend;
 mod model;
 mod verification;
+use backend::ensure_classical_backend;
+pub use backend::resolve_backend;
+#[cfg(feature = "pqc-openssl-unstable")]
+use backend::selected_pqc_algorithm;
 pub use model::{
     BackendSelection, DEFAULT_STS_SIGNING_ALG, DecodedAkpPublicKey, DecodedRsaPublicKey,
     ExternalMlDsaSignerProvider, ExternalRs256SignerProvider, JoseError, JoseErrorKind, JoseSigner,
@@ -1229,65 +1234,6 @@ impl JoseSigner for RsaJoseSigner {
             return Err(JoseError::new(JoseErrorKind::VerificationFailed, "unexpected JWS kid"));
         }
         verify_claims_against_jwks(token, &self.public_jwks())
-    }
-}
-
-/// Resolve backend selection in a fail-closed way.
-pub fn resolve_backend(selection: &BackendSelection) -> Result<(), JoseError> {
-    match selection {
-        BackendSelection::Classical => Ok(()),
-        BackendSelection::RequestedPqc(requested) => {
-            let _algorithm = MlDsaAlgorithm::from_selector(requested).ok_or_else(|| {
-                JoseError::new(
-                    JoseErrorKind::UnsupportedAlgorithm,
-                    format!(
-                        "requested signing backend {requested:?} is not supported; refusing to fall back to RS256"
-                    ),
-                )
-            })?;
-            #[cfg(feature = "pqc-openssl-unstable")]
-            {
-                Ok(())
-            }
-            #[cfg(not(feature = "pqc-openssl-unstable"))]
-            {
-                Err(JoseError::new(
-                    JoseErrorKind::UnsupportedAlgorithm,
-                    format!(
-                        "requested PQC signing backend {requested:?} requires the pqc-openssl-unstable feature; refusing to fall back to RS256"
-                    ),
-                ))
-            }
-        }
-    }
-}
-
-fn ensure_classical_backend(selection: &BackendSelection) -> Result<(), JoseError> {
-    match selection {
-        BackendSelection::Classical => Ok(()),
-        BackendSelection::RequestedPqc(requested) => Err(JoseError::new(
-            JoseErrorKind::UnsupportedAlgorithm,
-            format!(
-                "requested PQC signing backend {requested:?} cannot instantiate the RS256 signer; refusing to fall back to RS256"
-            ),
-        )),
-    }
-}
-
-#[cfg(feature = "pqc-openssl-unstable")]
-fn selected_pqc_algorithm(selection: &BackendSelection) -> Result<MlDsaAlgorithm, JoseError> {
-    match selection {
-        BackendSelection::Classical => Err(JoseError::new(
-            JoseErrorKind::UnsupportedAlgorithm,
-            "classical signing selection does not identify an ML-DSA algorithm",
-        )),
-        BackendSelection::RequestedPqc(requested) => MlDsaAlgorithm::from_selector(requested)
-            .ok_or_else(|| {
-                JoseError::new(
-                    JoseErrorKind::UnsupportedAlgorithm,
-                    format!("requested PQC signing backend {requested:?} is not supported"),
-                )
-            }),
     }
 }
 
