@@ -16,18 +16,21 @@ mod gates;
 mod online;
 #[path = "exchange/policy.rs"]
 mod policy;
+#[path = "exchange/response.rs"]
+mod response;
 #[path = "exchange/token_lifecycle.rs"]
 mod token_lifecycle;
 
 use actor::verify_actor_token;
 use audit::ExchangeAuditContext;
 use client_auth::{authenticate_client_if_present, record_client_assertion_replay};
-use dpop::{record_dpop_replay, token_type_for_sender, validate_dpop_header};
+use dpop::{record_dpop_replay, validate_dpop_header};
 use errors::{map_replay_error, map_subject_verify_error};
 use gates::apply_common_gates;
 pub(crate) use online::{introspect, revoke};
 pub(crate) use policy::resolve_target_for_request;
 use policy::{resolve_scope_for_request, signing_decision_for_target};
+use response::sign_token_response;
 
 pub(crate) async fn token(
     headers: HeaderMap,
@@ -195,28 +198,14 @@ async fn exchange_delegation(
         acr: exchange.subject_claims.acr.clone(),
         amr: exchange.subject_claims.amr.clone().unwrap_or_default(),
     });
-    let jti = payload.jti.clone();
-
-    let access_token = state
-        .signer
-        .sign_claims(&payload)
-        .map_err(|_| HttpError::server_error("internal error"))?;
-    state.metrics.record_signing(&signing_decision);
-
-    Ok((
-        token_headers(),
-        Json(TokenResponse {
-            access_token,
-            issued_token_type: ACCESS_TOKEN_TYPE.to_string(),
-            token_type: token_type_for_sender(&exchange.dpop_binding).to_string(),
-            expires_in,
-            scope: exchange.scope,
-            signing_alg_selected: signing_decision.alg,
-            pqc_fallback: signing_decision.pqc_fallback,
-            pqc_fallback_reason: signing_decision.pqc_fallback_reason.map(ToString::to_string),
-        }),
-        jti,
-    ))
+    sign_token_response(
+        state,
+        &payload,
+        exchange.scope,
+        &exchange.dpop_binding,
+        signing_decision,
+        expires_in,
+    )
 }
 
 async fn exchange_impersonation(
@@ -271,26 +260,12 @@ async fn exchange_impersonation(
         acr: exchange.subject_claims.acr.clone(),
         amr: exchange.subject_claims.amr.clone().unwrap_or_default(),
     });
-    let jti = payload.jti.clone();
-
-    let access_token = state
-        .signer
-        .sign_claims(&payload)
-        .map_err(|_| HttpError::server_error("internal error"))?;
-    state.metrics.record_signing(&signing_decision);
-
-    Ok((
-        token_headers(),
-        Json(TokenResponse {
-            access_token,
-            issued_token_type: ACCESS_TOKEN_TYPE.to_string(),
-            token_type: token_type_for_sender(&exchange.dpop_binding).to_string(),
-            expires_in,
-            scope: exchange.scope,
-            signing_alg_selected: signing_decision.alg,
-            pqc_fallback: signing_decision.pqc_fallback,
-            pqc_fallback_reason: signing_decision.pqc_fallback_reason.map(ToString::to_string),
-        }),
-        jti,
-    ))
+    sign_token_response(
+        state,
+        &payload,
+        exchange.scope,
+        &exchange.dpop_binding,
+        signing_decision,
+        expires_in,
+    )
 }
