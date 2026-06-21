@@ -379,11 +379,30 @@ fn sts_endpoints_preserve_path_bearing_issuer() {
 fn sts_endpoints_reject_missing_or_relative_issuer() {
     let missing = StsEndpoints::for_issuer(" ").expect_err("missing issuer must fail");
     assert_eq!(missing.kind(), ExchangeErrorKind::InvalidRequest);
-    assert_eq!(missing.description(), "issuer is required");
+    assert_eq!(missing.description(), "issuer must not be empty");
 
     let relative = StsEndpoints::for_issuer("/tenant1").expect_err("relative issuer must fail");
     assert_eq!(relative.kind(), ExchangeErrorKind::InvalidRequest);
-    assert_eq!(relative.description(), "issuer must be an absolute URI");
+    assert!(relative.description().starts_with("issuer must be an absolute URL:"));
+}
+
+#[test]
+fn sts_endpoints_enforce_runtime_issuer_safety_rules() {
+    let loopback = StsEndpoints::for_issuer("http://127.0.0.1:8080/tenant1");
+    assert!(loopback.is_ok(), "loopback http issuer should be accepted: {loopback:?}");
+
+    let public_http = StsEndpoints::for_issuer("http://sts.example.com/tenant1")
+        .expect_err("public http issuer must fail");
+    assert_eq!(public_http.kind(), ExchangeErrorKind::InvalidRequest);
+    assert_eq!(
+        public_http.description(),
+        "issuer must use https, except http is allowed for loopback local development"
+    );
+
+    let query = StsEndpoints::for_issuer("https://sts.example.com/tenant1?debug=true")
+        .expect_err("issuer query must fail");
+    assert_eq!(query.kind(), ExchangeErrorKind::InvalidRequest);
+    assert_eq!(query.description(), "issuer must not contain a query or fragment component");
 }
 
 #[test]
