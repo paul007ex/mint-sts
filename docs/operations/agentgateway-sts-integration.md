@@ -84,7 +84,7 @@ The STS issuer is identity, not transport.
 | Reachable `/token` URL | HTTP route used by the gateway to post the exchange request. In port-forwarded runs this may be loopback while `OBO_STS_ISSUER` stays public. |
 | `EXPECTED_SUBJECT_AUD` | Subject-token audience accepted from the IdP. This is the broad platform/API audience, not the downstream resource audience. |
 | `ACTOR_IDS` / `GATEWAY_ACTOR_ID` | Allowed actor identities. The actor assertion `iss`/`sub` and `kid` binding must resolve to an allowed actor. |
-| `TARGET_POLICY_*` | Allowed downstream audiences and scopes. Unknown targets must fail `invalid_target`. |
+| `TARGET_POLICY_*` | Allowed downstream audiences, scopes, and optional target-specific `allowed_actors` / `allowed_clients`. Unknown targets or wrong actor/client-to-target bindings must fail `invalid_target`. |
 | `STS_REPLAY_BACKEND` / `STS_REVOCATION_BACKEND` | Explicit backend selection. Multi-replica production proof requires shared state such as Redis/Valkey with TLS/credentials or another approved shared backend. |
 
 Do not reuse a local port-forward URL as the actor assertion audience when the
@@ -107,6 +107,8 @@ or fixture issuers for release readiness.
    - `act.sub` equals the backend actor
    - `aud` equals exactly one downstream target
    - `scope` is downscoped to target policy
+   - when configured, target policy `allowed_actors` / `allowed_clients` permits
+     the actor or client for that backend profile
 7. Backend/resource work succeeds with the scoped token.
 
 ## Required Negative Evidence

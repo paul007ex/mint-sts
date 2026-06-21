@@ -63,6 +63,9 @@ fn normalize_target_policy(data: &serde_json::Value) -> Result<TargetPolicy, Con
             entry.get("allowed_scopes").or_else(|| entry.get("scopes")),
         )?;
         let default_scopes = parse_scopes(aud, "default_scopes", entry.get("default_scopes"))?;
+        let allowed_actors = parse_string_set(aud, "allowed_actors", entry.get("allowed_actors"))?;
+        let allowed_clients =
+            parse_string_set(aud, "allowed_clients", entry.get("allowed_clients"))?;
         let accepted_token_signing_algs = parse_string_set(
             aud,
             "accepted_token_signing_algs",
@@ -74,6 +77,8 @@ fn normalize_target_policy(data: &serde_json::Value) -> Result<TargetPolicy, Con
             TargetPolicyEntry {
                 allowed_scopes,
                 default_scopes,
+                allowed_actors,
+                allowed_clients,
                 accepted_token_signing_algs,
                 pqc_required,
             },

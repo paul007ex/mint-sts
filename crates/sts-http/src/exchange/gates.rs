@@ -8,7 +8,9 @@ pub(super) fn apply_common_gates(
 ) -> Result<(), HttpError> {
     if mode == EffectiveExchangeMode::Delegation {
         validate_actor_identity(state, acting_party)?;
+        validate_target_actor_binding(state, exchange, acting_party)?;
     }
+    validate_target_client_binding(state, exchange, acting_party, mode)?;
     gate_may_act(&exchange.subject_claims, acting_party)?;
     Ok(())
 }
@@ -25,6 +27,50 @@ fn validate_actor_identity(
     }
     if actor_claims.iss != actor_claims.sub {
         return Err(HttpError::invalid_client("actor_token iss and sub must match"));
+    }
+    Ok(())
+}
+
+fn validate_target_actor_binding(
+    state: &HttpState,
+    exchange: &VerifiedExchange,
+    actor_claims: &AssertionClaims,
+) -> Result<(), HttpError> {
+    let Some(policy) = state.config.target_policy.get(&exchange.target) else {
+        return Err(HttpError::invalid_target("requested target is unknown or not permitted"));
+    };
+    if !policy.allowed_actors.is_empty() && !policy.allowed_actors.contains(&actor_claims.sub) {
+        return Err(HttpError::invalid_target(format!(
+            "actor {:?} is not authorized for target {:?}",
+            actor_claims.sub, exchange.target
+        )));
+    }
+    Ok(())
+}
+
+fn validate_target_client_binding(
+    state: &HttpState,
+    exchange: &VerifiedExchange,
+    acting_party: &AssertionClaims,
+    mode: EffectiveExchangeMode,
+) -> Result<(), HttpError> {
+    let Some(policy) = state.config.target_policy.get(&exchange.target) else {
+        return Err(HttpError::invalid_target("requested target is unknown or not permitted"));
+    };
+    let client_sub = match mode {
+        EffectiveExchangeMode::Delegation => {
+            exchange.client_claims.as_ref().map(|claims| &claims.sub)
+        }
+        EffectiveExchangeMode::Impersonation => Some(&acting_party.sub),
+    };
+    if let Some(client_sub) = client_sub
+        && !policy.allowed_clients.is_empty()
+        && !policy.allowed_clients.contains(client_sub)
+    {
+        return Err(HttpError::invalid_target(format!(
+            "client {:?} is not authorized for target {:?}",
+            client_sub, exchange.target
+        )));
     }
     Ok(())
 }

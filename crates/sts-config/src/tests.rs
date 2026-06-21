@@ -104,6 +104,20 @@ fn target_policy_parses_pqc_signing_capabilities() -> TestResult {
 }
 
 #[test]
+fn target_policy_parses_actor_and_client_bindings() -> TestResult {
+    let source = ConfigSource::from_pairs([(
+        "TARGET_POLICY_JSON",
+        r#"{"api://servicenow-mcp":{"allowed_scopes":["servicenow.read"],"allowed_actors":["servicenow-mcp"],"allowed_clients":["agentgateway"]}}"#,
+    )]);
+    let policy = load_target_policy_from_source(&source)?;
+    let entry = policy.get("api://servicenow-mcp").ok_or("target missing")?;
+    assert!(entry.allowed_actors.contains("servicenow-mcp"));
+    assert!(!entry.allowed_actors.contains("databricks-mcp"));
+    assert!(entry.allowed_clients.contains("agentgateway"));
+    Ok(())
+}
+
+#[test]
 fn target_policy_rejects_invalid_pqc_signing_capabilities() {
     let source = ConfigSource::from_pairs([(
         "TARGET_POLICY_JSON",

@@ -11,7 +11,8 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use sts_config::{
-    ConfigSource, ImpersonationPolicyEntry, ImpersonationSelector, RuntimeConfig, TokenExchangeMode,
+    ConfigSource, ImpersonationPolicyEntry, ImpersonationSelector, RuntimeConfig,
+    TargetPolicyEntry, TokenExchangeMode,
 };
 use sts_core::{ACCESS_TOKEN_TYPE, JWT_TOKEN_TYPE, MintedClaims, TOKEN_EXCHANGE_GRANT_TYPE};
 use sts_http::{HttpState, router};
@@ -275,10 +276,21 @@ fn signed_assertion_for_audience(
     exp_delta: i64,
     audience: &str,
 ) -> TestResult<String> {
+    signed_assertion_for_identity(signer, now, jti, exp_delta, audience, "chat-mcp")
+}
+
+fn signed_assertion_for_identity(
+    signer: &RsaJoseSigner,
+    now: i64,
+    jti: &str,
+    exp_delta: i64,
+    audience: &str,
+    identity: &str,
+) -> TestResult<String> {
     signer
         .sign_json_claims(&AssertionWireClaims {
-            iss: "chat-mcp".to_string(),
-            sub: "chat-mcp".to_string(),
+            iss: identity.to_string(),
+            sub: identity.to_string(),
             aud: audience.to_string(),
             exp: now + exp_delta,
             iat: now,
@@ -942,6 +954,79 @@ async fn contract_target_pqc_required_rejects_rs256_even_when_fallback_is_allowe
     let body = read_json(response).await?;
     assert_eq!(body["error"], "invalid_target");
     assert!(body["error_description"].as_str().unwrap_or("").contains("requires PQC"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn contract_target_policy_rejects_actor_bound_to_wrong_backend_profile() -> TestResult {
+    let (mut state, subject_signer, _actor_signer, _) = test_state()?;
+    let databricks_signer = signer(90, "databricks-mcp-key-1")?;
+    let servicenow_signer = signer(91, "servicenow-mcp-key-1")?;
+    state.config.actor_ids.insert("databricks-mcp".to_string());
+    state.config.actor_ids.insert("servicenow-mcp".to_string());
+    state.actor_jwks.keys.extend(databricks_signer.public_jwks().keys);
+    state.actor_jwks.keys.extend(servicenow_signer.public_jwks().keys);
+    state.config.target_policy.targets.insert(
+        "api://servicenow-mcp".to_string(),
+        TargetPolicyEntry {
+            allowed_scopes: BTreeSet::from(["servicenow.read".to_string()]),
+            default_scopes: BTreeSet::from(["servicenow.read".to_string()]),
+            allowed_actors: BTreeSet::from(["servicenow-mcp".to_string()]),
+            allowed_clients: BTreeSet::new(),
+            accepted_token_signing_algs: BTreeSet::new(),
+            pqc_required: false,
+        },
+    );
+    let now = unix_now();
+    let subject_token = signed_subject_token(&subject_signer, now)?;
+    let databricks_actor = signed_assertion_for_identity(
+        &databricks_signer,
+        now,
+        "databricks-cross-profile",
+        300,
+        "https://sts.example",
+        "databricks-mcp",
+    )?;
+    let bad_form = serde_urlencoded::to_string([
+        ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
+        ("subject_token", subject_token.as_str()),
+        ("subject_token_type", ACCESS_TOKEN_TYPE),
+        ("actor_token", databricks_actor.as_str()),
+        ("actor_token_type", JWT_TOKEN_TYPE),
+        ("audience", "api://servicenow-mcp"),
+        ("scope", "servicenow.read"),
+    ])?;
+
+    let rejected = post_token_form(state.clone(), bad_form).await?;
+    assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+    let body = read_json(rejected).await?;
+    assert_eq!(body["error"], "invalid_target");
+    assert!(body["error_description"].as_str().unwrap_or("").contains("not authorized"));
+
+    let servicenow_actor = signed_assertion_for_identity(
+        &servicenow_signer,
+        now,
+        "servicenow-profile-ok",
+        300,
+        "https://sts.example",
+        "servicenow-mcp",
+    )?;
+    let good_form = serde_urlencoded::to_string([
+        ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
+        ("subject_token", subject_token.as_str()),
+        ("subject_token_type", ACCESS_TOKEN_TYPE),
+        ("actor_token", servicenow_actor.as_str()),
+        ("actor_token_type", JWT_TOKEN_TYPE),
+        ("audience", "api://servicenow-mcp"),
+        ("scope", "servicenow.read"),
+    ])?;
+    let accepted = post_token_form(state, good_form).await?;
+    assert_eq!(accepted.status(), StatusCode::OK);
+    let body = read_json(accepted).await?;
+    let token = body["access_token"].as_str().into_test_result("access token")?;
+    let claims = jwt_segment(token, 1)?;
+    assert_eq!(claims["aud"], "api://servicenow-mcp");
+    assert_eq!(claims["act"]["sub"], "servicenow-mcp");
     Ok(())
 }
 

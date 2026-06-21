@@ -187,6 +187,12 @@ pub struct TargetPolicyEntry {
     pub allowed_scopes: BTreeSet<String>,
     /// Default scopes used when the exchange request omits `scope`.
     pub default_scopes: BTreeSet<String>,
+    /// Actor identities allowed to delegate to this target. Empty means no
+    /// target-specific actor restriction beyond the global actor allowlist.
+    pub allowed_actors: BTreeSet<String>,
+    /// OAuth client identities allowed to request this target. Empty means no
+    /// target-specific client restriction beyond the global client allowlist.
+    pub allowed_clients: BTreeSet<String>,
     /// Minted access-token JWS algorithms this downstream target can verify.
     pub accepted_token_signing_algs: BTreeSet<String>,
     /// Require a PQC minted-token signing algorithm for this target.

@@ -46,7 +46,7 @@ substitute services to keep a production-readiness run moving.
 | `ACTOR_IDS` or `GATEWAY_ACTOR_ID` is set | Defines which actors may delegate. |
 | `ACTOR_JWKS_FILE` and, when separate, `CLIENT_JWKS_FILE` are mounted read-only | Trust anchors must not be writable by the runtime process. |
 | `OBO_STS_KEY_FILE` is mounted with private-key file permissions | The STS signing key is high-value key material. |
-| Target policy is loaded | Unknown targets deny by default. |
+| Target policy is loaded | Unknown targets deny by default; production backend profiles should bind expected actors/clients with `allowed_actors` and `allowed_clients` when a target belongs to a specific MCP/backend integration. |
 | `STS_ENABLE_METRICS=true` only where metrics scraping is expected | `/metrics` is absent by default. |
 
 ## Recommended Alerts
