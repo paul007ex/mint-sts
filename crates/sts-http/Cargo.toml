@@ -29,6 +29,7 @@ sts-replay = { version = "0.1.0", path = "../sts-replay", default-features = fal
 sts-verify = { version = "0.1.0", path = "../sts-verify", default-features = false }
 tokio = { version = "1.52.3", features = ["macros", "net", "rt-multi-thread", "signal"] }
 url = "2"
+tracing = "0.1"
 
 [dev-dependencies]
 aws-lc-rs = "1.17.0"

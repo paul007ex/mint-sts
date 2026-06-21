@@ -265,8 +265,7 @@ fn verify_assertion_with_allowed_alg_refs(
     // identity), and (c) the client/actor allowlist at the call site. We still
     // validate the CONFIGURED issuer value for well-formedness so a misconfigured
     // deployment fails loudly at verification time rather than silently.
-    let _configured_issuer_is_well_formed =
-        validate_issuer(options.expected_issuer).map_err(map_verify_error)?;
+    validate_issuer(options.expected_issuer).map_err(map_verify_error)?;
     if claims.iss != claims.sub {
         return Err(VerifyError::new(
             VerifyErrorKind::InvalidClaims,

@@ -505,6 +505,7 @@ async fn contract_openapi_json_is_curated_and_docs_are_absent_by_default() -> Te
     assert!(!paths.contains_key("/mcp"));
     assert!(!paths.contains_key("/{resource}/mcp"));
     assert!(!paths.contains_key("/exchange"));
+    assert!(!paths.contains_key("/gateway_exchange"));
     assert!(!paths.contains_key("/metrics"));
 
     assert_eq!(get_path(state.clone(), "/docs").await?.status(), StatusCode::NOT_FOUND);
@@ -936,11 +937,9 @@ async fn contract_actor_assertion_audience_uses_issuer_not_local_endpoint() -> T
     assert_eq!(rejected.status(), StatusCode::UNAUTHORIZED);
     let rejected_body = read_json(rejected).await;
     assert_eq!(rejected_body["error"], "invalid_client");
-    assert!(
-        rejected_body["error_description"]
-            .as_str()
-            .unwrap_or("")
-            .contains("assertion audience does not identify this authorization server")
+    assert_eq!(
+        rejected_body["error_description"].as_str().unwrap_or(""),
+        "client authentication failed"
     );
 
     let issuer_audience_actor = signed_assertion_for_audience(
@@ -1163,6 +1162,23 @@ async fn rfc_oauth21_empty_actor_token_fields_keep_both_mode_fail_closed() -> Te
     assert!(body.get("access_token").is_none());
 
     let subject_token = signed_subject_token(&subject_signer, now);
+    let client_assertion = signed_assertion(&client_signer, now, "client-empty-target");
+    let missing_target = serde_urlencoded::to_string([
+        ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
+        ("subject_token", subject_token.as_str()),
+        ("subject_token_type", ACCESS_TOKEN_TYPE),
+        ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
+        ("client_assertion", client_assertion.as_str()),
+        ("client_id", "chat-mcp"),
+    ])?;
+    let response = post_token_form(state.clone(), missing_target).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let body = read_json(response).await;
+    assert_eq!(body["error"], "invalid_target");
+    assert_eq!(body["error_description"], "no target audience supplied");
+    assert!(body.get("access_token").is_none());
+
+    let subject_token = signed_subject_token(&subject_signer, now);
     let malformed_actor = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
         ("subject_token", subject_token.as_str()),
@@ -1203,7 +1219,7 @@ async fn contract_authorization_header_client_auth_is_rejected() -> TestResult {
     );
     let body = read_json(response).await;
     assert_eq!(body["error"], "invalid_client");
-    assert!(body["error_description"].as_str().unwrap_or("").contains("Authorization header"));
+    assert_eq!(body["error_description"].as_str().unwrap_or(""), "client authentication failed");
 
     let mixed = serde_urlencoded::to_string([
         ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
@@ -1461,6 +1477,7 @@ async fn gateway_resource_routes_are_absent_from_thin_sts_http() -> TestResult {
         (Method::GET, "/.well-known/oauth-protected-resource"),
         (Method::POST, "/.well-known/oauth-protected-resource"),
         (Method::GET, "/.well-known/oauth-protected-resource/databricks/mcp"),
+        (Method::POST, "/gateway_exchange"),
         (Method::GET, "/mcp"),
         (Method::POST, "/mcp"),
         (Method::GET, "/databricks/mcp"),
@@ -3054,7 +3071,7 @@ async fn contract_client_assertion_jti_is_not_burned_by_late_target_failure() {
     assert_eq!(replay.status(), StatusCode::UNAUTHORIZED);
     let body = read_json(replay).await;
     assert_eq!(body["error"], "invalid_client");
-    assert!(body["error_description"].as_str().unwrap_or("").contains("replay"));
+    assert_eq!(body["error_description"].as_str().unwrap_or(""), "client authentication failed");
 }
 
 #[tokio::test]

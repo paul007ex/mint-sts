@@ -1,4 +1,5 @@
 use super::*;
+use tracing::warn;
 
 /// RFC 8414 authorization-server metadata.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,10 +175,7 @@ fn reject_authorization_header_client_auth(headers: &HeaderMap) -> Result<(), Ht
     let authorization = value.to_str().unwrap_or("");
     let scheme = authorization.split_whitespace().next().unwrap_or("Basic");
     let challenge = if scheme.eq_ignore_ascii_case("basic") { "Basic" } else { scheme };
-    Err(HttpError::unsupported_authorization_client_auth(
-        "Authorization header client authentication is not supported; use private_key_jwt",
-        challenge,
-    ))
+    Err(HttpError::unsupported_authorization_client_auth(challenge))
 }
 
 fn assign_token_form_value(form: &mut TokenForm, key: &str, value: String) {
@@ -268,14 +266,18 @@ impl HttpError {
         Self::oauth(StatusCode::UNAUTHORIZED, "invalid_client", description)
     }
 
-    pub(crate) fn unsupported_authorization_client_auth(
-        description: impl Into<String>,
-        challenge: &str,
-    ) -> Self {
+    pub(crate) fn invalid_client_auth_failed(description: impl Into<String>) -> Self {
+        let detail = description.into();
+        warn!(reason = %detail, "client authentication failed");
+        Self::oauth(StatusCode::UNAUTHORIZED, "invalid_client", "client authentication failed")
+    }
+
+    pub(crate) fn unsupported_authorization_client_auth(challenge: &str) -> Self {
+        warn!("authorization-header client authentication is unsupported");
         Self {
             status: StatusCode::UNAUTHORIZED,
             error: Some("invalid_client"),
-            description: description.into(),
+            description: "client authentication failed".to_string(),
             retry_after: None,
             www_authenticate: Some(challenge.to_string()),
         }

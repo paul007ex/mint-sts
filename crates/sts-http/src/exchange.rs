@@ -86,6 +86,7 @@ async fn token_inner(
     let empty_actor_token_supplied = form.empty_actor_token_supplied;
     let request = form.into_exchange_request();
     validate_request_params(&request, state.config.max_token_len)?;
+    let target = resolve_target_for_request(&request, &state)?;
     let mode = effective_exchange_mode(&state.config, &request, empty_actor_token_supplied);
     let client_claims = authenticate_client_if_present(&state, &request, mode)?;
     let dpop_binding = validate_dpop_header(&headers, &state, unix_now())?;
@@ -102,7 +103,6 @@ async fn token_inner(
     )
     .map_err(|err| map_subject_verify_error(&err))?;
 
-    let target = resolve_target_for_request(&request, &state)?;
     let scope = resolve_scope_for_request(&request, &state, &subject_claims, &target)?;
     let subject_sub = subject_claims
         .sub
@@ -152,9 +152,7 @@ async fn exchange_delegation(
         if client_authenticated {
             HttpError::invalid_request("actor_token required for delegation")
         } else {
-            HttpError::invalid_client(
-                "no client authentication: send a client_assertion or an actor_token",
-            )
+            HttpError::invalid_client_auth_failed("client auth required for this exchange")
         }
     })?;
     let actor_claims = verify_actor_token(&state, actor_token, &request.subject_token)?;
@@ -171,7 +169,7 @@ async fn exchange_delegation(
     let act = build_act(actor_claims.sub.clone(), prior_act);
     let actor_jti =
         actor_claims.jti.as_deref().filter(|value| !value.trim().is_empty()).ok_or_else(|| {
-            HttpError::invalid_client("actor_token jti must be a non-empty string")
+            HttpError::invalid_client_auth_failed("actor_token jti must be a non-empty string")
         })?;
     state
         .replay
@@ -234,14 +232,13 @@ async fn exchange_impersonation(
     exchange: VerifiedExchange,
 ) -> Result<(HeaderMap, Json<TokenResponse>), HttpError> {
     if request.actor_token.is_some() {
-        return Err(HttpError::invalid_client(
-            "impersonation requires client_assertion, not actor_token",
+        return Err(HttpError::invalid_client_auth_failed(
+            "impersonation requires client_assertion",
         ));
     }
-    let client_claims = exchange
-        .client_claims
-        .as_ref()
-        .ok_or_else(|| HttpError::invalid_client("impersonation requires client_assertion"))?;
+    let client_claims = exchange.client_claims.as_ref().ok_or_else(|| {
+        HttpError::invalid_client_auth_failed("impersonation requires client_assertion")
+    })?;
     let Some(policy_entry) = state.config.impersonation_policy.clients.get(&client_claims.sub)
     else {
         return Err(HttpError::invalid_request(format!(
@@ -442,7 +439,7 @@ fn verify_actor_token(
             key_binding_registry: Some(&key_binding_registry),
         },
     )
-    .map_err(|err| HttpError::invalid_client(err.message))
+    .map_err(|err| HttpError::invalid_client_auth_failed(err.message))
 }
 
 fn map_subject_verify_error(err: &VerifyError) -> HttpError {
