@@ -6,6 +6,8 @@ mod audit;
 mod client_auth;
 #[path = "exchange/dpop.rs"]
 mod dpop;
+#[path = "exchange/errors.rs"]
+mod errors;
 #[path = "exchange/gates.rs"]
 mod gates;
 #[path = "exchange/online.rs"]
@@ -20,6 +22,7 @@ use client_auth::{
     authenticate_client_if_present, key_binding_registry, record_client_assertion_replay,
 };
 use dpop::{record_dpop_replay, token_type_for_sender, validate_dpop_header};
+use errors::{map_replay_error, map_subject_verify_error};
 use gates::apply_common_gates;
 pub(crate) use online::{introspect, revoke};
 pub(crate) use policy::resolve_target_for_request;
@@ -348,35 +351,4 @@ fn verify_actor_token(
     }
 
     self_issued.map_err(|_| HttpError::invalid_request("actor_token is malformed or invalid"))
-}
-
-fn map_subject_verify_error(err: &VerifyError) -> HttpError {
-    // #216: RFC 8693 §2.2.1 — "if either the subject_token or actor_token are
-    // invalid for any reason … the value of the error parameter MUST be the
-    // invalid_request error code." A bad audience/issuer/lifetime/signature on the
-    // subject token is exactly "subject_token invalid", so all of these map to
-    // invalid_request (not invalid_grant, which §2.2.1 does not use here).
-    //
-    // #301: keep the public description stable and generic. Low-level compact-JWS,
-    // parser, claim, issuer, or audience details belong in server-side telemetry,
-    // not the OAuth response body.
-    match err.kind {
-        VerifyErrorKind::InvalidAudience
-        | VerifyErrorKind::InvalidIssuer
-        | VerifyErrorKind::InvalidLifetime
-        | VerifyErrorKind::InvalidToken
-        | VerifyErrorKind::InvalidClaims => {
-            HttpError::invalid_request("subject_token is malformed or invalid")
-        }
-        _ => HttpError::invalid_request("subject_token is malformed or invalid"),
-    }
-}
-
-fn map_replay_error(err: sts_replay::ReplayError) -> HttpError {
-    match err.kind {
-        ReplayErrorKind::InvalidRequest | ReplayErrorKind::ReplayDetected => {
-            HttpError::invalid_request(err.message)
-        }
-        ReplayErrorKind::StoreFull => HttpError::service_unavailable(err.message),
-    }
 }

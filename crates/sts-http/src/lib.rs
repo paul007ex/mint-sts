@@ -61,8 +61,7 @@ use sts_replay::{
 use sts_replay::{RedisReplayStore, RedisRevocationStore, RedisStateConfig, RedisTlsMaterial};
 use sts_verify::{
     AssertionClaims, AssertionIssuerPolicy, AssertionVerificationOptions, SubjectTokenClaims,
-    VerifyError, VerifyErrorKind, resolve_idp_jwks, verify_assertion_with_allowed_algs,
-    verify_subject_token,
+    VerifyError, resolve_idp_jwks, verify_assertion_with_allowed_algs, verify_subject_token,
 };
 use url::Url;
 
