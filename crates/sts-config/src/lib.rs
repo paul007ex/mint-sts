@@ -79,6 +79,11 @@ impl fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
+/// Normalize an issuer URL using the same safety rules as runtime config.
+pub fn normalize_issuer(value: &str) -> Result<String, ConfigError> {
+    helpers::validate_issuer(value, "issuer")
+}
+
 /// Exchange profile selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TokenExchangeMode {
