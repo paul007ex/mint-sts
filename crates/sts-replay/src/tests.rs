@@ -65,10 +65,11 @@ async fn in_memory_store_fails_closed_when_counter_lock_is_poisoned() {
 
 #[test]
 fn dpop_replay_key_is_bounded_and_namespaced() {
-    let key = dpop_replay_key("holder-thumbprint", &"x".repeat(4096));
+    let key = dpop_replay_key("https://sts.example", "holder-thumbprint", &"x".repeat(4096));
     assert!(key.starts_with("dpop:"));
     assert_eq!(key.len(), "dpop:".len() + 64);
-    assert_ne!(key, dpop_replay_key("holder-thumbprintx", ""));
+    assert_ne!(key, dpop_replay_key("https://sts.example", "holder-thumbprintx", ""));
+    assert_ne!(key, dpop_replay_key("https://sts-b.example", "holder-thumbprint", ""));
 }
 
 #[tokio::test]

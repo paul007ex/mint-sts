@@ -34,7 +34,7 @@ pub(super) async fn record_dpop_replay(
     state
         .replay
         .check_and_record(
-            &dpop_replay_key(&binding.jkt, &binding.jti),
+            &dpop_replay_key(&state.config.our_issuer, &binding.jkt, &binding.jti),
             binding.replay_expires_at,
             now,
         )

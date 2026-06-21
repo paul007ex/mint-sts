@@ -2181,6 +2181,39 @@ async fn contract_dpop_replay_is_shared_across_file_backed_replicas() -> TestRes
 }
 
 #[tokio::test]
+async fn contract_dpop_replay_namespace_includes_sts_issuer() -> TestResult {
+    let (mut issuer_a, subject_signer, actor_signer, _) = test_state();
+    let mut issuer_b = issuer_a.clone();
+    issuer_b.config.our_issuer = "https://sts-b.example".to_string();
+    let dir = unique_test_dir("dpop-issuer-scoped-replay");
+    issuer_a.replay =
+        Arc::new(ReplayPolicy::new(FileReplayStore::new(&dir, 64, 1).expect("issuer_a replay")));
+    issuer_b.replay =
+        Arc::new(ReplayPolicy::new(FileReplayStore::new(&dir, 64, 1).expect("issuer_b replay")));
+    let now = unix_now();
+    let dpop_jti = "dpop-issuer-scoped-replay";
+    let subject_token = signed_subject_token(&subject_signer, now);
+
+    for (state, actor_jti, issuer) in [
+        (issuer_a, "actor-dpop-issuer-a", "https://sts.example"),
+        (issuer_b, "actor-dpop-issuer-b", "https://sts-b.example"),
+    ] {
+        let actor_token = signed_assertion_for_audience(&actor_signer, now, actor_jti, 300, issuer);
+        let proof = dpop_proof(now, dpop_jti, "POST", &format!("{issuer}/token"))?;
+        let response = post_token_form_with_dpop_values(
+            state,
+            delegation_form(&subject_token, &actor_token),
+            &[&proof],
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK, "{issuer}");
+    }
+
+    let _ = std::fs::remove_dir_all(dir);
+    Ok(())
+}
+
+#[tokio::test]
 async fn contract_dpop_duplicate_or_malformed_header_is_invalid_dpop_proof() -> TestResult {
     let (state, _, _, _) = test_state();
     let body = serde_urlencoded::to_string([

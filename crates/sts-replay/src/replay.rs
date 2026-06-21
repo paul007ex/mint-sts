@@ -219,10 +219,15 @@ fn replay_filename(jti: &str) -> String {
 /// Build the bounded replay key for a DPoP proof.
 ///
 /// RFC 9449 makes the proof `jti` single-use per holder key. Hashing
-/// `jkt || NUL || jti` keeps the replay-store key fixed-size even though both
-/// values are caller-controlled.
-pub fn dpop_replay_key(jkt: &str, jti: &str) -> String {
+/// `issuer || NUL || jkt || NUL || jti` keeps the replay-store key fixed-size
+/// even though the values are caller-controlled, and prevents independent STS
+/// issuers from sharing one replay namespace by accident.
+pub fn dpop_replay_key(issuer: &str, jkt: &str, jti: &str) -> String {
     let mut hasher = Sha256::new();
+    hasher.update(b"sts-dpop-replay-v2");
+    hasher.update([0]);
+    hasher.update(issuer.as_bytes());
+    hasher.update([0]);
     hasher.update(jkt.as_bytes());
     hasher.update([0]);
     hasher.update(jti.as_bytes());
