@@ -8,11 +8,7 @@ workdir="$(mktemp -d "${TMPDIR:-/tmp}/qumint-sts-k8s-e2e.XXXXXX")"
 pf_pid=""
 
 cleanup() {
-  if [[ -n "$pf_pid" ]]; then
-    kill "$pf_pid" >/dev/null 2>&1 || true
-    wait "$pf_pid" 2>/dev/null || true
-    pf_pid=""
-  fi
+  stop_port_forward
   kind delete cluster --name "$cluster" >/dev/null 2>&1 || true
   rm -rf "$workdir"
 }
@@ -23,6 +19,103 @@ need() {
     echo "missing required command: $1" >&2
     exit 1
   }
+}
+
+jwks_kid() {
+  curl -fsS "$base/jwks" | python3 -c 'import json,sys; print(json.load(sys.stdin)["keys"][0]["kid"])'
+}
+
+assert_equal() {
+  local label="$1"
+  local expected="$2"
+  local actual="$3"
+  if [[ "$actual" != "$expected" ]]; then
+    echo "$label expected $expected; got $actual" >&2
+    return 1
+  fi
+}
+
+stop_port_forward() {
+  if [[ -n "$pf_pid" ]]; then
+    kill "$pf_pid" >/dev/null 2>&1 || true
+    wait "$pf_pid" 2>/dev/null || true
+    pf_pid=""
+  fi
+}
+
+start_port_forward() {
+  stop_port_forward
+  : >"$workdir/port-forward.log"
+  kubectl -n qumint-sts port-forward svc/qumint-sts "${port}:8888" >"$workdir/port-forward.log" 2>&1 &
+  pf_pid="$!"
+  for _ in {1..30}; do
+    if curl -fsS "http://127.0.0.1:${port}/livez" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "port-forward did not become ready; log follows" >&2
+  sed -n '1,80p' "$workdir/port-forward.log" >&2 || true
+  return 1
+}
+
+wait_for_jwks_kid() {
+  local expected="$1"
+  local kid=""
+  for _ in {1..60}; do
+    kid="$(jwks_kid 2>/dev/null || true)"
+    if [[ "$kid" == "$expected" ]]; then
+      echo "$kid"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "served JWKS kid did not become $expected; last kid=$kid" >&2
+  return 1
+}
+
+pod_name() {
+  kubectl -n qumint-sts get pods \
+    -l app.kubernetes.io/name=qumint-sts \
+    -o json |
+    python3 -c 'import json,sys
+items = json.load(sys.stdin)["items"]
+ready = [
+    p for p in items
+    if p["metadata"].get("deletionTimestamp") is None
+    and p.get("status", {}).get("phase") == "Running"
+    and any(c.get("type") == "Ready" and c.get("status") == "True" for c in p.get("status", {}).get("conditions", []))
+]
+if not ready:
+    raise SystemExit("no ready qumint-sts pod found")
+ready.sort(key=lambda p: p["metadata"].get("creationTimestamp", ""))
+print(ready[-1]["metadata"]["name"])'
+}
+
+mounted_signing_kid() {
+  local pod="$1"
+  local raw=""
+  raw="$(kubectl -n qumint-sts exec "$pod" -- sh -c 'cat /run/secrets/sts/obo_sts_private_key.json' 2>/dev/null || true)"
+  if [[ -z "$raw" ]]; then
+    return 1
+  fi
+  python3 -c 'import json,sys; print(json.load(sys.stdin)["kid"])' <<<"$raw"
+}
+
+wait_for_mounted_signing_kid() {
+  local expected="$1"
+  local pod="$2"
+  local kid=""
+  for _ in {1..90}; do
+    kid="$(mounted_signing_kid "$pod" || true)"
+    if [[ "$kid" == "$expected" ]]; then
+      echo "$kid"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "mounted signing kid did not become $expected; last kid=$kid" >&2
+  return 1
 }
 
 need docker
@@ -90,6 +183,7 @@ def sign_jwt(private, kid: str, claims: dict, typ: str = "JWT") -> str:
     return f"{signing_input}.{b64u(sig)}"
 
 sts_private, sts_private_jwk, sts_public_jwk = keypair("sts-key-1")
+_, rotated_sts_private_jwk, _ = keypair("sts-key-2")
 idp_private, _, idp_public_jwk = keypair("idp-key-1")
 actor_private, _, actor_public_jwk = keypair("chat-mcp-actor-key-1")
 client_private, _, client_public_jwk = keypair("chat-mcp-client-key-1")
@@ -147,6 +241,7 @@ subject2 = subject_token("subject-e2e-dpop-1")
 
 files = {
     "obo_sts_private_key.json": json.dumps(sts_private_jwk),
+    "obo_sts_private_key_rotated.json": json.dumps(rotated_sts_private_jwk),
     "actor_jwks.json": json.dumps({"keys": [actor_public_jwk]}),
     "client_jwks.json": json.dumps({"keys": [client_public_jwk]}),
     "idp_jwks.json": json.dumps({"keys": [idp_public_jwk]}),
@@ -318,20 +413,12 @@ fi
 echo "secret_revision_rollout=pass"
 kubectl -n qumint-sts get pods -o wide
 
-kubectl -n qumint-sts port-forward svc/qumint-sts "${port}:8888" >"$workdir/port-forward.log" 2>&1 &
-pf_pid="$!"
-for _ in {1..30}; do
-  if curl -fsS "http://127.0.0.1:${port}/livez" >/dev/null 2>&1; then
-    break
-  fi
-  sleep 1
-done
-
 base="http://127.0.0.1:${port}"
+start_port_forward
 echo "endpoint_check=livez status=$(curl -fsS -o /dev/null -w '%{http_code}' "$base/livez")"
 echo "endpoint_check=readyz status=$(curl -fsS -o /dev/null -w '%{http_code}' "$base/readyz")"
 echo "endpoint_check=metadata issuer=$(curl -fsS "$base/.well-known/oauth-authorization-server" | python3 -c 'import json,sys; print(json.load(sys.stdin)["issuer"])')"
-echo "endpoint_check=jwks kid=$(curl -fsS "$base/jwks" | python3 -c 'import json,sys; print(json.load(sys.stdin)["keys"][0]["kid"])')"
+echo "endpoint_check=jwks kid=$(jwks_kid)"
 
 token_response="$workdir/token-response.json"
 curl -fsS -X POST "$base/token" \
@@ -404,6 +491,41 @@ cargo run --quiet -p qumint-sts-cli -- exchange \
   --dpop-key-file "$workdir/dpop-private.jwk" \
   --jwks-url "$base/jwks" \
   --output redacted | sed -E 's/(dpop_holder_jkt_sha256_prefix=).*/\1<redacted>/'
+
+echo "secret_rotation=start"
+initial_pod="$(pod_name)"
+echo "secret_rotation.initial_pod=$initial_pod"
+initial_served_jwks_kid="$(jwks_kid)"
+initial_mounted_kid="$(mounted_signing_kid "$initial_pod")"
+assert_equal "initial served JWKS kid" "sts-key-1" "$initial_served_jwks_kid"
+assert_equal "initial mounted signing kid" "sts-key-1" "$initial_mounted_kid"
+echo "secret_rotation.initial_served_jwks_kid=$initial_served_jwks_kid"
+echo "secret_rotation.initial_mounted_kid=$initial_mounted_kid"
+
+kubectl -n qumint-sts create secret generic qumint-sts-secrets \
+  --from-file=obo_sts_private_key.json="$workdir/obo_sts_private_key_rotated.json" \
+  --from-file=actor_jwks.json="$workdir/actor_jwks.json" \
+  --from-file=client_jwks.json="$workdir/client_jwks.json" \
+  --from-file=idp_jwks.json="$workdir/idp_jwks.json" \
+  --dry-run=client -o yaml | kubectl replace -f - >/dev/null
+echo "secret_rotation.secret_only_patch=applied"
+mounted_after_secret_patch="$(wait_for_mounted_signing_kid "sts-key-2" "$initial_pod")"
+echo "secret_rotation.mounted_kid_after_secret_patch=$mounted_after_secret_patch"
+served_without_rollout="$(jwks_kid)"
+assert_equal "served JWKS kid without rollout" "sts-key-1" "$served_without_rollout"
+echo "secret_rotation.served_jwks_kid_without_rollout=$served_without_rollout"
+
+kubectl -n qumint-sts patch deploy qumint-sts \
+  -p '{"spec":{"template":{"metadata":{"annotations":{"qumint-sts.io/secret-revision":"e2e-signing-rotated"}}}}}' >/dev/null
+kubectl -n qumint-sts rollout status deploy/qumint-sts --timeout=120s
+start_port_forward
+rotated_pod="$(pod_name)"
+rotated_mounted_kid="$(mounted_signing_kid "$rotated_pod")"
+assert_equal "rotated mounted signing kid" "sts-key-2" "$rotated_mounted_kid"
+served_after_rollout="$(wait_for_jwks_kid "sts-key-2")"
+echo "secret_rotation.rotated_pod=$rotated_pod"
+echo "secret_rotation.rotated_mounted_kid=$rotated_mounted_kid"
+echo "secret_rotation.served_jwks_kid_after_rollout=$served_after_rollout"
 
 echo "logs_tail=begin"
 kubectl -n qumint-sts logs deploy/qumint-sts --tail=30 | sed -E 's/(access_token|subject_token|actor_token|client_assertion)=[^ ]+/\1=<redacted>/g'
