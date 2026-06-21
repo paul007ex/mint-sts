@@ -20,7 +20,7 @@ fn validate_actor_identity(
     actor_claims: &AssertionClaims,
 ) -> Result<(), HttpError> {
     if !state.config.actor_ids.contains(&actor_claims.sub) {
-        return Err(HttpError::invalid_client(format!(
+        return Err(HttpError::invalid_request(format!(
             "actor identity {:?} not permitted",
             actor_claims.sub
         )));
@@ -29,10 +29,10 @@ fn validate_actor_identity(
         return Ok(());
     }
     let Some(trusted) = state.config.trusted_actor_issuers.get(&actor_claims.iss) else {
-        return Err(HttpError::invalid_client("actor_token iss and sub must match"));
+        return Err(HttpError::invalid_request("actor_token iss and sub must match"));
     };
     if !trusted.allowed_actor_subjects.contains(&actor_claims.sub) {
-        return Err(HttpError::invalid_client(
+        return Err(HttpError::invalid_request(
             "actor identity not permitted for trusted actor issuer",
         ));
     }

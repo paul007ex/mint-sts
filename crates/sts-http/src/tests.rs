@@ -562,9 +562,9 @@ async fn bootstrap_defaults_to_mldsa_signer() -> TestResult {
     ])
     .map_err(|e| std::io::Error::other(e.to_string()))?;
     let rs256_response = post_token_form(state.clone(), rs256_body).await?;
-    assert_eq!(rs256_response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(rs256_response.status(), StatusCode::BAD_REQUEST);
     let rs256_body = read_json(rs256_response).await?;
-    assert_eq!(rs256_body["error"], "invalid_client");
+    assert_eq!(rs256_body["error"], "invalid_request");
     assert!(rs256_body.get("access_token").is_none());
 
     let wrong_actor_token = signed_mldsa_assertion_bound_to_subject(
@@ -585,9 +585,9 @@ async fn bootstrap_defaults_to_mldsa_signer() -> TestResult {
     ])
     .map_err(|e| std::io::Error::other(e.to_string()))?;
     let wrong_response = post_token_form(state.clone(), wrong_body).await?;
-    assert_eq!(wrong_response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(wrong_response.status(), StatusCode::BAD_REQUEST);
     let wrong_body = read_json(wrong_response).await?;
-    assert_eq!(wrong_body["error"], "invalid_client");
+    assert_eq!(wrong_body["error"], "invalid_request");
     assert!(wrong_body.get("access_token").is_none());
 
     let metadata_response = router(state.clone())
@@ -1538,10 +1538,10 @@ async fn token_route_rejects_trusted_gateway_actor_duplicate_kid_jwks() -> TestR
     .map_err(|e| std::io::Error::other(e.to_string()))?;
 
     let response = post_token_form(state, body).await?;
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await?;
-    assert_eq!(body["error"], "invalid_client");
-    assert_eq!(body["error_description"], "client authentication failed");
+    assert_eq!(body["error"], "invalid_request");
+    assert_eq!(body["error_description"], "actor_token is malformed or invalid");
     Ok(())
 }
 
@@ -1582,10 +1582,10 @@ async fn token_route_rejects_trusted_gateway_actor_subject_not_allowed() -> Test
     .map_err(|e| std::io::Error::other(e.to_string()))?;
 
     let response = post_token_form(state, body).await?;
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await?;
-    assert_eq!(body["error"], "invalid_client");
-    assert_eq!(body["error_description"], "client authentication failed");
+    assert_eq!(body["error"], "invalid_request");
+    assert_eq!(body["error_description"], "actor identity not permitted for trusted actor issuer");
     Ok(())
 }
 
@@ -1625,10 +1625,10 @@ async fn token_route_rejects_trusted_gateway_actor_assertion_wrong_kid() -> Test
     .map_err(|e| std::io::Error::other(e.to_string()))?;
 
     let response = post_token_form(state, body).await?;
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await?;
-    assert_eq!(body["error"], "invalid_client");
-    assert_eq!(body["error_description"], "client authentication failed");
+    assert_eq!(body["error"], "invalid_request");
+    assert_eq!(body["error_description"], "actor_token is malformed or invalid");
     Ok(())
 }
 
@@ -1804,11 +1804,11 @@ async fn token_route_rejects_actor_token_signed_by_cross_domain_client_key() -> 
     .map_err(|e| std::io::Error::other(e.to_string()))?;
 
     let response = post_token_form(state, body).await?;
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await?;
-    assert_eq!(body["error"], "invalid_client");
+    assert_eq!(body["error"], "invalid_request");
     let description = body["error_description"].as_str().unwrap_or("");
-    assert_eq!(description, "client authentication failed");
+    assert_eq!(description, "actor_token is malformed or invalid");
     Ok(())
 }
 

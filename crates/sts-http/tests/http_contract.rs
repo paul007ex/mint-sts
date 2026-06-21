@@ -1082,12 +1082,12 @@ async fn contract_actor_assertion_audience_uses_issuer_not_local_endpoint() -> T
     let rejected =
         post_token_form(state.clone(), delegation_form(&subject_token, &local_audience_actor)?)
             .await?;
-    assert_eq!(rejected.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
     let rejected_body = read_json(rejected).await?;
-    assert_eq!(rejected_body["error"], "invalid_client");
+    assert_eq!(rejected_body["error"], "invalid_request");
     assert_eq!(
         rejected_body["error_description"].as_str().unwrap_or(""),
-        "client authentication failed"
+        "actor_token is malformed or invalid"
     );
 
     let issuer_audience_actor = signed_assertion_for_audience(
@@ -1337,9 +1337,9 @@ async fn rfc_oauth21_empty_actor_token_fields_keep_both_mode_fail_closed() -> Te
         ("scope", "chat.read"),
     ])?;
     let response = post_token_form(state, malformed_actor).await?;
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await?;
-    assert_eq!(body["error"], "invalid_client");
+    assert_eq!(body["error"], "invalid_request");
     assert!(body.get("access_token").is_none());
     Ok(())
 }
@@ -3373,14 +3373,14 @@ async fn bug_150_actor_iss_not_in_actor_ids_is_rejected() -> TestResult {
     ])?;
 
     let response = post_token_form(state, body).await?;
-    // Must be 401 invalid_client — actor not in allowed ACTOR_IDS
+    // RFC 8693 §2.2.2: actor_token invalid or policy-unacceptable is invalid_request.
     assert_eq!(
         response.status(),
-        StatusCode::UNAUTHORIZED,
-        "actor with iss/sub not in ACTOR_IDS must be rejected with 401"
+        StatusCode::BAD_REQUEST,
+        "actor with iss/sub not in ACTOR_IDS must be rejected with 400"
     );
     let body = read_json(response).await?;
-    assert_eq!(body["error"], "invalid_client", "must be invalid_client for actor auth failure");
+    assert_eq!(body["error"], "invalid_request", "must be invalid_request for actor failure");
     Ok(())
 }
 

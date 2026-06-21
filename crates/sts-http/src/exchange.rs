@@ -225,7 +225,7 @@ async fn exchange_delegation(
     let act = build_act(actor_claims.sub.clone(), prior_act);
     let actor_jti =
         actor_claims.jti.as_deref().filter(|value| !value.trim().is_empty()).ok_or_else(|| {
-            HttpError::invalid_client_auth_failed("actor_token jti must be a non-empty string")
+            HttpError::invalid_request("actor_token jti must be a non-empty string")
         })?;
     state
         .replay
@@ -424,13 +424,13 @@ fn verify_actor_token(
             if trusted.allowed_actor_subjects.contains(&claims.sub) {
                 return Ok(claims);
             }
-            return Err(HttpError::invalid_client_auth_failed(
+            return Err(HttpError::invalid_request(
                 "actor identity not permitted for trusted actor issuer",
             ));
         }
     }
 
-    self_issued.map_err(|err| HttpError::invalid_client_auth_failed(err.message))
+    self_issued.map_err(|_| HttpError::invalid_request("actor_token is malformed or invalid"))
 }
 
 fn map_subject_verify_error(err: &VerifyError) -> HttpError {
