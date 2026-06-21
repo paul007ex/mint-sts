@@ -46,8 +46,11 @@ jobs:
             echo "LD_LIBRARY_PATH=$OPENSSL_INSTALL_DIR/lib64:$OPENSSL_INSTALL_DIR/lib:${LD_LIBRARY_PATH:-}"
           } >> "$GITHUB_ENV"
 
+      - name: Install supply-chain tooling
+        run: scripts/install_supply_chain_tools.sh
+
       - name: Secure Rust audit loop
-        run: python3 scripts/security_audit_loop.py
+        run: python3 scripts/security_audit_loop.py --strict-supply-chain
 
       - name: Workspace tests
         run: cargo test --workspace
