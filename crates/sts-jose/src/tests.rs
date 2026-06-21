@@ -1,5 +1,10 @@
 use super::*;
 
+use aws_lc_rs::{
+    encoding::{AsDer, Pkcs8V1Der},
+    signature::RsaKeyPair,
+};
+
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 fn test_signer() -> TestResult<RsaJoseSigner> {
