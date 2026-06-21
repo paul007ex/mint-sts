@@ -1,0 +1,214 @@
+use super::*;
+use std::collections::{BTreeMap, BTreeSet};
+use sts_config::{TargetPolicy, TargetPolicyEntry};
+use sts_core::{ACCESS_TOKEN_TYPE, ExchangeRequest, JWT_TOKEN_TYPE, TOKEN_EXCHANGE_GRANT_TYPE};
+
+fn target_policy() -> TargetPolicy {
+    let mut targets = BTreeMap::new();
+    targets.insert(
+        "api://target".to_string(),
+        TargetPolicyEntry {
+            allowed_scopes: ["read".to_string(), "write".to_string()].into_iter().collect(),
+            default_scopes: ["read".to_string()].into_iter().collect(),
+            allowed_actors: BTreeSet::new(),
+            allowed_clients: BTreeSet::new(),
+            accepted_token_signing_algs: BTreeSet::new(),
+            pqc_required: false,
+        },
+    );
+    TargetPolicy { targets }
+}
+
+fn valid_request() -> ExchangeRequest {
+    ExchangeRequest {
+        grant_type: TOKEN_EXCHANGE_GRANT_TYPE.to_string(),
+        subject_token: "subject.jwt".to_string(),
+        subject_token_type: ACCESS_TOKEN_TYPE.to_string(),
+        actor_token: Some("actor.jwt".to_string()),
+        actor_token_type: Some(JWT_TOKEN_TYPE.to_string()),
+        audience: Some("api://target".to_string()),
+        ..ExchangeRequest::default()
+    }
+}
+
+#[test]
+fn validate_request_params_accepts_supported_profile() {
+    assert_eq!(validate_request_params(&valid_request(), 128), Ok(()));
+}
+
+#[test]
+fn validate_request_params_rejects_missing_grant_type() {
+    let mut request = valid_request();
+    request.grant_type.clear();
+
+    let error = validate_request_params(&request, 128).expect_err("missing grant must fail");
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidRequest);
+    assert_eq!(error.description(), "grant_type is required");
+}
+
+#[test]
+fn validate_request_params_rejects_unsupported_grant_type() {
+    let mut request = valid_request();
+    request.grant_type = "client_credentials".to_string();
+
+    let error = validate_request_params(&request, 128).expect_err("unsupported grant must fail");
+    assert_eq!(error.kind(), ExchangeErrorKind::UnsupportedGrantType);
+    assert_eq!(
+        error.description(),
+        "grant_type must be urn:ietf:params:oauth:grant-type:token-exchange"
+    );
+}
+
+#[test]
+fn validate_request_params_rejects_missing_subject_fields() {
+    let mut request = valid_request();
+    request.subject_token.clear();
+
+    let error = validate_request_params(&request, 128).expect_err("subject token must fail");
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidRequest);
+    assert_eq!(error.description(), "subject_token and subject_token_type are required");
+}
+
+#[test]
+fn validate_request_params_rejects_actor_token_without_type() {
+    let mut request = valid_request();
+    request.actor_token_type = None;
+
+    let error = validate_request_params(&request, 128).expect_err("actor type must fail");
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidRequest);
+    assert_eq!(error.description(), "actor_token_type required when actor_token is present");
+}
+
+#[test]
+fn validate_request_params_rejects_actor_token_type_without_actor_token() {
+    let mut request = valid_request();
+    request.actor_token = None;
+
+    let error = validate_request_params(&request, 128).expect_err("split actor fields fail");
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidRequest);
+    assert_eq!(error.description(), "actor_token_type present without actor_token");
+}
+
+#[test]
+fn validate_request_params_rejects_unsupported_requested_token_type() {
+    let mut request = valid_request();
+    request.requested_token_type = Some(JWT_TOKEN_TYPE.to_string());
+
+    let error = validate_request_params(&request, 128).expect_err("requested type must fail");
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidRequest);
+    assert_eq!(
+        error.description(),
+        "unsupported requested_token_type urn:ietf:params:oauth:token-type:jwt"
+    );
+}
+
+#[test]
+fn effective_exchange_mode_dispatches_both_by_actor_shape() {
+    let delegation = valid_request();
+    assert_eq!(
+        effective_exchange_mode(ConfiguredExchangeMode::Both, &delegation, false),
+        EffectiveExchangeMode::Delegation
+    );
+
+    let mut impersonation = valid_request();
+    impersonation.actor_token = None;
+    impersonation.actor_token_type = None;
+    assert_eq!(
+        effective_exchange_mode(ConfiguredExchangeMode::Both, &impersonation, false),
+        EffectiveExchangeMode::Impersonation
+    );
+}
+
+#[test]
+fn effective_exchange_mode_keeps_empty_actor_token_in_delegation_path() {
+    let mut request = valid_request();
+    request.actor_token = None;
+    request.actor_token_type = None;
+
+    assert_eq!(
+        effective_exchange_mode(ConfiguredExchangeMode::Both, &request, true),
+        EffectiveExchangeMode::Delegation
+    );
+}
+
+#[test]
+fn resolve_target_for_request_rejects_unknown_target_as_invalid_target() {
+    let mut request = valid_request();
+    request.audience = Some("api://unknown".to_string());
+
+    let error = resolve_target_for_request(&request, &target_policy())
+        .expect_err("unknown target must fail");
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidTarget);
+    assert_eq!(error.description(), "requested target is unknown or not permitted");
+}
+
+#[test]
+fn resolve_scope_for_request_falls_back_to_default_scope() {
+    let mut request = valid_request();
+    request.scope = None;
+
+    let scope = resolve_scope_for_request(
+        &request,
+        &target_policy(),
+        Some("read write admin"),
+        None,
+        "api://target",
+        true,
+    );
+    assert_eq!(scope, Ok("read".to_string()));
+}
+
+#[test]
+fn resolve_scope_for_request_rejects_malformed_scp_claim() {
+    let request = valid_request();
+    let malformed_scp = serde_json::json!(["read", 42]);
+
+    let error = resolve_scope_for_request(
+        &request,
+        &target_policy(),
+        None,
+        Some(&malformed_scp),
+        "api://target",
+        true,
+    )
+    .expect_err("malformed scp must fail");
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidRequest);
+    assert_eq!(error.description(), "malformed scope claim");
+}
+
+#[test]
+fn signing_decision_for_target_records_explicit_non_pqc_fallback() {
+    let decision = signing_decision_for_target(
+        &target_policy(),
+        "api://target",
+        "RS256",
+        true,
+        &["ML-DSA-65".to_string()],
+        true,
+    );
+    assert_eq!(
+        decision,
+        Ok(SigningDecision {
+            alg: "RS256".to_string(),
+            pqc_fallback: true,
+            pqc_fallback_reason: Some("pqc_signer_not_selected"),
+        })
+    );
+}
+
+#[test]
+fn signing_decision_for_target_rejects_required_pqc_when_signer_is_classical() {
+    let mut policy = target_policy();
+    assert!(policy.targets.contains_key("api://target"));
+    if let Some(target) = policy.targets.get_mut("api://target") {
+        target.pqc_required = true;
+    }
+
+    let error = signing_decision_for_target(&policy, "api://target", "RS256", false, &[], false)
+        .expect_err("PQC-required target must reject RS256");
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidTarget);
+    assert_eq!(
+        error.description(),
+        "target requires PQC token signing but the runtime signer is non-PQC"
+    );
+}
