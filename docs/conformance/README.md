@@ -4,6 +4,12 @@ This directory contains comprehensive RFC-first conformance documentation for th
 
 ## Files
 
+### Executable Gates
+- **`rfc8693-token-exchange-matrix.csv`** — Issue #311 token-exchange edge/error matrix.
+  - Implemented rows must name a real Rust test and command.
+  - Unsupported, out-of-scope, and external-evidence rows must carry rationale.
+  - Guarded by `python3 scripts/check_rfc8693_matrix.py`, which is also wired into `python3 scripts/security_audit_loop.py`.
+
 ### Conformance Reports (XLSX)
 - **`rfc-8693-9449-7523-conformance.xlsx`** — Master conformance matrix
   - 36+ RFC requirements mapped to code evidence
