@@ -82,30 +82,59 @@ impl ExchangePlanner {
         subject_scope: SubjectScope<'_>,
         empty_actor_token_supplied: bool,
     ) -> Result<ExchangePlan, ExchangeError> {
-        validate_request_params(request, self.config.max_token_len)?;
-        let target = resolve_target_for_request(request, &self.config.target_policy)?;
-        let mode = effective_exchange_mode(
+        self.validate_request(request)?;
+        let target = self.resolve_target(request)?;
+        let mode = self.effective_mode(request, empty_actor_token_supplied);
+        let scope = self.resolve_scope(request, subject_scope, &target)?;
+        let signing_decision = self.signing_decision(&target)?;
+        Ok(ExchangePlan { mode, target, scope, signing_decision })
+    }
+
+    pub fn validate_request(&self, request: &ExchangeRequest) -> Result<(), ExchangeError> {
+        validate_request_params(request, self.config.max_token_len)
+    }
+
+    pub fn effective_mode(
+        &self,
+        request: &ExchangeRequest,
+        empty_actor_token_supplied: bool,
+    ) -> EffectiveExchangeMode {
+        effective_exchange_mode(
             self.config.token_exchange_mode,
             request,
             empty_actor_token_supplied,
-        );
-        let scope = resolve_scope_for_request(
+        )
+    }
+
+    pub fn resolve_target(&self, request: &ExchangeRequest) -> Result<String, ExchangeError> {
+        resolve_target_for_request(request, &self.config.target_policy)
+    }
+
+    pub fn resolve_scope(
+        &self,
+        request: &ExchangeRequest,
+        subject_scope: SubjectScope<'_>,
+        target: &str,
+    ) -> Result<String, ExchangeError> {
+        resolve_scope_for_request(
             request,
             &self.config.target_policy,
             subject_scope.scope,
             subject_scope.scp,
-            &target,
+            target,
             self.config.subject_scope_bound_required,
-        )?;
-        let signing_decision = signing_decision_for_target(
+        )
+    }
+
+    pub fn signing_decision(&self, target: &str) -> Result<SigningDecision, ExchangeError> {
+        signing_decision_for_target(
             &self.config.target_policy,
-            &target,
+            target,
             &self.config.signer_alg,
             self.config.pqc_preferred,
             &self.config.pqc_preferred_algs,
             self.config.allow_non_pqc,
-        )?;
-        Ok(ExchangePlan { mode, target, scope, signing_decision })
+        )
     }
 }
 

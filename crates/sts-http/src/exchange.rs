@@ -14,8 +14,6 @@ mod errors;
 mod gates;
 #[path = "exchange/online.rs"]
 mod online;
-#[path = "exchange/policy.rs"]
-mod policy;
 #[path = "exchange/response.rs"]
 mod response;
 #[path = "exchange/token_lifecycle.rs"]
@@ -28,8 +26,6 @@ use dpop::{record_dpop_replay, validate_dpop_header};
 use errors::{map_replay_error, map_subject_verify_error};
 use gates::apply_common_gates;
 pub(crate) use online::{introspect, revoke};
-pub(crate) use policy::resolve_target_for_request;
-use policy::{resolve_scope_for_request, signing_decision_for_target};
 use response::sign_token_response;
 
 pub(crate) async fn token(
@@ -72,14 +68,11 @@ async fn token_inner(
     let form = parse_token_form(&headers, &body)?;
     let empty_actor_token_supplied = form.empty_actor_token_supplied;
     let request = form.into_exchange_request();
-    validate_request_params(&request, state.config.max_token_len)?;
-    let target = resolve_target_for_request(&request, &state)?;
+    let planner = state.exchange_planner().map_err(HttpError::from)?;
+    planner.validate_request(&request).map_err(HttpError::from)?;
+    let target = planner.resolve_target(&request).map_err(HttpError::from)?;
     audit_context.target = Some(target.clone());
-    let mode = effective_exchange_mode(
-        configured_exchange_mode(state.config.token_exchange_mode),
-        &request,
-        empty_actor_token_supplied,
-    );
+    let mode = planner.effective_mode(&request, empty_actor_token_supplied);
     audit_context.mode = mode.label();
     let client_claims = authenticate_client_if_present(&state, &request, mode)?;
     audit_context.client_id = client_claims.as_ref().map(|claims| claims.sub.clone());
@@ -97,7 +90,16 @@ async fn token_inner(
     )
     .map_err(|err| map_subject_verify_error(&err))?;
 
-    let scope = resolve_scope_for_request(&request, &state, &subject_claims, &target)?;
+    let scope = planner
+        .resolve_scope(
+            &request,
+            SubjectScope {
+                scope: subject_claims.scope.as_deref(),
+                scp: subject_claims.scp.as_ref(),
+            },
+            &target,
+        )
+        .map_err(HttpError::from)?;
     audit_context.scope = Some(scope.clone());
     let subject_sub = subject_claims
         .sub
@@ -145,7 +147,8 @@ async fn exchange_delegation(
     audit_context.client_id =
         Some(delegation_client_id(authenticated_client_sub, actor_claims.sub.as_str()));
     apply_common_gates(&state, &exchange, &actor_claims, EffectiveExchangeMode::Delegation)?;
-    let signing_decision = signing_decision_for_target(&state, &exchange.target)?;
+    let signing_decision =
+        state.exchange_planner().map_err(HttpError::from)?.signing_decision(&exchange.target)?;
 
     let now = unix_now();
     let exp = issued_token_exp(
@@ -231,7 +234,8 @@ async fn exchange_impersonation(
     )
     .map_err(HttpError::from)?;
     apply_common_gates(&state, &exchange, client_claims, EffectiveExchangeMode::Impersonation)?;
-    let signing_decision = signing_decision_for_target(&state, &exchange.target)?;
+    let signing_decision =
+        state.exchange_planner().map_err(HttpError::from)?.signing_decision(&exchange.target)?;
 
     let now = unix_now();
     let exp = issued_token_exp(

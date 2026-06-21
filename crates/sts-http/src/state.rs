@@ -123,6 +123,10 @@ impl HttpState {
         let path = parsed.path().trim_end_matches('/');
         (!path.is_empty()).then(|| path.to_string())
     }
+
+    pub(crate) fn exchange_planner(&self) -> Result<ExchangePlanner, ExchangeError> {
+        ExchangePlanner::from_runtime_config(&self.config, self.signer.alg())
+    }
 }
 
 pub(crate) struct VerifiedExchange {

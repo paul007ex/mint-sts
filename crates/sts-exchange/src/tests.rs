@@ -159,6 +159,26 @@ fn resolve_target_for_request_rejects_unknown_target_as_invalid_target() {
     assert_eq!(error.description(), "requested target is unknown or not permitted");
 }
 
+// #161: RFC 8693 §2.2.2 groups `resource` and `audience` as one category of
+// target-service parameter and assigns the `invalid_target` error code to both.
+#[test]
+fn resolve_target_for_request_rejects_empty_audience_as_invalid_target() {
+    let request = ExchangeRequest { audience: Some(String::new()), ..valid_request() };
+
+    let error = resolve_target_for_request(&request, &target_policy())
+        .expect_err("empty audience must be rejected");
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidTarget);
+}
+
+#[test]
+fn resolve_target_for_request_rejects_empty_resource_as_invalid_target() {
+    let request = ExchangeRequest { resource: Some(String::new()), ..valid_request() };
+
+    let error = resolve_target_for_request(&request, &target_policy())
+        .expect_err("empty resource must be rejected");
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidTarget);
+}
+
 #[test]
 fn resolve_scope_for_request_falls_back_to_default_scope() {
     let mut request = valid_request();

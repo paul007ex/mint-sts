@@ -1,4 +1,3 @@
-use super::exchange::resolve_target_for_request;
 use super::*;
 use aws_lc_rs::{
     encoding::{AsDer, Pkcs8V1Der},
@@ -1894,32 +1893,5 @@ async fn token_route_rejects_missing_actor_token() -> TestResult {
     );
     let body = read_json(response).await?;
     assert_eq!(body["error"], "invalid_client");
-    Ok(())
-}
-
-// #161: RFC 8693 §2.2.2 groups `resource` and `audience` as one category of
-// target-service parameter and assigns the `invalid_target` error code to both.
-// An explicitly empty `audience` (reachable via a programmatic/JSON ExchangeRequest;
-// form input maps "" -> None) previously returned `invalid_request`, while an
-// empty `resource` correctly returned `invalid_target`. Harmonize the two so the
-// same empty-target condition yields the same OAuth error code.
-#[tokio::test]
-async fn rfc8693_empty_audience_returns_invalid_target() -> TestResult {
-    let (state, _subj, _actor, _client) = test_state()?;
-    let request = ExchangeRequest { audience: Some(String::new()), ..ExchangeRequest::default() };
-    let err =
-        resolve_target_for_request(&request, &state).expect_err("empty audience must be rejected");
-    assert_eq!(err.error, Some("invalid_target"));
-    Ok(())
-}
-
-#[tokio::test]
-async fn rfc8693_empty_resource_returns_invalid_target() -> TestResult {
-    // Regression guard: the already-correct empty-resource path stays invalid_target.
-    let (state, _subj, _actor, _client) = test_state()?;
-    let request = ExchangeRequest { resource: Some(String::new()), ..ExchangeRequest::default() };
-    let err =
-        resolve_target_for_request(&request, &state).expect_err("empty resource must be rejected");
-    assert_eq!(err.error, Some("invalid_target"));
     Ok(())
 }
