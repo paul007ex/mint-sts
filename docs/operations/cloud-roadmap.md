@@ -9,9 +9,9 @@ deployment features.
 | --- | --- | --- | --- |
 | #43 KMS/HSM signer and key custody | Roadmap | File-backed RSA private JWK signer; experimental PQC feature gate is separate. | Provider SPI or concrete provider, public-key-only JWKS publication, no local fallback, tests for success/failure/rotation. |
 | #261 shared state contract | Defined | `docs/architecture/shared-replay-backend.md` defines the backend-independent replay and revocation contract, including fail-closed behavior, privacy-safe keying, TTL rules, and readiness requirements. | Redis/Valkey implementation proves the contract across two logical replicas (#262). |
-| #44 shared replay backend | Partially implemented | Memory replay remains correct only for single-process/local operation; file-backed replay is available with `STS_REPLAY_BACKEND=file` and `STS_REPLAY_DIR` on shared POSIX/RWX storage. | Production reference deployment requires a shared backend with fail-closed outage behavior and two-logical-replica replay tests. |
-| #88 shared revocation backend | Partially implemented | Memory revocation remains correct only for single-process/local operation; file-backed revocation is available with `STS_REVOCATION_BACKEND=file` and `STS_REVOCATION_DIR` on shared POSIX/RWX storage. | Production reference deployment requires shared revocation with fail-closed outage behavior and fleet-wide revoke/introspect tests. |
-| #262 Redis/Valkey shared state | Roadmap | No networked shared-state backend is shipped. | Redis-protocol replay and revocation backend, readiness gating, no memory fallback, secret-backed credentials, and cross-replica proof. |
+| #44 shared replay backend | Implemented for memory, file, and feature-gated Redis/Valkey | Memory replay remains correct only for single-process/local operation; file-backed replay is available with `STS_REPLAY_BACKEND=file` and `STS_REPLAY_DIR` on shared POSIX/RWX storage; Redis/Valkey replay is available only in binaries built with `redis-state`. | Production proof still requires a managed/TLS Redis or Valkey endpoint for the target environment. |
+| #88 shared revocation backend | Implemented for memory, file, and feature-gated Redis/Valkey | Memory revocation remains correct only for single-process/local operation; file-backed revocation is available with `STS_REVOCATION_BACKEND=file` and `STS_REVOCATION_DIR`; Redis/Valkey revocation is available only in binaries built with `redis-state`. | Production proof still requires a managed/TLS Redis or Valkey endpoint for the target environment. |
+| #262 Redis/Valkey shared state | Implemented, feature-gated | Redis-protocol replay and revocation backend, readiness gating, fail-closed startup for lightweight binaries, secret-backed credentials, and cross-replica proof are implemented. | Live TLS/credentialed managed Redis or Valkey proof remains tracked separately. |
 | #42 Helm or Terraform reference deployment | Roadmap | Local Docker build and local smoke script. | Minimal deploy reference with mounted config/secrets, health guidance, TLS/ingress notes, and render/lint/smoke validation. |
 
 ## Dependency Order
@@ -28,6 +28,8 @@ deployment features.
 - The default memory replay/revocation caches do not protect across independent replicas.
 - File-backed replay/revocation requires shared POSIX/RWX storage and durability
   hardening before it is a production HA claim.
-- Redis/Valkey shared state is not shipped until #262 lands with readiness and
-  cross-replica replay/revocation proof.
+- Redis/Valkey shared state is shipped only in `redis-state` builds. The default
+  lightweight binary and image intentionally omit Redis/Valkey dependencies.
+- Managed/TLS Redis or Valkey endpoint proof remains separate from local
+  plaintext disposable Redis validation.
 - The current signer loads local private key material; it is not a KMS/HSM custody path.

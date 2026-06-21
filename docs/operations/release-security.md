@@ -15,6 +15,30 @@ by GitHub artifact attestations in the release workflow.
 | Docker image | Local build path only | `docker build` and `scripts/docker_smoke.sh`. No GHCR publication claim. |
 | crates.io packages | Out of scope | Workspace crates are `publish = false`. |
 
+## Release Readiness Gate
+
+The release-candidate source of truth is the timestamped evidence bundle created
+by:
+
+```bash
+python3 scripts/release_readiness_gate.py --mode local
+```
+
+For release-candidate decisions, use release mode and attach the external proof
+that the script cannot manufacture locally:
+
+```bash
+python3 scripts/release_readiness_gate.py --mode release \
+  --terraform-plan-evidence ./evidence/terraform-plan.md \
+  --kubernetes-e2e-evidence ./evidence/kubernetes-e2e.md \
+  --real-tenant-evidence ./evidence/real-tenant-sts.md
+```
+
+The generated report records git SHA, dirty-worktree state, tool versions,
+command logs, pass/fail/skipped gates, and artifact paths. Release mode fails
+closed if a release-required gate is missing or skipped. Local mode may skip
+external-system proof, but the report marks those skips as not release-ready.
+
 ## Release Trust Artifacts
 
 | Requirement | Current implementation | Validation |

@@ -114,8 +114,25 @@ Rollback a deployment when any of these are true:
 
 ## Release/Deploy Checklist
 
+Use the release-readiness gate as the release-candidate evidence bundle:
+
 ```bash
-cargo fmt --check
+python3 scripts/release_readiness_gate.py --mode local
+python3 scripts/release_readiness_gate.py --mode release \
+  --terraform-plan-evidence ./evidence/terraform-plan.md \
+  --kubernetes-e2e-evidence ./evidence/kubernetes-e2e.md \
+  --real-tenant-evidence ./evidence/real-tenant-sts.md
+```
+
+The gate writes timestamped JSON and Markdown reports under `dist/readiness/`.
+Release mode fails closed on missing release-required evidence. Local mode may
+skip external-system proof, but skipped release-required gates are not
+release-ready evidence.
+
+The gate runs or records these underlying checks:
+
+```bash
+cargo fmt --all --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 python3 scripts/security_audit_loop.py
@@ -124,6 +141,12 @@ shasum -a 256 -c dist/SHA256SUMS
 docker build -t qumint-sts:local .
 docker build --build-arg CARGO_FEATURES=redis-state -t qumint-sts:ha-local .
 scripts/docker_smoke.sh qumint-sts:local
+terraform -chdir=deploy/terraform/kubernetes fmt -check
+terraform -chdir=deploy/terraform/kubernetes init -backend=false
+terraform -chdir=deploy/terraform/kubernetes validate
+cargo test -p sts-http --test k8s_manifest_lint
 ```
 
-Supply-chain signing, SBOMs, and provenance are tracked in #46.
+Supply-chain signing, SBOMs, and provenance are tracked in #46. The readiness
+report is the release-candidate summary; the command logs and external evidence
+files are the supporting detail.

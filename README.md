@@ -369,17 +369,45 @@ inherit `publish = false`; crates.io publication is intentionally out of scope
 until the internal crate graph, package names, and public API stability are ready
 for an explicit publishing milestone.
 
-Release validation currently uses:
+Use the readiness gate as the release-candidate source of truth:
 
 ```bash
-cargo fmt --check
+python3 scripts/release_readiness_gate.py --mode local
+```
+
+Local mode writes timestamped JSON and Markdown evidence to `dist/readiness/`.
+It may skip gates that require external systems, but skipped release-required
+gates are explicitly marked as not release-ready.
+
+Release mode fails closed unless the local gates pass and external evidence is
+provided for real deployment inputs, real-cluster Kubernetes e2e, and real-tenant
+STS acceptance:
+
+```bash
+python3 scripts/release_readiness_gate.py --mode release \
+  --terraform-plan-evidence ./evidence/terraform-plan.md \
+  --kubernetes-e2e-evidence ./evidence/kubernetes-e2e.md \
+  --real-tenant-evidence ./evidence/real-tenant-sts.md
+```
+
+The gate records the exact git SHA, dirty-worktree state, tool versions,
+commands, pass/fail/skipped statuses, logs, and artifact paths. Its local command
+set includes:
+
+```bash
+cargo fmt --all --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
+python3 scripts/security_audit_loop.py
 scripts/package_release.sh
 shasum -a 256 -c dist/SHA256SUMS
 docker build -t qumint-sts:local .
 docker build --build-arg CARGO_FEATURES=redis-state -t qumint-sts:ha-local .
 scripts/docker_smoke.sh qumint-sts:local
+terraform -chdir=deploy/terraform/kubernetes fmt -check
+terraform -chdir=deploy/terraform/kubernetes init -backend=false
+terraform -chdir=deploy/terraform/kubernetes validate
+cargo test -p sts-http --test k8s_manifest_lint
 ```
 
 GitHub tag source archives, hosted release archives attached by successful
