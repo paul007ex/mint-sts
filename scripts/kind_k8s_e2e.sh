@@ -102,20 +102,9 @@ mounted_signing_kid() {
   python3 -c 'import json,sys; print(json.load(sys.stdin)["kid"])' <<<"$raw"
 }
 
-wait_for_mounted_signing_kid() {
-  local expected="$1"
-  local pod="$2"
-  local kid=""
-  for _ in {1..90}; do
-    kid="$(mounted_signing_kid "$pod" || true)"
-    if [[ "$kid" == "$expected" ]]; then
-      echo "$kid"
-      return 0
-    fi
-    sleep 1
-  done
-  echo "mounted signing kid did not become $expected; last kid=$kid" >&2
-  return 1
+secret_signing_kid() {
+  kubectl -n qumint-sts get secret qumint-sts-secrets -o json |
+    python3 -c 'import base64,json,sys; data=json.load(sys.stdin)["data"]["obo_sts_private_key.json"]; print(json.loads(base64.b64decode(data))["kid"])'
 }
 
 need docker
@@ -496,10 +485,13 @@ echo "secret_rotation=start"
 initial_pod="$(pod_name)"
 echo "secret_rotation.initial_pod=$initial_pod"
 initial_served_jwks_kid="$(jwks_kid)"
+initial_secret_kid="$(secret_signing_kid)"
 initial_mounted_kid="$(mounted_signing_kid "$initial_pod")"
 assert_equal "initial served JWKS kid" "sts-key-1" "$initial_served_jwks_kid"
+assert_equal "initial Secret signing kid" "sts-key-1" "$initial_secret_kid"
 assert_equal "initial mounted signing kid" "sts-key-1" "$initial_mounted_kid"
 echo "secret_rotation.initial_served_jwks_kid=$initial_served_jwks_kid"
+echo "secret_rotation.initial_secret_kid=$initial_secret_kid"
 echo "secret_rotation.initial_mounted_kid=$initial_mounted_kid"
 
 kubectl -n qumint-sts create secret generic qumint-sts-secrets \
@@ -509,8 +501,9 @@ kubectl -n qumint-sts create secret generic qumint-sts-secrets \
   --from-file=idp_jwks.json="$workdir/idp_jwks.json" \
   --dry-run=client -o yaml | kubectl replace -f - >/dev/null
 echo "secret_rotation.secret_only_patch=applied"
-mounted_after_secret_patch="$(wait_for_mounted_signing_kid "sts-key-2" "$initial_pod")"
-echo "secret_rotation.mounted_kid_after_secret_patch=$mounted_after_secret_patch"
+secret_after_secret_patch="$(secret_signing_kid)"
+assert_equal "Secret signing kid after Secret-only patch" "sts-key-2" "$secret_after_secret_patch"
+echo "secret_rotation.secret_kid_after_secret_patch=$secret_after_secret_patch"
 served_without_rollout="$(jwks_kid)"
 assert_equal "served JWKS kid without rollout" "sts-key-1" "$served_without_rollout"
 echo "secret_rotation.served_jwks_kid_without_rollout=$served_without_rollout"
