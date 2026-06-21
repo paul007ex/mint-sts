@@ -3343,6 +3343,25 @@ async fn rfc8693_invalid_subject_token_audience_returns_invalid_request() -> Tes
 }
 
 #[tokio::test]
+async fn rfc8693_malformed_subject_token_error_is_generic() -> TestResult {
+    let (state, _subject_signer, actor_signer, _client_signer) = test_state()?;
+    let now = unix_now();
+    let actor_token = signed_assertion(&actor_signer, now, "actor-301-malformed-subject")?;
+
+    let response = post_token_form(state, delegation_form("not.a.jwt", &actor_token)?).await?;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let response_body = read_json(response).await?;
+    assert_eq!(response_body["error"], "invalid_request");
+    assert_eq!(response_body["error_description"], "subject_token is malformed or invalid");
+    let description =
+        response_body["error_description"].as_str().into_test_result("error_description")?;
+    assert!(!description.contains("compact JWS"));
+    assert!(!description.contains("header encoding"));
+    assert!(!description.contains("Invalid last symbol"));
+    Ok(())
+}
+
+#[tokio::test]
 async fn rfc8693_expired_subject_token_returns_invalid_request() -> TestResult {
     let (state, subject_signer, actor_signer, _client_signer) = test_state()?;
     let now = unix_now();

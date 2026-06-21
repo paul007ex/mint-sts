@@ -531,13 +531,19 @@ fn map_subject_verify_error(err: &VerifyError) -> HttpError {
     // invalid_request error code." A bad audience/issuer/lifetime/signature on the
     // subject token is exactly "subject_token invalid", so all of these map to
     // invalid_request (not invalid_grant, which §2.2.1 does not use here).
+    //
+    // #301: keep the public description stable and generic. Low-level compact-JWS,
+    // parser, claim, issuer, or audience details belong in server-side telemetry,
+    // not the OAuth response body.
     match err.kind {
         VerifyErrorKind::InvalidAudience
         | VerifyErrorKind::InvalidIssuer
         | VerifyErrorKind::InvalidLifetime
         | VerifyErrorKind::InvalidToken
-        | VerifyErrorKind::InvalidClaims => HttpError::invalid_request(err.message.clone()),
-        _ => HttpError::invalid_request(err.message.clone()),
+        | VerifyErrorKind::InvalidClaims => {
+            HttpError::invalid_request("subject_token is malformed or invalid")
+        }
+        _ => HttpError::invalid_request("subject_token is malformed or invalid"),
     }
 }
 
