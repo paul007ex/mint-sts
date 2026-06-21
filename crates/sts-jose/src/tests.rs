@@ -279,6 +279,22 @@ fn jwks_verifier_returns_selected_kid_with_claims() -> TestResult {
 }
 
 #[test]
+fn jwks_verifier_rejects_duplicate_kid_before_signature_selection() -> TestResult {
+    let legitimate = test_signer()?;
+    let duplicate = RsaJoseSigner::generate_for_tests("kid-1")?;
+    let token = duplicate.sign_claims(&claims())?;
+    let jwks = JwksDocument::new(vec![
+        duplicate.public_jwks().keys[0].clone(),
+        legitimate.public_jwks().keys[0].clone(),
+    ]);
+
+    let err = verify_claims_against_jwks::<MintedClaims>(&token, &jwks).unwrap_err();
+    assert_eq!(err.kind, JoseErrorKind::VerificationFailed);
+    assert!(err.message.contains("multiple JWKs found for kid kid-1"));
+    Ok(())
+}
+
+#[test]
 fn signature_only_verifier_ignores_expiration() -> TestResult {
     let signer = test_signer()?;
     let mut minted = claims();

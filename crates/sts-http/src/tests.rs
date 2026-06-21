@@ -1501,6 +1501,51 @@ async fn token_route_accepts_trusted_gateway_issued_actor_assertion() -> TestRes
 }
 
 #[tokio::test]
+async fn token_route_rejects_trusted_gateway_actor_duplicate_kid_jwks() -> TestResult {
+    let (mut state, subject_signer, _, _) = test_state()?;
+    let gateway_signer = signer(71, "agentgateway-key-1")?;
+    let attacker_signer = signer(72, "agentgateway-key-1")?;
+    let gateway_issuer = "https://agentgateway.example.com/actors";
+    enable_trusted_gateway_actor_issuer(
+        &mut state,
+        &gateway_signer,
+        gateway_issuer,
+        &["chat-mcp"],
+        &["agentgateway-key-1"],
+    );
+    state.actor_jwks.keys.insert(0, attacker_signer.public_jwks().keys[0].clone());
+    let now = unix_now();
+    let subject_token = signed_subject_token(&subject_signer, now)?;
+    let actor_token = signed_gateway_actor_assertion(
+        &attacker_signer,
+        now,
+        "gateway-actor-jti-duplicate-kid",
+        gateway_issuer,
+        "chat-mcp",
+        "https://sts.example",
+        &subject_token,
+    )?;
+
+    let body = serde_urlencoded::to_string([
+        ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
+        ("subject_token", subject_token.as_str()),
+        ("subject_token_type", ACCESS_TOKEN_TYPE),
+        ("actor_token", actor_token.as_str()),
+        ("actor_token_type", JWT_TOKEN_TYPE),
+        ("audience", "api://chat-mcp"),
+        ("scope", "chat.read"),
+    ])
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
+
+    let response = post_token_form(state, body).await?;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let body = read_json(response).await?;
+    assert_eq!(body["error"], "invalid_client");
+    assert_eq!(body["error_description"], "client authentication failed");
+    Ok(())
+}
+
+#[tokio::test]
 async fn token_route_rejects_trusted_gateway_actor_subject_not_allowed() -> TestResult {
     let (mut state, subject_signer, _, _) = test_state()?;
     state.config.actor_ids.insert("servicenow-mcp".to_string());

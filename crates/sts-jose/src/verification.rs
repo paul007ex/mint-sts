@@ -118,9 +118,7 @@ fn verify_claims_against_jwks_inner<T: DeserializeOwned>(
     let kid = header.kid.as_deref().ok_or_else(|| {
         JoseError::new(JoseErrorKind::InvalidCompactJws, "compact JWS header missing kid")
     })?;
-    let jwk = jwks.keys.iter().find(|key| key.kid == kid).ok_or_else(|| {
-        JoseError::new(JoseErrorKind::VerificationFailed, format!("no JWK found for kid {kid}"))
-    })?;
+    let jwk = unique_jwk_for_kid(jwks, kid)?;
     let claims = match header.alg.as_str() {
         "RS256" => verify_rs256_claims_against_jwk(token, jwk)?,
         alg if MlDsaAlgorithm::from_jose_alg(alg).is_some() => {
@@ -135,6 +133,20 @@ fn verify_claims_against_jwks_inner<T: DeserializeOwned>(
     };
 
     Ok(VerifiedJws { claims, alg: header.alg, kid: kid.to_string(), typ: header.typ })
+}
+
+fn unique_jwk_for_kid<'a>(jwks: &'a JwksDocument, kid: &str) -> Result<&'a PublicJwk, JoseError> {
+    let mut matches = jwks.keys.iter().filter(|key| key.kid == kid);
+    let jwk = matches.next().ok_or_else(|| {
+        JoseError::new(JoseErrorKind::VerificationFailed, format!("no JWK found for kid {kid}"))
+    })?;
+    if matches.next().is_some() {
+        return Err(JoseError::new(
+            JoseErrorKind::VerificationFailed,
+            format!("multiple JWKs found for kid {kid}"),
+        ));
+    }
+    Ok(jwk)
 }
 
 fn verify_rs256_claims_against_jwk<T: DeserializeOwned>(
