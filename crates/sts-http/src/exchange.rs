@@ -100,6 +100,7 @@ async fn token_inner(
             &target,
         )
         .map_err(HttpError::from)?;
+    let signing_decision = planner.signing_decision(&target).map_err(HttpError::from)?;
     audit_context.scope = Some(scope.clone());
     let subject_sub = subject_claims
         .sub
@@ -112,6 +113,7 @@ async fn token_inner(
         subject_sub,
         target,
         scope,
+        signing_decision,
         client_claims,
         dpop_binding,
     };
@@ -147,8 +149,6 @@ async fn exchange_delegation(
     audit_context.client_id =
         Some(delegation_client_id(authenticated_client_sub, actor_claims.sub.as_str()));
     apply_common_gates(&state, &exchange, &actor_claims, EffectiveExchangeMode::Delegation)?;
-    let signing_decision =
-        state.exchange_planner().map_err(HttpError::from)?.signing_decision(&exchange.target)?;
 
     let now = unix_now();
     let prior_act = exchange.subject_claims.act.as_ref().map(act_claim_from_value).transpose()?;
@@ -175,7 +175,7 @@ async fn exchange_delegation(
         scoped_token_ttl: state.config.scoped_token_ttl,
         issued_jti: new_jti(),
         cnf_jkt: exchange.dpop_binding.as_ref().map(|binding| binding.jkt.clone()),
-        signing_decision,
+        signing_decision: exchange.signing_decision,
     })
     .map_err(HttpError::from)?;
     record_replay_records(&state, &plan.replay_records, now).await?;
@@ -212,8 +212,6 @@ async fn exchange_impersonation(
     )
     .map_err(HttpError::from)?;
     apply_common_gates(&state, &exchange, client_claims, EffectiveExchangeMode::Impersonation)?;
-    let signing_decision =
-        state.exchange_planner().map_err(HttpError::from)?.signing_decision(&exchange.target)?;
 
     let now = unix_now();
     let plan = impersonation_issuance_plan(ImpersonationIssuanceInput {
@@ -234,7 +232,7 @@ async fn exchange_impersonation(
         scoped_token_ttl: state.config.scoped_token_ttl,
         issued_jti: new_jti(),
         cnf_jkt: exchange.dpop_binding.as_ref().map(|binding| binding.jkt.clone()),
-        signing_decision,
+        signing_decision: exchange.signing_decision,
     })
     .map_err(HttpError::from)?;
     record_client_assertion_replay(&state, client_claims, now).await?;

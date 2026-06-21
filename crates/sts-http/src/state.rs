@@ -143,6 +143,7 @@ pub(crate) struct VerifiedExchange {
     pub(crate) subject_sub: String,
     pub(crate) target: String,
     pub(crate) scope: String,
+    pub(crate) signing_decision: SigningDecision,
     pub(crate) client_claims: Option<AssertionClaims>,
     pub(crate) dpop_binding: Option<DpopBinding>,
 }
