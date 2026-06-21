@@ -1,8 +1,12 @@
 #![forbid(unsafe_code)]
 
-use std::fs::{self, File, OpenOptions};
+#[cfg(feature = "pqc-openssl-unstable")]
+use std::fs::File;
+use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(feature = "pqc-openssl-unstable")]
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use sts_dpop::{DpopHolderKey, DpopProofBuild, dpop_htu_for_request_uri, generate_dpop_jti};
@@ -275,6 +279,7 @@ pub(crate) fn atomic_write_json_if_allowed(
     atomic_write_json(path, value, mode)
 }
 
+#[cfg(feature = "pqc-openssl-unstable")]
 pub(crate) fn atomic_write_json(
     path: &Path,
     value: &JwksDocument,
@@ -286,10 +291,12 @@ pub(crate) fn atomic_write_json(
     atomic_write_bytes(path, &bytes, mode)
 }
 
+#[cfg(feature = "pqc-openssl-unstable")]
 pub(crate) fn atomic_write_text(path: &Path, value: &str, mode: u32) -> Result<(), CliError> {
     atomic_write_bytes(path, value.as_bytes(), mode)
 }
 
+#[cfg(feature = "pqc-openssl-unstable")]
 fn atomic_write_bytes(path: &Path, bytes: &[u8], mode: u32) -> Result<(), CliError> {
     if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
         fs::create_dir_all(parent).map_err(|err| {
@@ -337,6 +344,7 @@ fn atomic_write_bytes(path: &Path, bytes: &[u8], mode: u32) -> Result<(), CliErr
     Ok(())
 }
 
+#[cfg(feature = "pqc-openssl-unstable")]
 fn unique_temp_path_for(path: &Path) -> PathBuf {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)

@@ -9,7 +9,9 @@ use std::thread;
 use std::time::Duration;
 
 use sts_dpop::DpopHolderKey;
-use sts_jose::{JoseSigner, JwksDocument, MlDsaAlgorithm, MlDsaJoseSigner};
+use sts_jose::{JoseSigner, JwksDocument};
+#[cfg(feature = "pqc-openssl-unstable")]
+use sts_jose::{MlDsaAlgorithm, MlDsaJoseSigner};
 
 use crate::exchange::{resolve_token_endpoint, unix_timestamp_now};
 use crate::keys::{InspectMode, inspect_json};
@@ -151,7 +153,9 @@ fn parser_accepts_token_verify_command() -> TestResult {
 async fn pqc_preflight_reports_not_compiled_without_feature() -> TestResult {
     let output = run(Cli { command: Command::Pqc { command: PqcCommand::Preflight } }).await?;
     assert!(output.contains("pqc_preflight_status=ok"));
-    assert!(output.contains("selected_sts_signing_alg=ML-DSA-65(default)"));
+    assert!(output.contains(
+        "selected_sts_signing_alg=unset(classical-build-requires-explicit-STS_SIGNING_ALG)"
+    ));
     assert!(output.contains("pqc_openssl_feature_enabled=false"));
     assert!(output.contains("openssl_version=not_compiled"));
     assert!(output.contains("mldsa_sign_verify=not_compiled"));
@@ -163,7 +167,7 @@ async fn pqc_preflight_reports_not_compiled_without_feature() -> TestResult {
 async fn pqc_preflight_reports_openssl_mldsa_readiness() -> TestResult {
     let output = run(Cli { command: Command::Pqc { command: PqcCommand::Preflight } }).await?;
     assert!(output.contains("pqc_preflight_status=ok"));
-    assert!(output.contains("selected_sts_signing_alg=ML-DSA-65(default)"));
+    assert!(output.contains("selected_sts_signing_alg=ML-DSA-65(pqc-build-default)"));
     assert!(output.contains("pqc_openssl_feature_enabled=true"));
     assert!(output.contains("openssl_version=OpenSSL"));
     assert!(output.contains("ML-DSA-44_sign_verify=ok"));

@@ -4,9 +4,11 @@ use jsonwebtoken::{
 };
 use serde::{Deserialize, de::DeserializeOwned};
 
+#[cfg(feature = "pqc-openssl-unstable")]
+use super::akp_public_key_from_jwk;
 use super::{
     JoseError, JoseErrorKind, JwksDocument, MlDsaAlgorithm, PublicJwk, VerifiedJws,
-    akp_public_key_from_jwk, decode_compact_segment, rsa_public_key_from_jwk,
+    decode_compact_segment, rsa_public_key_from_jwk,
 };
 
 #[derive(Debug, Deserialize)]
@@ -236,6 +238,7 @@ pub(crate) fn decode_compact_jws_header(token: &str) -> Result<CompactJwsHeader,
     })
 }
 
+#[cfg(feature = "pqc-openssl-unstable")]
 pub(crate) fn decode_payload_claims<T: DeserializeOwned>(
     payload_segment: &str,
 ) -> Result<T, JoseError> {

@@ -9,7 +9,8 @@ repository.workspace = true
 version.workspace = true
 
 [features]
-default = ["pqc-openssl-unstable"]
+default = []
+pqc = ["pqc-openssl-unstable"]
 pqc-openssl-unstable = ["sts-http/pqc-openssl-unstable", "sts-jose/pqc-openssl-unstable"]
 redis-state = ["sts-http/redis-state"]
 

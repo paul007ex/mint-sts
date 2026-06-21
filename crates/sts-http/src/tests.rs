@@ -426,11 +426,25 @@ async fn bootstrap_rejects_unknown_signing_provider() -> TestResult {
 
 #[cfg(not(feature = "pqc-openssl-unstable"))]
 #[tokio::test]
-async fn bootstrap_rejects_default_pqc_inbound_when_backend_unavailable() {
+async fn bootstrap_rejects_default_pqc_inbound_when_backend_unavailable() -> TestResult {
     let dir = temp_bootstrap_dir("default-pqc")?;
     let base = bootstrap_source(&dir)?;
     let mut pairs = bootstrap_pairs_without_signing_key(&base)?;
-    pairs.push(("STS_INBOUND_PQC_PREFERRED".to_string(), "true".to_string()));
+    pairs.retain(|(key, _)| {
+        !matches!(
+            key.as_str(),
+            "STS_INBOUND_PQC_PREFERRED"
+                | "STS_ALLOW_NON_PQC_INBOUND"
+                | "STS_INBOUND_ASSERTION_ALGS"
+                | "STS_SUBJECT_TOKEN_SIGNING_ALGS"
+        )
+    });
+    pairs.extend([
+        ("STS_INBOUND_PQC_PREFERRED".to_string(), "true".to_string()),
+        ("STS_ALLOW_NON_PQC_INBOUND".to_string(), "false".to_string()),
+        ("STS_INBOUND_ASSERTION_ALGS".to_string(), "ML-DSA-65".to_string()),
+        ("STS_SUBJECT_TOKEN_SIGNING_ALGS".to_string(), "ML-DSA-65".to_string()),
+    ]);
     let source = ConfigSource::from_pairs(pairs);
     let err = build_state_from_source(&source)
         .await

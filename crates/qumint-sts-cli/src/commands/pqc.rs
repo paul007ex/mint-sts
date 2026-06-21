@@ -1,27 +1,41 @@
 use std::fs;
 use std::path::Path;
 
+#[cfg(feature = "pqc-openssl-unstable")]
 use sts_jose::{
     JoseSigner, JwksDocument, MlDsaAlgorithm, MlDsaJoseSigner,
     verify_claims_against_jwks_with_header,
 };
 
+#[cfg(feature = "pqc-openssl-unstable")]
 use crate::exchange::{
     atomic_write_json, atomic_write_json_if_allowed, atomic_write_text, write_secret_text,
 };
-use crate::keys::{
-    InspectMode, inspect_public_keys, load_current_pqc_signing_key, load_existing_overlap,
-    normalize_jwks_value, render_inspection,
-};
-use crate::util::{sanitize, sanitize_oauth_text, sanitize_path};
-use crate::{CliError, DEFAULT_STS_SIGNING_ALG, PqcKeyGenerateArgs, PqcKeyRotateArgs};
+#[cfg(feature = "pqc-openssl-unstable")]
+use crate::keys::load_current_pqc_signing_key;
+#[cfg(feature = "pqc-openssl-unstable")]
+use crate::keys::load_existing_overlap;
+use crate::keys::{InspectMode, inspect_public_keys, normalize_jwks_value, render_inspection};
+#[cfg(feature = "pqc-openssl-unstable")]
+use crate::util::sanitize_oauth_text;
+use crate::util::{sanitize, sanitize_path};
+use crate::{CliError, PqcKeyGenerateArgs, PqcKeyRotateArgs};
 
 pub(crate) fn run_pqc_preflight() -> Result<String, CliError> {
     let selected_alg = std::env::var("STS_SIGNING_ALG")
         .ok()
         .map(|value| sanitize(value.trim()))
         .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| format!("{DEFAULT_STS_SIGNING_ALG}(default)"));
+        .unwrap_or_else(|| {
+            #[cfg(feature = "pqc-openssl-unstable")]
+            {
+                format!("{}(pqc-build-default)", crate::DEFAULT_STS_SIGNING_ALG)
+            }
+            #[cfg(not(feature = "pqc-openssl-unstable"))]
+            {
+                "unset(classical-build-requires-explicit-STS_SIGNING_ALG)".to_string()
+            }
+        });
     let mut lines = vec![
         "pqc_preflight_status=ok".to_string(),
         format!("selected_sts_signing_alg={selected_alg}"),

@@ -3,9 +3,8 @@
 //! JOSE/JWK/JWKS, signing, and backend-selection crate for `qumint-sts`.
 //!
 //! This crate owns the signing surface and fail-closed backend selection. The
-//! default backend is RFC 9964 ML-DSA-65 when the default PQC feature is built.
-//! Classical RS256 remains available only through explicit selection and a PQC
-//! selection never falls back to RS256.
+//! default build is classical RS256-only. The explicit PQC feature adds RFC 9964
+//! ML-DSA support, and a PQC selection never falls back to RS256.
 
 mod backend;
 mod external_rs256;
@@ -27,19 +26,25 @@ pub(crate) use mldsa::openssl_public_key_from_raw_bytes;
 pub use mldsa::{
     ExternalMlDsaJoseSigner, GeneratedMlDsaKey, MlDsaJoseSigner, MockExternalMlDsaProvider,
 };
+#[cfg(feature = "pqc-openssl-unstable")]
+pub use model::ExternalMlDsaSignerProvider;
 pub use model::{
     BackendSelection, DEFAULT_STS_SIGNING_ALG, DecodedAkpPublicKey, DecodedRsaPublicKey,
-    ExternalMlDsaSignerProvider, ExternalRs256SignerProvider, JoseError, JoseErrorKind, JoseSigner,
-    JwksDocument, MlDsaAlgorithm, PublicJwk, VerifiedJws, is_pqc_jws_alg, openssl_version_text,
+    ExternalRs256SignerProvider, JoseError, JoseErrorKind, JoseSigner, JwksDocument,
+    MlDsaAlgorithm, PublicJwk, VerifiedJws, is_pqc_jws_alg, openssl_version_text,
     supported_jws_signing_algs,
 };
-pub(crate) use public_key::{
-    akp_jwk_thumbprint, decode_compact_segment, decode_jwk_component, decode_jwk_octets,
-    rsa_jwk_thumbprint, rsa_modulus_bits, validate_public_components,
-};
+#[cfg(feature = "pqc-openssl-unstable")]
+pub(crate) use public_key::akp_jwk_thumbprint;
+#[cfg(feature = "pqc-openssl-unstable")]
+pub(crate) use public_key::decode_jwk_octets;
 pub use public_key::{
     akp_public_key_from_jwk, rsa_public_key_bits_from_jwk, rsa_public_key_from_jwk,
     validate_public_jwk,
+};
+pub(crate) use public_key::{
+    decode_compact_segment, decode_jwk_component, rsa_jwk_thumbprint, rsa_modulus_bits,
+    validate_public_components,
 };
 pub(crate) use rsa_key::{
     PrivateRsaJwk, normalize_rsa_private_key_der, private_jwk_json_from_pkcs8_der,

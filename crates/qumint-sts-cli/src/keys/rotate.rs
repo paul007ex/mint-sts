@@ -3,9 +3,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use sts_jose::{
-    JoseSigner, MlDsaJoseSigner, PublicJwk, RsaJoseSigner, rsa_public_key_bits_from_jwk,
-};
+#[cfg(feature = "pqc-openssl-unstable")]
+use sts_jose::MlDsaJoseSigner;
+use sts_jose::{JoseSigner, PublicJwk, RsaJoseSigner, rsa_public_key_bits_from_jwk};
 
 use crate::{CliError, RotateArgs, sanitize, sanitize_path};
 

@@ -9,9 +9,11 @@ use crate::{CliError, PRIVATE_JWK_MEMBERS, sanitize};
 
 mod rotate;
 
-pub(crate) use rotate::{
-    RotationLock, load_current_pqc_signing_key, load_existing_overlap, rotate_signing_key,
-};
+#[cfg(feature = "pqc-openssl-unstable")]
+pub(crate) use rotate::RotationLock;
+#[cfg(feature = "pqc-openssl-unstable")]
+pub(crate) use rotate::load_current_pqc_signing_key;
+pub(crate) use rotate::{load_existing_overlap, rotate_signing_key};
 
 #[derive(Clone, Copy)]
 pub(crate) enum InspectMode {

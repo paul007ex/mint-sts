@@ -22,10 +22,12 @@ pub(crate) use commands::{
 pub(crate) use exchange::{run_exchange, verify_token};
 #[allow(unused_imports)]
 pub(crate) use keys::{
-    InspectMode, akp_public_bytes, akp_public_sha256_prefix, inspect_file, inspect_public_keys,
-    load_current_pqc_signing_key, load_existing_overlap, normalize_jwks_value, render_inspection,
-    rotate_signing_key,
+    InspectMode, akp_public_bytes, inspect_file, inspect_public_keys, load_existing_overlap,
+    normalize_jwks_value, render_inspection, rotate_signing_key,
 };
+#[cfg(feature = "pqc-openssl-unstable")]
+#[allow(unused_imports)]
+pub(crate) use keys::{akp_public_sha256_prefix, load_current_pqc_signing_key};
 #[allow(unused_imports)]
 pub(crate) use util::*;
 
@@ -35,6 +37,7 @@ const TOKEN_EXCHANGE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:token-
 const ACCESS_TOKEN_TYPE: &str = "urn:ietf:params:oauth:token-type:access_token";
 const JWT_TOKEN_TYPE: &str = "urn:ietf:params:oauth:token-type:jwt";
 const CLIENT_ASSERTION_TYPE: &str = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
+#[cfg(feature = "pqc-openssl-unstable")]
 const DEFAULT_STS_SIGNING_ALG: &str = "ML-DSA-65";
 
 /// Operator/runtime CLI for `qumint-sts`.
