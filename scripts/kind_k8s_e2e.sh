@@ -286,7 +286,7 @@ kubectl -n qumint-sts create configmap qumint-sts-config \
   --from-literal=STS_ENABLE_METRICS=true \
   --from-literal=LOG_FORMAT=json \
   --from-literal=LOG_LEVEL=info \
-  --from-literal='TARGET_POLICY_JSON={"api://chat-mcp":{"allowed_scopes":["chat.read","chat.write"],"default_scopes":["chat.read"]}}'
+  --from-literal='TARGET_POLICY_JSON={"api://chat-mcp":{"allowed_scopes":["chat.read","chat.write"],"default_scopes":["chat.read"],"allowed_actors":["chat-mcp"],"allowed_clients":["chat-mcp"]}}'
 
 kubectl -n qumint-sts create secret generic qumint-sts-secrets \
   --from-file=obo_sts_private_key.json="$workdir/obo_sts_private_key.json" \

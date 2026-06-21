@@ -10,6 +10,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 MAIN_TF = REPO / "deploy" / "terraform" / "kubernetes" / "main.tf"
+VARIABLES_TF = REPO / "deploy" / "terraform" / "kubernetes" / "variables.tf"
 VERSIONS_TF = REPO / "deploy" / "terraform" / "kubernetes" / "versions.tf"
 
 
@@ -20,6 +21,7 @@ def require(text: str, needle: str, label: str, findings: list[str]) -> None:
 
 def main() -> int:
     main_tf = MAIN_TF.read_text(encoding="utf-8")
+    variables_tf = VARIABLES_TF.read_text(encoding="utf-8")
     versions_tf = VERSIONS_TF.read_text(encoding="utf-8")
     findings: list[str] = []
 
@@ -40,6 +42,8 @@ def main() -> int:
     )
     require(main_tf, 'resource "kubernetes_secret_v1" "this"', "Kubernetes Secret resource", findings)
     require(main_tf, '"redis_url"                = var.sts_redis_url', "Secret-backed Redis URL", findings)
+    require(variables_tf, "allowed_actors", "target-policy actor binding validation", findings)
+    require(variables_tf, "allowed_clients", "target-policy client binding validation", findings)
     if "STS_REDIS_URL" in main_tf and "secret_key_ref" not in main_tf:
         findings.append("STS_REDIS_URL must be sourced from a Secret key ref")
 

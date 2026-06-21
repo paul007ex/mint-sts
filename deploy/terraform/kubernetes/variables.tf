@@ -308,7 +308,7 @@ variable "log_format" {
 }
 
 variable "target_policy_json" {
-  description = "Target policy JSON using allowed_scopes/default_scopes entries."
+  description = "Target policy JSON using allowed_scopes/default_scopes entries plus optional allowed_actors/allowed_clients target bindings."
   type        = string
 
   validation {
@@ -326,11 +326,25 @@ variable "target_policy_json" {
               can(tolist(entry.default_scopes)) &&
               alltrue([for scope in tolist(entry.default_scopes) : trimspace(tostring(scope)) != ""])
             )
+          ) &&
+          (
+            !can(entry.allowed_actors) ||
+            (
+              can(tolist(entry.allowed_actors)) &&
+              alltrue([for actor in tolist(entry.allowed_actors) : trimspace(tostring(actor)) != ""])
+            )
+          ) &&
+          (
+            !can(entry.allowed_clients) ||
+            (
+              can(tolist(entry.allowed_clients)) &&
+              alltrue([for client in tolist(entry.allowed_clients) : trimspace(tostring(client)) != ""])
+            )
           )
         )
       ])
     )
-    error_message = "target_policy_json must be a non-empty JSON object whose entries include non-empty allowed_scopes and optional non-empty default_scopes arrays."
+    error_message = "target_policy_json must be a non-empty JSON object whose entries include non-empty allowed_scopes and optional non-empty default_scopes, allowed_actors, and allowed_clients arrays."
   }
 }
 

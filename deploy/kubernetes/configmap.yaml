@@ -9,8 +9,8 @@ data:
   IDP_ISSUER: "https://idp.invalid/"
   EXPECTED_SUBJECT_AUD: "api://chat-mcp"
   OBO_STS_ISSUER: "https://qumint-sts.invalid"
-  ACTOR_IDS: "chat-mcp"
-  CLIENT_IDS: "chat-mcp"
+  ACTOR_IDS: "chat-mcp,databricks-mcp,servicenow-mcp"
+  CLIENT_IDS: "chat-mcp,databricks-mcp,servicenow-mcp"
   GATEWAY_ACTOR_ID: "chat-mcp"
   STS_TOKEN_EXCHANGE_MODE: "delegation"
   CLIENT_AUTH_POLICY: "auto"
@@ -35,10 +35,14 @@ data:
     {
       "api://databricks-mcp": {
         "allowed_scopes": ["databricks.read"],
-        "default_scopes": ["databricks.read"]
+        "default_scopes": ["databricks.read"],
+        "allowed_actors": ["databricks-mcp"],
+        "allowed_clients": ["databricks-mcp"]
       },
       "api://servicenow-mcp": {
         "allowed_scopes": ["servicenow.read"],
-        "default_scopes": ["servicenow.read"]
+        "default_scopes": ["servicenow.read"],
+        "allowed_actors": ["servicenow-mcp"],
+        "allowed_clients": ["servicenow-mcp"]
       }
     }

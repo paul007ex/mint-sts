@@ -78,7 +78,7 @@ terraform -chdir=deploy/terraform/kubernetes plan \
   -var='sts_revocation_backend=memory' \
   -var='log_level=info' \
   -var='log_format=json' \
-  -var='target_policy_json={"api://chat-mcp":{"allowed_scopes":["chat.read"],"default_scopes":["chat.read"]}}' \
+  -var='target_policy_json={"api://chat-mcp":{"allowed_scopes":["chat.read"],"default_scopes":["chat.read"],"allowed_actors":["chat-mcp"],"allowed_clients":["chat-mcp"]}}' \
   -var='obo_sts_private_key_json=<redacted>' \
   -var='actor_jwks_json=<redacted>' \
   -var='client_jwks_json=<redacted>' \
