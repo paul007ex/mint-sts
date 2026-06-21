@@ -57,10 +57,30 @@ update `qumint-sts-secrets`, change the Pod template annotation
 `qumint-sts.io/secret-revision`, and apply the Deployment so Kubernetes rolls
 the Pod intentionally.
 
-## Render And Apply
+## Validate
+
+Use the deterministic manifest lint when no Kubernetes cluster is available:
+
+```bash
+cargo test -p sts-http --test k8s_manifest_lint
+```
+
+Use `kubectl` dry-run only with a configured cluster context. Even
+`--dry-run=client` may fetch API discovery or OpenAPI data from the cluster:
 
 ```bash
 kubectl apply --dry-run=client -f deploy/kubernetes/
+```
+
+For full cluster/runtime proof, use a disposable kind or k3d cluster and run:
+
+```bash
+scripts/kind_k8s_e2e.sh
+```
+
+## Render And Apply
+
+```bash
 kubectl apply -f deploy/kubernetes/
 kubectl -n qumint-sts rollout status deployment/qumint-sts
 ```
