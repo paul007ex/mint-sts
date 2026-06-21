@@ -33,8 +33,9 @@ This proves to auditors and stakeholders: **We tested RFC 8693 conformance. Here
 ```
 RFC Section: RFC 8693 §2.1 (lines 344-352)
 Party: Authorization Server (STS)
-Code Evidence: crates/sts-http/src/lib.rs:960-975
-Status: ✅ Implemented
+Code Evidence: docs/conformance/rfc8693-token-exchange-matrix.csv row TE-005
+Test Evidence: cargo test -p sts-http --test http_contract contract_delegation_token_matches_python_oracle_wire_shape
+Status: Implemented for QuMint's supported access-token exchange profile
 RFC Text: "subject_token -- REQUIRED. A security token that represents..."
 ```
 
