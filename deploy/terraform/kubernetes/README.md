@@ -9,6 +9,9 @@ Current safety scope:
 - `replicas` defaults to `1`. Values greater than `1` require both
   `sts_replay_backend=redis` and `sts_revocation_backend=redis`; memory-backed
   replay or revocation remains single-replica only.
+- Redis/Valkey replay and revocation require an image built with the
+  `redis-state` Cargo feature. The default Docker build is lightweight and
+  intentionally omits Redis.
 - signing uses the file-backed STS private JWK path unless an external signer PR is
   merged and configured separately.
 - ingress TLS is expected at the cluster edge; the Pod binds HTTP only inside the
@@ -67,7 +70,10 @@ For multi-replica production validation, set both shared-state backends to
 manager:
 
 ```bash
+docker build --build-arg CARGO_FEATURES=redis-state -t qumint-sts:ha-local .
+
 terraform -chdir=deploy/terraform/kubernetes plan \
+  -var='image=qumint-sts:ha-local' \
   -var='replicas=2' \
   -var='sts_replay_backend=redis' \
   -var='sts_revocation_backend=redis' \
@@ -88,6 +94,9 @@ Terraform validates the non-sensitive scheme declaration instead of parsing the
 credential-bearing URL in a validation error path. The STS runtime still parses
 `STS_REDIS_URL`, rejects unsupported schemes at startup, and enforces
 `rediss://` when `STS_REDIS_REQUIRE_TLS=true`.
+
+A Redis-configured deployment using a lightweight image fails startup clearly
+instead of falling back to memory.
 
 ## Secret Rotation
 

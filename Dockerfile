@@ -4,6 +4,7 @@ FROM rust:1-bookworm AS builder
 
 ARG OPENSSL_35_VERSION=3.5.7
 ARG OPENSSL_35_SHA256=a8c0d28a529ca480f9f36cf5792e2cd21984552a3c8e4aa11a24aa31aeac98e8
+ARG CARGO_FEATURES=""
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl make perl pkg-config \
@@ -26,7 +27,11 @@ ENV LD_LIBRARY_PATH=/opt/openssl-3.5/lib64:/opt/openssl-3.5/lib
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
-RUN cargo build --release -p qumint-sts-cli
+RUN if [ -n "$CARGO_FEATURES" ]; then \
+        cargo build --release -p qumint-sts-cli --features "$CARGO_FEATURES"; \
+    else \
+        cargo build --release -p qumint-sts-cli; \
+    fi
 
 FROM debian:bookworm-slim AS runtime
 

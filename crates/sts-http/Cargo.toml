@@ -11,6 +11,7 @@ version.workspace = true
 [features]
 default = ["pqc-openssl-unstable"]
 pqc-openssl-unstable = ["sts-jose/pqc-openssl-unstable", "sts-verify/pqc-openssl-unstable"]
+redis-state = ["sts-replay/redis-state"]
 
 [dependencies]
 axum = "0.8.9"
@@ -24,7 +25,7 @@ sts-config = { version = "0.1.0", path = "../sts-config" }
 sts-core = { version = "0.1.0", path = "../sts-core" }
 sts-dpop = { version = "0.1.0", path = "../sts-dpop" }
 sts-jose = { version = "0.1.0", path = "../sts-jose", default-features = false }
-sts-replay = { version = "0.1.0", path = "../sts-replay" }
+sts-replay = { version = "0.1.0", path = "../sts-replay", default-features = false }
 sts-verify = { version = "0.1.0", path = "../sts-verify", default-features = false }
 tokio = { version = "1.52.3", features = ["macros", "net", "rt-multi-thread", "signal"] }
 url = "2"

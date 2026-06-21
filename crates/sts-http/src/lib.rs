@@ -49,9 +49,10 @@ use sts_jose::{
 };
 use sts_replay::{
     FileReplayStore, FileRevocationStore, InMemoryReplayStore, InMemoryRevocationStore,
-    RedisReplayStore, RedisRevocationStore, RedisStateConfig, ReplayError, ReplayErrorKind,
-    ReplayPolicy, RevocationPolicy, dpop_replay_key,
+    ReplayError, ReplayErrorKind, ReplayPolicy, RevocationPolicy, dpop_replay_key,
 };
+#[cfg(feature = "redis-state")]
+use sts_replay::{RedisReplayStore, RedisRevocationStore, RedisStateConfig};
 use sts_verify::{
     AssertionClaims, AssertionVerificationOptions, SubjectTokenClaims, VerifyError,
     VerifyErrorKind, resolve_idp_jwks, verify_assertion_with_allowed_algs, verify_subject_token,

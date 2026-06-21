@@ -234,6 +234,27 @@ async fn bootstrap_builds_complete_state_from_safe_files() -> TestResult {
     Ok(())
 }
 
+#[cfg(not(feature = "redis-state"))]
+#[tokio::test]
+async fn bootstrap_rejects_redis_backend_when_feature_is_absent() -> TestResult {
+    let dir = temp_bootstrap_dir("redis-feature-absent")?;
+    let mut pairs = bootstrap_pairs_without_signing_key(&bootstrap_source(&dir)?)?;
+    pairs.push(("STS_REPLAY_BACKEND".to_string(), "redis".to_string()));
+    pairs.push(("STS_REDIS_URL".to_string(), "rediss://redis.example.invalid:6380/0".to_string()));
+    pairs.push(("STS_REDIS_REQUIRE_TLS".to_string(), "true".to_string()));
+    pairs.push(("STS_REDIS_KEY_PREFIX".to_string(), "qumint-test".to_string()));
+    pairs.push(("STS_REDIS_TIMEOUT_MS".to_string(), "500".to_string()));
+    let source = ConfigSource::from_pairs(pairs);
+    let err = build_state_from_source(&source)
+        .await
+        .err()
+        .ok_or_else(|| std::io::Error::other("redis backend should require redis-state feature"))?;
+    let rendered = err.to_string();
+    assert!(rendered.contains("redis-state feature"));
+    assert!(rendered.contains("STS_REPLAY_BACKEND"));
+    Ok(())
+}
+
 #[tokio::test]
 async fn bootstrap_rejects_missing_signing_key_before_serving() -> TestResult {
     let dir = temp_bootstrap_dir("missing-key")?;

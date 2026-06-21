@@ -108,6 +108,7 @@ fn build_replay_policy(config: &RuntimeConfig) -> Result<ReplayPolicy, Bootstrap
         ReplayBackend::File { dir } => {
             Ok(ReplayPolicy::new(FileReplayStore::new(dir, config.max_seen_jti, 256)?))
         }
+        #[cfg(feature = "redis-state")]
         ReplayBackend::Redis { url, key_prefix, timeout_ms, require_tls: _ } => {
             let redis = RedisStateConfig {
                 url: url.clone(),
@@ -116,6 +117,8 @@ fn build_replay_policy(config: &RuntimeConfig) -> Result<ReplayPolicy, Bootstrap
             };
             Ok(ReplayPolicy::new(RedisReplayStore::new(redis)?))
         }
+        #[cfg(not(feature = "redis-state"))]
+        ReplayBackend::Redis { .. } => Err(redis_feature_not_enabled("STS_REPLAY_BACKEND")),
     }
 }
 
@@ -125,6 +128,7 @@ fn build_revocation_policy(config: &RuntimeConfig) -> Result<RevocationPolicy, B
         RevocationBackend::File { dir } => {
             Ok(RevocationPolicy::new(FileRevocationStore::new(dir, config.max_seen_jti)?))
         }
+        #[cfg(feature = "redis-state")]
         RevocationBackend::Redis { url, key_prefix, timeout_ms, require_tls: _ } => {
             let redis = RedisStateConfig {
                 url: url.clone(),
@@ -133,7 +137,18 @@ fn build_revocation_policy(config: &RuntimeConfig) -> Result<RevocationPolicy, B
             };
             Ok(RevocationPolicy::new(RedisRevocationStore::new(redis)?))
         }
+        #[cfg(not(feature = "redis-state"))]
+        RevocationBackend::Redis { .. } => Err(redis_feature_not_enabled("STS_REVOCATION_BACKEND")),
     }
+}
+
+#[cfg(not(feature = "redis-state"))]
+fn redis_feature_not_enabled(key: &str) -> BootstrapError {
+    BootstrapError::Config(ConfigError::new(
+        sts_config::ConfigErrorKind::InvalidValue,
+        Some(key.to_string()),
+        "redis backend requires a binary built with the redis-state feature",
+    ))
 }
 
 fn validate_inbound_assertion_algorithms(config: &RuntimeConfig) -> Result<(), BootstrapError> {

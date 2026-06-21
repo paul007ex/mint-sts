@@ -196,6 +196,7 @@ replica participates. Per-pod volumes are not shared state.
 Future Redis/Valkey production mode:
 
 ```text
+# binary built with Cargo feature: redis-state
 STS_REPLAY_BACKEND=redis
 STS_REVOCATION_BACKEND=redis
 STS_REDIS_URL=rediss://...

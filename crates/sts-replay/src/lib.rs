@@ -6,6 +6,7 @@
 //! fail-closed replay policy.
 
 mod model;
+#[cfg(feature = "redis-state")]
 mod redis_store;
 mod replay;
 mod revocation;
@@ -13,6 +14,7 @@ mod revocation;
 pub use model::{
     ReplayError, ReplayErrorKind, ReplayPolicy, ReplayStore, RevocationPolicy, RevocationStore,
 };
+#[cfg(feature = "redis-state")]
 pub use redis_store::{RedisReplayStore, RedisRevocationStore, RedisStateConfig};
 pub use replay::{FileReplayStore, InMemoryReplayStore, dpop_replay_key};
 pub use revocation::{FileRevocationStore, InMemoryRevocationStore};

@@ -129,6 +129,14 @@ scripts/docker_smoke.sh qumint-sts:local
 docker run --rm qumint-sts:local --help
 ```
 
+The default Docker build is lightweight and omits the Redis/Valkey shared-state
+backend. Build an HA-capable image explicitly when using Redis replay and
+revocation:
+
+```bash
+docker build --build-arg CARGO_FEATURES=redis-state -t qumint-sts:ha-local .
+```
+
 The Dockerfile is a local build path, not a GHCR publication claim. Runtime
 configuration and secrets must be supplied at `docker run` time with env vars and
 read-only mounted files; they are not baked into the image:
@@ -370,6 +378,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 scripts/package_release.sh
 shasum -a 256 -c dist/SHA256SUMS
 docker build -t qumint-sts:local .
+docker build --build-arg CARGO_FEATURES=redis-state -t qumint-sts:ha-local .
 scripts/docker_smoke.sh qumint-sts:local
 ```
 

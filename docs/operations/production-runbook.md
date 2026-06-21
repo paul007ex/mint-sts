@@ -122,6 +122,7 @@ python3 scripts/security_audit_loop.py
 scripts/package_release.sh
 shasum -a 256 -c dist/SHA256SUMS
 docker build -t qumint-sts:local .
+docker build --build-arg CARGO_FEATURES=redis-state -t qumint-sts:ha-local .
 scripts/docker_smoke.sh qumint-sts:local
 ```
 
