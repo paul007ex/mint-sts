@@ -351,7 +351,7 @@ resource-server validation are QuGateway/gateway responsibilities. `sts-http`
 keeps the STS token-exchange and STS-issued token lifecycle surface thin:
 `/token`, `/jwks`, RFC 8414 authorization-server metadata, `/introspect`,
 `/revoke`, health/readiness, OpenAPI, and optional metrics.
-For agentgateway/MCP deployments, use the supported server-driven OBO contract
+For agentgateway/MCP deployments, use the supported `gateway_exchange` contract
 in [docs/operations/agentgateway-sts-integration.md](docs/operations/agentgateway-sts-integration.md).
 
 Offline JWT validation through `/jwks` cannot observe revocation. Resource

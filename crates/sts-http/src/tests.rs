@@ -6,8 +6,12 @@ use aws_lc_rs::{
 };
 use axum::body::Body;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use http::header::{CONTENT_TYPE, HeaderName};
 use http::{Method, Request};
 use http_body_util::BodyExt;
+use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
+use p256::ecdsa::SigningKey;
+use p256::pkcs8::EncodePrivateKey;
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -819,7 +823,9 @@ async fn bootstrap_rejects_non_loopback_plaintext_bind_without_opt_in() -> TestR
     Ok(())
 }
 
-fn test_state() -> TestResult<(HttpState, RsaJoseSigner, RsaJoseSigner, RsaJoseSigner)> {
+fn build_test_state(
+    audit_hash_chain: bool,
+) -> TestResult<(HttpState, RsaJoseSigner, RsaJoseSigner, RsaJoseSigner)> {
     let sts_signer = signer(1, "sts-kid")?;
     let subject_signer = signer(2, "subject-kid")?;
     let actor_signer = signer(3, "chat-mcp-actor-key-1")?;
@@ -831,6 +837,7 @@ fn test_state() -> TestResult<(HttpState, RsaJoseSigner, RsaJoseSigner, RsaJoseS
         r#"{"api://chat-mcp":{"allowed_scopes":["chat.read","chat.write"],"default_scopes":["chat.read"]}}"#
             .to_string(),
     ));
+    pairs.push(("STS_AUDIT_HASH_CHAIN".to_string(), audit_hash_chain.to_string()));
     pairs.push(("STS_SIGNING_ALG".to_string(), "RS256".to_string()));
     pairs.push(("OBO_STS_ISSUER".to_string(), "https://sts.example".to_string()));
     let config = RuntimeConfig::from_source(&ConfigSource::from_pairs(pairs))?;
@@ -845,6 +852,64 @@ fn test_state() -> TestResult<(HttpState, RsaJoseSigner, RsaJoseSigner, RsaJoseS
         ReplayPolicy::in_memory(),
     );
     Ok((state, subject_signer, actor_signer, client_signer))
+}
+
+fn build_test_state_with_leeways(
+    audit_hash_chain: bool,
+    clock_skew_leeway: i64,
+    dpop_clock_skew_leeway: i64,
+) -> TestResult<(HttpState, RsaJoseSigner, RsaJoseSigner, RsaJoseSigner)> {
+    let (mut state, subject_signer, actor_signer, client_signer) =
+        build_test_state(audit_hash_chain)?;
+    state.config.clock_skew_leeway = clock_skew_leeway;
+    state.config.dpop_clock_skew_leeway = dpop_clock_skew_leeway;
+    Ok((state, subject_signer, actor_signer, client_signer))
+}
+
+fn test_state() -> TestResult<(HttpState, RsaJoseSigner, RsaJoseSigner, RsaJoseSigner)> {
+    build_test_state(false)
+}
+
+fn test_state_with_audit_chain()
+-> TestResult<(HttpState, RsaJoseSigner, RsaJoseSigner, RsaJoseSigner)> {
+    build_test_state(true)
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct DpopProofClaims {
+    jti: String,
+    htm: String,
+    htu: String,
+    iat: i64,
+}
+
+fn dpop_proof(now: i64, jti: &str, htm: &str, htu: &str) -> TestResult<String> {
+    let signing_key = SigningKey::from_slice(&[7_u8; 32])?;
+    let verifying_key = signing_key.verifying_key();
+    let point = verifying_key.to_encoded_point(false);
+    let x = point.x().ok_or_else(|| std::io::Error::other("missing DPoP x coordinate"))?;
+    let y = point.y().ok_or_else(|| std::io::Error::other("missing DPoP y coordinate"))?;
+    let jwk = serde_json::json!({
+        "kty": "EC",
+        "crv": "P-256",
+        "x": URL_SAFE_NO_PAD.encode(x),
+        "y": URL_SAFE_NO_PAD.encode(y),
+        "alg": "ES256",
+    });
+    let mut header = Header::new(Algorithm::ES256);
+    header.typ = Some("dpop+jwt".to_string());
+    header.jwk = Some(serde_json::from_value(jwk)?);
+    let der = signing_key.to_pkcs8_der()?;
+    Ok(encode(
+        &header,
+        &DpopProofClaims {
+            jti: jti.to_string(),
+            htm: htm.to_string(),
+            htu: htu.to_string(),
+            iat: now,
+        },
+        &EncodingKey::from_ec_der(der.as_bytes()),
+    )?)
 }
 
 struct FailingReplayHealthStore;
@@ -1032,6 +1097,25 @@ async fn post_token_form(state: HttpState, body: String) -> TestResult<Response>
     Ok(response)
 }
 
+async fn post_token_form_with_dpop(
+    state: HttpState,
+    body: String,
+    proof: &str,
+) -> TestResult<Response> {
+    let response = router(state)
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/token")
+                .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .header(HeaderName::from_static("dpop"), proof)
+                .body(Body::from(body))?,
+        )
+        .await
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+    Ok(response)
+}
+
 #[tokio::test]
 async fn metadata_route_advertises_the_public_contract() -> TestResult {
     let (state, _, _, _) = test_state()?;
@@ -1111,6 +1195,178 @@ async fn token_route_mints_a_delegated_bearer_token() -> TestResult {
     assert_eq!(minted.aud, "api://chat-mcp");
     assert_eq!(minted.client_id, "chat-mcp");
     assert_eq!(minted.act.ok_or_else(|| std::io::Error::other("act missing"))?.sub, "chat-mcp");
+    Ok(())
+}
+
+#[tokio::test]
+async fn token_route_emits_audit_event_on_allow() -> TestResult {
+    let (state, subject_signer, actor_signer, _) = test_state_with_audit_chain()?;
+
+    let now = unix_now();
+    let subject_token = signed_subject_token(&subject_signer, now)?;
+    let actor_token = signed_assertion(&actor_signer, now, "actor-jti-audit-allow")?;
+
+    let body = serde_urlencoded::to_string([
+        ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
+        ("subject_token", subject_token.as_str()),
+        ("subject_token_type", ACCESS_TOKEN_TYPE),
+        ("actor_token", actor_token.as_str()),
+        ("actor_token_type", JWT_TOKEN_TYPE),
+        ("audience", "api://chat-mcp"),
+        ("scope", "chat.read"),
+    ])
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
+    let response = post_token_form(state.clone(), body).await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let response = read_json(response).await?;
+    let token = response["access_token"]
+        .as_str()
+        .ok_or_else(|| std::io::Error::other("access token missing"))?;
+    let minted: sts_core::MintedClaims =
+        sts_jose::verify_claims_against_jwks(token, &state.signer.public_jwks())?;
+    assert_eq!(state.audit_chain_sequence(), Some(1));
+    assert!(state.audit_chain_previous_hash().is_some());
+
+    let events = state.audit_events();
+    assert_eq!(events.len(), 1, "exactly one exchange audit event must be emitted");
+    let event = &events[0];
+    assert_eq!(event.decision, "allow");
+    assert_eq!(event.mode, "delegation");
+    assert_eq!(event.subject_sub.as_deref(), Some("user@example.com"));
+    assert_eq!(event.actor_sub.as_deref(), Some("chat-mcp"));
+    assert_eq!(event.client_id.as_deref(), Some("chat-mcp"));
+    assert_eq!(event.target.as_deref(), Some("api://chat-mcp"));
+    assert_eq!(event.scope.as_deref(), Some("chat.read"));
+    assert_eq!(event.jti.as_deref(), Some(minted.jti.as_str()));
+    Ok(())
+}
+
+#[tokio::test]
+async fn token_route_emits_audit_event_on_deny() -> TestResult {
+    let (state, subject_signer, _, _) = test_state_with_audit_chain()?;
+
+    let subject_token = signed_subject_token(&subject_signer, unix_now())?;
+    let body = serde_urlencoded::to_string([
+        ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
+        ("subject_token", subject_token.as_str()),
+        ("subject_token_type", ACCESS_TOKEN_TYPE),
+        ("audience", "api://chat-mcp"),
+    ])
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
+    let response = post_token_form(state.clone(), body).await?;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+    assert_eq!(state.audit_chain_sequence(), Some(1));
+    assert!(state.audit_chain_previous_hash().is_some());
+
+    let events = state.audit_events();
+    assert_eq!(events.len(), 1, "exactly one exchange audit event must be emitted");
+    let event = &events[0];
+    assert_eq!(event.decision, "deny");
+    assert_eq!(event.mode, "impersonation");
+    assert!(event.subject_sub.is_none());
+    assert!(event.actor_sub.is_none());
+    assert!(event.client_id.is_none());
+    assert_eq!(event.target.as_deref(), Some("api://chat-mcp"));
+    assert!(event.scope.is_none());
+    assert!(event.jti.is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn token_route_uses_dpop_leeway_separately() -> TestResult {
+    let now = unix_now();
+    let future = now + 10;
+    let (state_strict, subject_signer, actor_signer, _) =
+        build_test_state_with_leeways(false, 120, 0)?;
+
+    let subject_token = signed_subject_token(&subject_signer, now)?;
+    let actor_token = signed_assertion(&actor_signer, now, "actor-jti-dpop-leeway-strict")?;
+    let strict_proof =
+        dpop_proof(future, "dpop-leeway-strict", "POST", "https://sts.example/token")?;
+    let strict_body = serde_urlencoded::to_string([
+        ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
+        ("subject_token", subject_token.as_str()),
+        ("subject_token_type", ACCESS_TOKEN_TYPE),
+        ("actor_token", actor_token.as_str()),
+        ("actor_token_type", JWT_TOKEN_TYPE),
+        ("audience", "api://chat-mcp"),
+        ("scope", "chat.read"),
+    ])
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
+    let strict_response =
+        post_token_form_with_dpop(state_strict.clone(), strict_body, strict_proof.as_str()).await?;
+    assert_eq!(strict_response.status(), StatusCode::BAD_REQUEST);
+    let strict_body = read_json(strict_response).await?;
+    assert_eq!(strict_body["error"], "invalid_dpop_proof");
+    assert!(strict_body["error_description"].as_str().unwrap_or("").contains("iat"));
+
+    let (state_tolerant, subject_signer, actor_signer, _) =
+        build_test_state_with_leeways(false, 120, 30)?;
+    let tolerant_subject_token = signed_subject_token(&subject_signer, now)?;
+    let tolerant_actor_token = signed_assertion(&actor_signer, now, "actor-jti-dpop-leeway-ok")?;
+    let tolerant_proof = dpop_proof(future, "dpop-leeway-ok", "POST", "https://sts.example/token")?;
+    let tolerant_body = serde_urlencoded::to_string([
+        ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
+        ("subject_token", tolerant_subject_token.as_str()),
+        ("subject_token_type", ACCESS_TOKEN_TYPE),
+        ("actor_token", tolerant_actor_token.as_str()),
+        ("actor_token_type", JWT_TOKEN_TYPE),
+        ("audience", "api://chat-mcp"),
+        ("scope", "chat.read"),
+    ])
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
+    let tolerant_response =
+        post_token_form_with_dpop(state_tolerant, tolerant_body, &tolerant_proof).await?;
+    assert_eq!(tolerant_response.status(), StatusCode::OK);
+    Ok(())
+}
+
+#[tokio::test]
+async fn audit_events_chain_advances_per_exchange() -> TestResult {
+    let (state, subject_signer, actor_signer, _) = test_state_with_audit_chain()?;
+
+    let now = unix_now();
+    let subject_token = signed_subject_token(&subject_signer, now)?;
+    let actor_token = signed_assertion(&actor_signer, now, "actor-jti-chain-1")?;
+    let body = serde_urlencoded::to_string([
+        ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
+        ("subject_token", subject_token.as_str()),
+        ("subject_token_type", ACCESS_TOKEN_TYPE),
+        ("actor_token", actor_token.as_str()),
+        ("actor_token_type", JWT_TOKEN_TYPE),
+        ("audience", "api://chat-mcp"),
+        ("scope", "chat.read"),
+    ])
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
+    let first = post_token_form(state.clone(), body).await?;
+    assert_eq!(first.status(), StatusCode::OK);
+
+    let first_hash = state.audit_chain_previous_hash().ok_or_else(|| {
+        std::io::Error::other("audit chain hash should exist after first exchange")
+    })?;
+
+    let actor_token_2 = signed_assertion(&actor_signer, now, "actor-jti-chain-2")?;
+    let second_body = serde_urlencoded::to_string([
+        ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
+        ("subject_token", subject_token.as_str()),
+        ("subject_token_type", ACCESS_TOKEN_TYPE),
+        ("actor_token", actor_token_2.as_str()),
+        ("actor_token_type", JWT_TOKEN_TYPE),
+        ("audience", "api://chat-mcp"),
+        ("scope", "chat.read"),
+    ])
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
+    let second = post_token_form(state.clone(), second_body).await?;
+    assert_eq!(second.status(), StatusCode::OK);
+
+    assert_eq!(state.audit_chain_sequence(), Some(2));
+    assert_eq!(state.audit_chain_event_count(), 2);
+    let second_hash = state.audit_chain_previous_hash().ok_or_else(|| {
+        std::io::Error::other("audit chain hash should exist after second exchange")
+    })?;
+    assert_ne!(first_hash, second_hash);
+    assert_eq!(state.audit_events().len(), 2);
     Ok(())
 }
 
@@ -1210,10 +1466,8 @@ async fn token_route_rejects_client_assertion_client_id_mismatch() -> TestResult
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     let body = read_json(response).await?;
     assert_eq!(body["error"], "invalid_client");
-    assert_eq!(
-        body["error_description"],
-        "client_id does not match the authenticated client_assertion"
-    );
+    let description = body["error_description"].as_str().unwrap_or("");
+    assert_eq!(description, "client authentication failed");
     Ok(())
 }
 
@@ -1249,9 +1503,8 @@ async fn token_route_rejects_client_assertion_signed_by_another_client_key() -> 
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     let body = read_json(response).await?;
     assert_eq!(body["error"], "invalid_client");
-    assert!(
-        body["error_description"].as_str().unwrap_or("").contains("signing key does not belong")
-    );
+    let description = body["error_description"].as_str().unwrap_or("");
+    assert_eq!(description, "client authentication failed");
     Ok(())
 }
 
@@ -1284,9 +1537,8 @@ async fn token_route_rejects_actor_token_signed_by_cross_domain_client_key() -> 
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     let body = read_json(response).await?;
     assert_eq!(body["error"], "invalid_client");
-    assert!(
-        body["error_description"].as_str().unwrap_or("").contains("signing key does not belong")
-    );
+    let description = body["error_description"].as_str().unwrap_or("");
+    assert_eq!(description, "client authentication failed");
     Ok(())
 }
 
@@ -1315,6 +1567,27 @@ async fn token_route_rejects_private_key_jwt_delegation_without_actor_token() ->
     let body = read_json(response).await?;
     assert_eq!(body["error"], "invalid_request");
     assert_eq!(body["error_description"], "actor_token required for delegation");
+    Ok(())
+}
+
+#[tokio::test]
+async fn token_route_rejects_missing_target_before_actor_token_requirement() -> TestResult {
+    let (mut state, subject_signer, _, _) = test_state()?;
+    state.config.token_exchange_mode = TokenExchangeMode::Delegation;
+    let subject_token = signed_subject_token(&subject_signer, unix_now())?;
+
+    let body = serde_urlencoded::to_string([
+        ("grant_type", TOKEN_EXCHANGE_GRANT_TYPE),
+        ("subject_token", subject_token.as_str()),
+        ("subject_token_type", ACCESS_TOKEN_TYPE),
+    ])
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
+
+    let response = post_token_form(state, body).await?;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let body = read_json(response).await?;
+    assert_eq!(body["error"], "invalid_target");
+    assert_eq!(body["error_description"], "no target audience supplied");
     Ok(())
 }
 

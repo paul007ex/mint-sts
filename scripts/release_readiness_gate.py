@@ -359,6 +359,14 @@ def build_report(args: argparse.Namespace) -> tuple[dict[str, Any], Path, Path]:
             True,
         ),
         (
+            "terraform-k8s-static-scan",
+            "Static guard for Terraform-authored Kubernetes provider resources.",
+            ["python3", "scripts/terraform_k8s_static_scan.py"],
+            True,
+            False,
+            False,
+        ),
+        (
             "kubernetes-manifest-lint",
             "Deterministic raw Kubernetes manifest lint.",
             ["cargo", "test", "-p", "sts-http", "--test", "k8s_manifest_lint"],

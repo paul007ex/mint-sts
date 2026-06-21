@@ -296,14 +296,14 @@ mod tests {
 
     #[test]
     fn redis_key_prefix_is_restricted() {
-        assert_eq!(validate_key_prefix("prod-1:_sts").unwrap(), "prod-1:_sts");
+        assert_eq!(validate_key_prefix("prod-1:_sts"), Ok("prod-1:_sts".to_string()));
         assert!(validate_key_prefix("").is_err());
         assert!(validate_key_prefix("prod sts").is_err());
     }
 
     #[test]
     fn redis_ttl_must_be_positive() {
-        assert_eq!(ttl_seconds(105, 100).unwrap(), 5);
+        assert_eq!(ttl_seconds(105, 100), Ok(5));
         assert!(ttl_seconds(100, 100).is_err());
         assert!(ttl_seconds(99, 100).is_err());
     }

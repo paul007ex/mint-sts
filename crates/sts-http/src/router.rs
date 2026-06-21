@@ -1,4 +1,8 @@
 use super::*;
+use axum::extract::Request;
+use axum::middleware::{self, Next};
+use tower_http::trace::{DefaultOnResponse, TraceLayer};
+use tracing::{Level, info_span};
 
 /// Build the Axum router for the public STS endpoints.
 ///
@@ -32,4 +36,40 @@ pub fn router(state: HttpState) -> Router {
     }
 
     app.with_state(state)
+        .layer(
+            TraceLayer::new_for_http()
+                .make_span_with(|request: &http::Request<_>| {
+                    let request_id = request
+                        .headers()
+                        .get(X_REQUEST_ID)
+                        .and_then(|value| value.to_str().ok())
+                        .unwrap_or("<invalid>");
+                    info_span!(
+                        "request",
+                        method = %request.method(),
+                        path = %request.uri().path(),
+                        version = ?request.version(),
+                        request_id = %request_id
+                    )
+                })
+                .on_response(DefaultOnResponse::new().level(Level::INFO)),
+        )
+        .layer(middleware::from_fn(request_id_middleware))
+}
+
+async fn request_id_middleware(mut request: Request, next: Next) -> Response {
+    let request_id =
+        request.headers().get(X_REQUEST_ID).cloned().unwrap_or_else(generated_request_id);
+    request.headers_mut().insert(X_REQUEST_ID, request_id.clone());
+
+    let mut response = next.run(request).await;
+    response.headers_mut().insert(X_REQUEST_ID, request_id);
+    response
+}
+
+fn generated_request_id() -> HeaderValue {
+    let mut bytes = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    let encoded = URL_SAFE_NO_PAD.encode(bytes);
+    HeaderValue::from_str(&encoded).unwrap_or_else(|_| HeaderValue::from_static("unavailable"))
 }

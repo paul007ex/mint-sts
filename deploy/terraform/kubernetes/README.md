@@ -19,6 +19,17 @@ Current safety scope:
 - `sts_issuer` must be the public HTTPS STS issuer. Do not set it to an
   in-cluster `http://*.svc.cluster.local` Service URL; the runtime rejects
   non-loopback HTTP issuers.
+- rollouts use `max_surge=0` and `max_unavailable=1` to avoid overlapping
+  memory-backed STS Pods during a single-replica update.
+- termination uses a 60 second grace period plus a short preStop drain delay.
+- topology spread is keyed on `kubernetes.io/hostname`; multi-replica plans need
+  enough schedulable nodes rather than silently colocating all replicas.
+- the Pod uses a dedicated ServiceAccount with token automount disabled because
+  the STS does not call the Kubernetes API.
+- a PodDisruptionBudget is rendered only for `replicas > 1`; the single-replica
+  reference deployment intentionally does not imply HA.
+- startup probes call `/readyz` so slow key/JWKS bootstrap is allowed to settle
+  before liveness restarts are enforced.
 - secret values are sensitive Terraform variables and must not be committed.
 
 ## Validate
@@ -27,12 +38,24 @@ Current safety scope:
 terraform -chdir=deploy/terraform/kubernetes fmt -check
 terraform -chdir=deploy/terraform/kubernetes init -backend=false
 terraform -chdir=deploy/terraform/kubernetes validate
+python3 scripts/terraform_k8s_static_scan.py
+```
+
+`kubernetes_config_path` is required for `plan` and `apply`. This reference
+module intentionally does not rely on the Kubernetes provider's ambient default,
+which can otherwise fall back to `http://localhost/api/v1` and fail late during
+apply. Pass an explicit kubeconfig path and, when needed, an explicit context:
+
+```bash
+-var="kubernetes_config_path=$HOME/.kube/config" \
+-var="kubernetes_config_context=your-context"
 ```
 
 ## Example Plan
 
 ```bash
 terraform -chdir=deploy/terraform/kubernetes plan \
+  -var="kubernetes_config_path=$HOME/.kube/config" \
   -var='idp_issuer=https://your-idp.example.invalid/oauth2/default' \
   -var='expected_subject_aud=api://chat-mcp' \
   -var='sts_issuer=https://sts.example.invalid' \

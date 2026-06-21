@@ -20,7 +20,7 @@ pub(super) fn validate_dpop_header(
         htm: "POST",
         htu: &state.token_endpoint(),
         now,
-        clock_skew_leeway: state.config.clock_skew_leeway,
+        clock_skew_leeway: state.config.dpop_clock_skew_leeway,
     })
     .map(Some)
     .map_err(map_dpop_error)

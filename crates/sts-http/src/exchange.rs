@@ -19,6 +19,7 @@ use dpop::{record_dpop_replay, token_type_for_sender, validate_dpop_header};
 use gates::apply_common_gates;
 pub(crate) use policy::resolve_target_for_request;
 use policy::{resolve_scope_for_request, signing_decision_for_target};
+use state::ExchangeAuditEvent;
 use token_lifecycle::{introspection_response_for_token, verified_sts_access_token};
 
 pub(crate) async fn introspect(
@@ -71,23 +72,48 @@ pub(crate) async fn token(
     State(state): State<HttpState>,
     body: Bytes,
 ) -> Result<(HeaderMap, Json<TokenResponse>), HttpError> {
+    let mut audit_context = ExchangeAuditContext::default();
     let metrics = state.metrics.clone();
-    let result = token_inner(headers, state, body).await;
+    let result = token_inner(headers, state.clone(), body, &mut audit_context).await;
     metrics.record_exchange(&result);
-    result
+
+    match result {
+        Ok((headers, response, jti)) => {
+            audit_context.jti = Some(jti);
+            state.record_exchange_audit(&audit_context.to_event(
+                "allow",
+                "exchange completed".to_string(),
+                unix_now(),
+            ));
+            Ok((headers, response))
+        }
+        Err(error) => {
+            state.record_exchange_audit(&audit_context.to_event(
+                "deny",
+                error.description.clone(),
+                unix_now(),
+            ));
+            Err(error)
+        }
+    }
 }
 
 async fn token_inner(
     headers: HeaderMap,
     state: HttpState,
     body: Bytes,
-) -> Result<(HeaderMap, Json<TokenResponse>), HttpError> {
+    audit_context: &mut ExchangeAuditContext,
+) -> Result<(HeaderMap, Json<TokenResponse>, String), HttpError> {
     let form = parse_token_form(&headers, &body)?;
     let empty_actor_token_supplied = form.empty_actor_token_supplied;
     let request = form.into_exchange_request();
     validate_request_params(&request, state.config.max_token_len)?;
+    let target = resolve_target_for_request(&request, &state)?;
+    audit_context.target = Some(target.clone());
     let mode = effective_exchange_mode(&state.config, &request, empty_actor_token_supplied);
+    audit_context.mode = mode.label();
     let client_claims = authenticate_client_if_present(&state, &request, mode)?;
+    audit_context.client_id = client_claims.as_ref().map(|claims| claims.sub.clone());
     let dpop_binding = validate_dpop_header(&headers, &state, unix_now())?;
 
     let expected_subject_audiences =
@@ -102,13 +128,14 @@ async fn token_inner(
     )
     .map_err(|err| map_subject_verify_error(&err))?;
 
-    let target = resolve_target_for_request(&request, &state)?;
     let scope = resolve_scope_for_request(&request, &state, &subject_claims, &target)?;
+    audit_context.scope = Some(scope.clone());
     let subject_sub = subject_claims
         .sub
         .clone()
         .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| HttpError::invalid_grant("subject token missing sub"))?;
+    audit_context.subject_sub = Some(subject_sub.clone());
     let exchange = VerifiedExchange {
         subject_claims,
         subject_sub,
@@ -119,9 +146,44 @@ async fn token_inner(
     };
 
     match mode {
-        EffectiveExchangeMode::Delegation => exchange_delegation(state, request, exchange).await,
+        EffectiveExchangeMode::Delegation => {
+            exchange_delegation(state, request, exchange, audit_context).await
+        }
         EffectiveExchangeMode::Impersonation => {
-            exchange_impersonation(state, request, exchange).await
+            exchange_impersonation(state, request, exchange, audit_context).await
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct ExchangeAuditContext {
+    mode: &'static str,
+    subject_sub: Option<String>,
+    actor_sub: Option<String>,
+    client_id: Option<String>,
+    target: Option<String>,
+    scope: Option<String>,
+    jti: Option<String>,
+}
+
+impl ExchangeAuditContext {
+    fn to_event(
+        &self,
+        decision: &'static str,
+        reason: String,
+        timestamp: i64,
+    ) -> ExchangeAuditEvent {
+        ExchangeAuditEvent {
+            timestamp,
+            mode: self.mode,
+            decision,
+            reason,
+            subject_sub: self.subject_sub.clone(),
+            actor_sub: self.actor_sub.clone(),
+            client_id: self.client_id.clone(),
+            target: self.target.clone(),
+            scope: self.scope.clone(),
+            jti: self.jti.clone(),
         }
     }
 }
@@ -146,18 +208,22 @@ async fn exchange_delegation(
     state: HttpState,
     request: ExchangeRequest,
     exchange: VerifiedExchange,
-) -> Result<(HeaderMap, Json<TokenResponse>), HttpError> {
+    audit_context: &mut ExchangeAuditContext,
+) -> Result<(HeaderMap, Json<TokenResponse>, String), HttpError> {
     let client_authenticated = exchange.client_claims.is_some();
     let actor_token = request.actor_token.as_deref().ok_or_else(|| {
         if client_authenticated {
             HttpError::invalid_request("actor_token required for delegation")
         } else {
-            HttpError::invalid_client(
-                "no client authentication: send a client_assertion or an actor_token",
-            )
+            HttpError::invalid_client_auth_failed("client auth required for this exchange")
         }
     })?;
     let actor_claims = verify_actor_token(&state, actor_token, &request.subject_token)?;
+    audit_context.actor_sub = Some(actor_claims.sub.clone());
+    let authenticated_client_sub =
+        exchange.client_claims.as_ref().map(|claims| claims.sub.as_str());
+    audit_context.client_id =
+        Some(delegation_client_id(authenticated_client_sub, actor_claims.sub.as_str()));
     apply_common_gates(&state, &exchange, &actor_claims, EffectiveExchangeMode::Delegation)?;
     let signing_decision = signing_decision_for_target(&state, &exchange.target)?;
 
@@ -171,7 +237,7 @@ async fn exchange_delegation(
     let act = build_act(actor_claims.sub.clone(), prior_act);
     let actor_jti =
         actor_claims.jti.as_deref().filter(|value| !value.trim().is_empty()).ok_or_else(|| {
-            HttpError::invalid_client("actor_token jti must be a non-empty string")
+            HttpError::invalid_client_auth_failed("actor_token jti must be a non-empty string")
         })?;
     state
         .replay
@@ -203,6 +269,7 @@ async fn exchange_delegation(
         Some(act),
         exchange.dpop_binding.as_ref().map(|binding| binding.jkt.clone()),
     );
+    let jti = payload.jti.clone();
     payload.auth_time = exchange.subject_claims.auth_time;
     payload.acr = exchange.subject_claims.acr.clone();
     payload.amr = exchange.subject_claims.amr.clone().unwrap_or_default();
@@ -225,6 +292,7 @@ async fn exchange_delegation(
             pqc_fallback: signing_decision.pqc_fallback,
             pqc_fallback_reason: signing_decision.pqc_fallback_reason.map(ToString::to_string),
         }),
+        jti,
     ))
 }
 
@@ -232,16 +300,17 @@ async fn exchange_impersonation(
     state: HttpState,
     request: ExchangeRequest,
     exchange: VerifiedExchange,
-) -> Result<(HeaderMap, Json<TokenResponse>), HttpError> {
+    audit_context: &mut ExchangeAuditContext,
+) -> Result<(HeaderMap, Json<TokenResponse>, String), HttpError> {
     if request.actor_token.is_some() {
-        return Err(HttpError::invalid_client(
-            "impersonation requires client_assertion, not actor_token",
+        return Err(HttpError::invalid_client_auth_failed(
+            "impersonation requires client_assertion",
         ));
     }
-    let client_claims = exchange
-        .client_claims
-        .as_ref()
-        .ok_or_else(|| HttpError::invalid_client("impersonation requires client_assertion"))?;
+    let client_claims = exchange.client_claims.as_ref().ok_or_else(|| {
+        HttpError::invalid_client_auth_failed("impersonation requires client_assertion")
+    })?;
+    audit_context.actor_sub = Some(client_claims.sub.clone());
     let Some(policy_entry) = state.config.impersonation_policy.clients.get(&client_claims.sub)
     else {
         return Err(HttpError::invalid_request(format!(
@@ -286,6 +355,7 @@ async fn exchange_impersonation(
         None,
         exchange.dpop_binding.as_ref().map(|binding| binding.jkt.clone()),
     );
+    let jti = payload.jti.clone();
     payload.auth_time = exchange.subject_claims.auth_time;
     payload.acr = exchange.subject_claims.acr.clone();
     payload.amr = exchange.subject_claims.amr.clone().unwrap_or_default();
@@ -308,7 +378,17 @@ async fn exchange_impersonation(
             pqc_fallback: signing_decision.pqc_fallback,
             pqc_fallback_reason: signing_decision.pqc_fallback_reason.map(ToString::to_string),
         }),
+        jti,
     ))
+}
+
+impl EffectiveExchangeMode {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Delegation => "delegation",
+            Self::Impersonation => "impersonation",
+        }
+    }
 }
 
 fn usable_issued_lifetime(exp: i64, now: i64) -> Result<i64, HttpError> {
@@ -442,7 +522,7 @@ fn verify_actor_token(
             key_binding_registry: Some(&key_binding_registry),
         },
     )
-    .map_err(|err| HttpError::invalid_client(err.message))
+    .map_err(|err| HttpError::invalid_client_auth_failed(err.message))
 }
 
 fn map_subject_verify_error(err: &VerifyError) -> HttpError {
@@ -451,13 +531,19 @@ fn map_subject_verify_error(err: &VerifyError) -> HttpError {
     // invalid_request error code." A bad audience/issuer/lifetime/signature on the
     // subject token is exactly "subject_token invalid", so all of these map to
     // invalid_request (not invalid_grant, which §2.2.1 does not use here).
+    //
+    // #301: keep the public description stable and generic. Low-level compact-JWS,
+    // parser, claim, issuer, or audience details belong in server-side telemetry,
+    // not the OAuth response body.
     match err.kind {
         VerifyErrorKind::InvalidAudience
         | VerifyErrorKind::InvalidIssuer
         | VerifyErrorKind::InvalidLifetime
         | VerifyErrorKind::InvalidToken
-        | VerifyErrorKind::InvalidClaims => HttpError::invalid_request(err.message.clone()),
-        _ => HttpError::invalid_request(err.message.clone()),
+        | VerifyErrorKind::InvalidClaims => {
+            HttpError::invalid_request("subject_token is malformed or invalid")
+        }
+        _ => HttpError::invalid_request("subject_token is malformed or invalid"),
     }
 }
 

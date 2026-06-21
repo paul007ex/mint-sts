@@ -15,6 +15,16 @@ resource "kubernetes_namespace_v1" "this" {
   }
 }
 
+resource "kubernetes_service_account_v1" "this" {
+  metadata {
+    name      = var.name
+    namespace = kubernetes_namespace_v1.this.metadata[0].name
+    labels    = local.labels
+  }
+
+  automount_service_account_token = false
+}
+
 resource "kubernetes_config_map_v1" "this" {
   metadata {
     name      = "${var.name}-config"
@@ -118,6 +128,15 @@ resource "kubernetes_deployment_v1" "this" {
   spec {
     replicas = var.replicas
 
+    strategy {
+      type = "RollingUpdate"
+
+      rolling_update {
+        max_surge       = "0"
+        max_unavailable = "1"
+      }
+    }
+
     selector {
       match_labels = local.labels
     }
@@ -131,6 +150,20 @@ resource "kubernetes_deployment_v1" "this" {
       }
 
       spec {
+        service_account_name             = kubernetes_service_account_v1.this.metadata[0].name
+        automount_service_account_token  = false
+        termination_grace_period_seconds = 60
+
+        topology_spread_constraint {
+          max_skew           = 1
+          topology_key       = "kubernetes.io/hostname"
+          when_unsatisfiable = "DoNotSchedule"
+
+          label_selector {
+            match_labels = local.labels
+          }
+        }
+
         security_context {
           run_as_non_root = true
           run_as_user     = local.runtime_uid
@@ -209,6 +242,16 @@ resource "kubernetes_deployment_v1" "this" {
             failure_threshold     = 3
           }
 
+          startup_probe {
+            http_get {
+              path = "/readyz"
+              port = "http"
+            }
+            period_seconds    = 2
+            timeout_seconds   = 2
+            failure_threshold = 30
+          }
+
           liveness_probe {
             http_get {
               path = "/livez"
@@ -218,6 +261,14 @@ resource "kubernetes_deployment_v1" "this" {
             period_seconds        = 30
             timeout_seconds       = 2
             failure_threshold     = 3
+          }
+
+          lifecycle {
+            pre_stop {
+              exec {
+                command = ["/bin/sh", "-c", "sleep 5"]
+              }
+            }
           }
 
           resources {
@@ -253,6 +304,24 @@ resource "kubernetes_deployment_v1" "this" {
           }
         }
       }
+    }
+  }
+}
+
+resource "kubernetes_pod_disruption_budget_v1" "this" {
+  count = var.replicas > 1 ? 1 : 0
+
+  metadata {
+    name      = var.name
+    namespace = kubernetes_namespace_v1.this.metadata[0].name
+    labels    = local.labels
+  }
+
+  spec {
+    min_available = 1
+
+    selector {
+      match_labels = local.labels
     }
   }
 }

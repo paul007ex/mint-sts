@@ -195,10 +195,55 @@ fn runtime_config_loads_a_minimal_valid_env() -> TestResult {
     assert!(!cfg.allow_non_pqc_inbound);
     assert_eq!(cfg.inbound_assertion_algs, vec!["ML-DSA-65"]);
     assert_eq!(cfg.subject_token_signing_algs, vec!["ML-DSA-65"]);
+    assert_eq!(cfg.clock_skew_leeway, 30);
+    assert_eq!(cfg.dpop_clock_skew_leeway, 30);
     assert!(cfg.sts_signing_public_jwks_file.is_none());
     assert!(cfg.mock_external_signer_key_file.is_none());
     assert_eq!(cfg.replay_backend, ReplayBackend::Memory);
     Ok(())
+}
+
+#[test]
+fn runtime_config_rejects_invalid_pqc_preferred_bool() {
+    let source = runtime_config_source(&[("STS_PQC_PREFERRED", "tru")], &[]);
+    let err = RuntimeConfig::from_source(&source).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::InvalidValue);
+    assert_eq!(err.key.as_deref(), Some("STS_PQC_PREFERRED"));
+    assert!(err.message.contains("must be true or false"));
+}
+
+#[test]
+fn runtime_config_rejects_invalid_allow_non_pqc_bool() {
+    let source = runtime_config_source(&[("STS_ALLOW_NON_PQC", "2")], &[]);
+    let err = RuntimeConfig::from_source(&source).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::InvalidValue);
+    assert_eq!(err.key.as_deref(), Some("STS_ALLOW_NON_PQC"));
+    assert!(err.message.contains("must be true or false"));
+}
+
+#[test]
+fn runtime_config_rejects_invalid_logical_flags() {
+    let source = runtime_config_source(&[("STS_ENABLE_METRICS", "maybe")], &[]);
+    let err = RuntimeConfig::from_source(&source).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::InvalidValue);
+    assert_eq!(err.key.as_deref(), Some("STS_ENABLE_METRICS"));
+}
+
+#[test]
+fn runtime_config_dpop_clock_skew_leeway_is_configurable() -> TestResult {
+    let source = runtime_config_source(&[("DPOP_CLOCK_SKEW_LEEWAY", "5")], &[]);
+    let cfg = RuntimeConfig::from_source(&source)?;
+    assert_eq!(cfg.clock_skew_leeway, 30);
+    assert_eq!(cfg.dpop_clock_skew_leeway, 5);
+    Ok(())
+}
+
+#[test]
+fn runtime_config_rejects_invalid_dpop_clock_skew_leeway() {
+    let source = runtime_config_source(&[("DPOP_CLOCK_SKEW_LEEWAY", "-1")], &[]);
+    let err = RuntimeConfig::from_source(&source).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::InvalidValue);
+    assert_eq!(err.key.as_deref(), Some("DPOP_CLOCK_SKEW_LEEWAY"));
 }
 
 #[test]
@@ -665,5 +710,21 @@ fn runtime_config_canonicalizes_https_and_loopback_http_sts_issuers() -> TestRes
         let cfg = RuntimeConfig::from_source(&minimal_source_with_sts_issuer(raw))?;
         assert_eq!(cfg.our_issuer, expected);
     }
+    Ok(())
+}
+
+#[test]
+fn runtime_config_does_not_fallback_client_insecure_jwks_flag_to_actor() -> TestResult {
+    let source = runtime_config_source(
+        &[
+            ("ALLOW_INSECURE_ACTOR_JWKS", "true"),
+            ("ACTOR_JWKS_SHA256", "deadbeef"),
+            ("CLIENT_JWKS_FILE", "/tmp/client-jwks.json"),
+        ],
+        &[],
+    );
+    let cfg = RuntimeConfig::from_source(&source)?;
+    assert!(cfg.allow_insecure_actor_jwks);
+    assert!(!cfg.allow_insecure_client_jwks);
     Ok(())
 }

@@ -15,7 +15,7 @@ pub(super) fn authenticate_online_client(
         || request.client_assertion_type.is_some()
         || request.client_id.is_some();
     if !has_client_auth {
-        return Err(HttpError::invalid_client("client_assertion required"));
+        return Err(HttpError::invalid_client_auth_failed("client_assertion required"));
     }
     for (field, value) in [
         ("client_assertion", request.client_assertion.as_ref()),
@@ -23,14 +23,16 @@ pub(super) fn authenticate_online_client(
         ("client_id", request.client_id.as_ref()),
     ] {
         if value.is_some_and(|value| value.trim().is_empty()) {
-            return Err(HttpError::invalid_client(format!("{field} present but empty")));
+            return Err(HttpError::invalid_client_auth_failed(format!(
+                "{field} present but empty"
+            )));
         }
     }
     validate_client_assertion_type(&request)?;
     let assertion = request
         .client_assertion
         .as_deref()
-        .ok_or_else(|| HttpError::invalid_client("client_assertion required"))?;
+        .ok_or_else(|| HttpError::invalid_client_auth_failed("client_assertion required"))?;
     let endpoint = endpoint.to_string();
     let audiences = vec![state.config.our_issuer.clone(), endpoint];
     let key_binding_registry = key_binding_registry(state);
@@ -48,14 +50,17 @@ pub(super) fn authenticate_online_client(
             key_binding_registry: Some(&key_binding_registry),
         },
     )
-    .map_err(|err| HttpError::invalid_client(err.message))?;
+    .map_err(|err| HttpError::invalid_client_auth_failed(err.message))?;
     if !state.config.client_ids.contains(&claims.sub) {
-        return Err(HttpError::invalid_client(format!("client {:?} not permitted", claims.sub)));
+        return Err(HttpError::invalid_client_auth_failed(format!(
+            "client {:?} not permitted",
+            claims.sub
+        )));
     }
     if let Some(client_id) = request.client_id.as_deref()
         && client_id != claims.sub
     {
-        return Err(HttpError::invalid_client(
+        return Err(HttpError::invalid_client_auth_failed(
             "client_id does not match the authenticated client_assertion",
         ));
     }
@@ -78,19 +83,23 @@ pub(super) fn authenticate_client_if_present(
 
     if mode == EffectiveExchangeMode::Impersonation {
         if request.actor_token.is_some() {
-            return Err(HttpError::invalid_client(
+            return Err(HttpError::invalid_client_auth_failed(
                 "impersonation requires client_assertion, not actor_token",
             ));
         }
         if !has_client_auth {
-            return Err(HttpError::invalid_client("impersonation requires client_assertion"));
+            return Err(HttpError::invalid_client_auth_failed(
+                "impersonation requires client_assertion",
+            ));
         }
     }
 
     if matches!(state.config.client_auth_policy, ClientAuthPolicy::PrivateKeyJwtRequired)
         && !has_client_auth
     {
-        return Err(HttpError::invalid_client("client_assertion required by CLIENT_AUTH_POLICY"));
+        return Err(HttpError::invalid_client_auth_failed(
+            "client_assertion required by CLIENT_AUTH_POLICY",
+        ));
     }
     if !has_client_auth {
         return Ok(None);
@@ -102,7 +111,9 @@ pub(super) fn authenticate_client_if_present(
         ("client_id", request.client_id.as_ref()),
     ] {
         if value.is_some_and(|value| value.trim().is_empty()) {
-            return Err(HttpError::invalid_client(format!("{field} present but empty")));
+            return Err(HttpError::invalid_client_auth_failed(format!(
+                "{field} present but empty"
+            )));
         }
     }
 
@@ -110,7 +121,7 @@ pub(super) fn authenticate_client_if_present(
     let assertion = request
         .client_assertion
         .as_deref()
-        .ok_or_else(|| HttpError::invalid_client("client_assertion required"))?;
+        .ok_or_else(|| HttpError::invalid_client_auth_failed("client_assertion required"))?;
     let audiences = vec![state.config.our_issuer.clone(), state.token_endpoint()];
     let key_binding_registry = key_binding_registry(state);
     let claims = verify_assertion_with_allowed_algs(
@@ -127,15 +138,18 @@ pub(super) fn authenticate_client_if_present(
             key_binding_registry: Some(&key_binding_registry),
         },
     )
-    .map_err(|err| HttpError::invalid_client(err.message))?;
+    .map_err(|err| HttpError::invalid_client_auth_failed(err.message))?;
 
     if !state.config.client_ids.contains(&claims.sub) {
-        return Err(HttpError::invalid_client(format!("client {:?} not permitted", claims.sub)));
+        return Err(HttpError::invalid_client_auth_failed(format!(
+            "client {:?} not permitted",
+            claims.sub
+        )));
     }
     if let Some(client_id) = request.client_id.as_deref()
         && client_id != claims.sub
     {
-        return Err(HttpError::invalid_client(
+        return Err(HttpError::invalid_client_auth_failed(
             "client_id does not match the authenticated client_assertion",
         ));
     }
@@ -166,17 +180,14 @@ pub(super) async fn record_client_assertion_replay(
 }
 
 fn client_assertion_jti(claims: &AssertionClaims) -> Result<&str, HttpError> {
-    claims
-        .jti
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| HttpError::invalid_client("client_assertion jti must be a non-empty string"))
+    claims.jti.as_deref().map(str::trim).filter(|value| !value.is_empty()).ok_or_else(|| {
+        HttpError::invalid_client_auth_failed("client_assertion jti must be a non-empty string")
+    })
 }
 
 fn validate_client_assertion_type(request: &ExchangeRequest) -> Result<(), HttpError> {
     if request.client_assertion_type.as_deref() != Some(CLIENT_ASSERTION_TYPE) {
-        return Err(HttpError::invalid_client(format!(
+        return Err(HttpError::invalid_client_auth_failed(format!(
             "client_assertion_type must be {CLIENT_ASSERTION_TYPE}"
         )));
     }
@@ -185,9 +196,9 @@ fn validate_client_assertion_type(request: &ExchangeRequest) -> Result<(), HttpE
 
 fn map_client_assertion_replay_error(err: sts_replay::ReplayError) -> HttpError {
     match err.kind {
-        ReplayErrorKind::InvalidRequest => HttpError::invalid_client(err.message),
+        ReplayErrorKind::InvalidRequest => HttpError::invalid_client_auth_failed(err.message),
         ReplayErrorKind::ReplayDetected => {
-            HttpError::invalid_client("client_assertion replay detected")
+            HttpError::invalid_client_auth_failed("client_assertion replay detected")
         }
         ReplayErrorKind::StoreFull => HttpError::service_unavailable(err.message),
     }

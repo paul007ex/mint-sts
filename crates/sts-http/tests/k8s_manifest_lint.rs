@@ -60,6 +60,21 @@ fn liveness_probe_targets_livez() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
+fn startup_probe_targets_readyz() -> Result<(), Box<dyn std::error::Error>> {
+    let manifest = deployment_manifest()?;
+    assert_eq!(
+        probe_path(&manifest, "startupProbe:")?,
+        "/readyz",
+        "startupProbe must hit /readyz so slow key/JWKS bootstrap does not trigger liveness restarts"
+    );
+    assert!(
+        manifest.contains("failureThreshold: 30"),
+        "startupProbe needs an explicit failure window for slow cryptographic startup"
+    );
+    Ok(())
+}
+
+#[test]
 fn no_stale_probe_paths_remain() -> Result<(), Box<dyn std::error::Error>> {
     let manifest = deployment_manifest()?;
     assert!(
@@ -79,6 +94,51 @@ fn pod_template_has_secret_revision_rollout_annotation() -> Result<(), Box<dyn s
     assert!(
         manifest.contains("qumint-sts.io/secret-revision:"),
         "key/JWKS Secret rotation must have an explicit Pod-template revision annotation"
+    );
+    Ok(())
+}
+
+#[test]
+fn rollout_strategy_does_not_overlap_memory_backed_pods() -> Result<(), Box<dyn std::error::Error>>
+{
+    let manifest = deployment_manifest()?;
+    assert!(manifest.contains("maxSurge: 0"), "rollouts must not surge extra STS pods");
+    assert!(
+        manifest.contains("maxUnavailable: 1"),
+        "rollouts should stop the old single-replica pod before starting the replacement"
+    );
+    Ok(())
+}
+
+#[test]
+fn pod_shutdown_has_explicit_drain_contract() -> Result<(), Box<dyn std::error::Error>> {
+    let manifest = deployment_manifest()?;
+    assert!(
+        manifest.contains("terminationGracePeriodSeconds: 60"),
+        "pod termination grace must be explicit for in-flight exchange shutdown"
+    );
+    assert!(manifest.contains("preStop:"), "pod must include a preStop drain hook");
+    assert!(
+        manifest.contains(r#"command: ["/bin/sh", "-c", "sleep 5"]"#),
+        "preStop hook should provide a short endpoint-drain delay"
+    );
+    Ok(())
+}
+
+#[test]
+fn pod_topology_spread_avoids_single_node_colocation() -> Result<(), Box<dyn std::error::Error>> {
+    let manifest = deployment_manifest()?;
+    assert!(
+        manifest.contains("topologySpreadConstraints:"),
+        "multi-replica STS pods need a topology-spread scheduling contract"
+    );
+    assert!(
+        manifest.contains("topologyKey: kubernetes.io/hostname"),
+        "topology spread must be node-hostname scoped"
+    );
+    assert!(
+        manifest.contains("whenUnsatisfiable: DoNotSchedule"),
+        "HA-looking replicas must not silently co-locate when node spread is impossible"
     );
     Ok(())
 }

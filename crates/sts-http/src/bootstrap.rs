@@ -203,6 +203,7 @@ fn validate_pqc_inbound_assertion_backend(alg: &str) -> Result<(), BootstrapErro
 pub async fn serve_from_env() -> Result<(), BootstrapError> {
     let source = ConfigSource::from_env();
     let config = RuntimeConfig::from_source(&source)?;
+    init_tracing(&config);
     let addr = parse_bind_addr(&config)?;
     let state = build_state_from_config(config).await?;
     let listener = tokio::net::TcpListener::bind(addr).await.map_err(|err| {
@@ -212,6 +213,25 @@ pub async fn serve_from_env() -> Result<(), BootstrapError> {
         .with_graceful_shutdown(shutdown_signal())
         .await
         .map_err(|err| BootstrapError::InvalidBind { message: format!("server failed: {err}") })
+}
+
+fn init_tracing(config: &RuntimeConfig) {
+    let max_level = match config.log_level.as_str() {
+        "trace" => tracing_subscriber::filter::LevelFilter::TRACE,
+        "debug" => tracing_subscriber::filter::LevelFilter::DEBUG,
+        "info" => tracing_subscriber::filter::LevelFilter::INFO,
+        "warn" => tracing_subscriber::filter::LevelFilter::WARN,
+        "error" => tracing_subscriber::filter::LevelFilter::ERROR,
+        _ => tracing_subscriber::filter::LevelFilter::INFO,
+    };
+
+    let result = if config.log_format_json {
+        tracing_subscriber::fmt().with_max_level(max_level).json().try_init()
+    } else {
+        tracing_subscriber::fmt().with_max_level(max_level).try_init()
+    };
+
+    let _ = result;
 }
 
 /// Resolves when the process receives SIGTERM (Kubernetes rollout / scale-in) or

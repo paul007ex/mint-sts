@@ -447,12 +447,34 @@ pub(crate) fn parse_log_level(source: &ConfigSource) -> Result<String, ConfigErr
         })
 }
 
-pub(crate) fn parse_bool(source: &ConfigSource, key: &str, default: bool) -> bool {
-    source.get(key).map(|value| value.trim().eq_ignore_ascii_case("true")).unwrap_or(default)
+fn parse_bool_value(raw: &str) -> Option<bool> {
+    match raw.trim() {
+        value if value.eq_ignore_ascii_case("true") => Some(true),
+        value if value.eq_ignore_ascii_case("false") => Some(false),
+        _ => None,
+    }
 }
 
-pub(crate) fn parse_allow_non_pqc(source: &ConfigSource) -> bool {
-    let pqc_preferred = parse_bool(source, "STS_PQC_PREFERRED", DEFAULT_PQC_PREFERRED);
+pub(crate) fn parse_bool(
+    source: &ConfigSource,
+    key: &str,
+    default: bool,
+) -> Result<bool, ConfigError> {
+    let raw = source.get(key).map(str::trim).unwrap_or("");
+    if raw.is_empty() {
+        return Ok(default);
+    }
+    parse_bool_value(raw).ok_or_else(|| {
+        ConfigError::new(
+            ConfigErrorKind::InvalidValue,
+            Some(key.to_string()),
+            format!("{key} must be true or false"),
+        )
+    })
+}
+
+pub(crate) fn parse_allow_non_pqc(source: &ConfigSource) -> Result<bool, ConfigError> {
+    let pqc_preferred = parse_bool(source, "STS_PQC_PREFERRED", DEFAULT_PQC_PREFERRED)?;
     parse_bool(source, "STS_ALLOW_NON_PQC", !pqc_preferred)
 }
 
@@ -538,7 +560,7 @@ pub(crate) fn parse_subject_token_signing_algs(
 pub(crate) fn parse_allow_non_pqc_inbound(
     source: &ConfigSource,
     inbound_pqc_preferred: bool,
-) -> bool {
+) -> Result<bool, ConfigError> {
     parse_bool(source, "STS_ALLOW_NON_PQC_INBOUND", !inbound_pqc_preferred)
 }
 
@@ -615,19 +637,6 @@ fn canonical_jws_alg(raw: &str) -> Option<String> {
 pub(crate) fn dedup_preserving_order(values: &mut Vec<String>) {
     let mut seen = BTreeSet::new();
     values.retain(|value| seen.insert(value.clone()));
-}
-
-pub(crate) fn parse_bool_with_fallback(
-    source: &ConfigSource,
-    key: &str,
-    fallback_key: &str,
-    default: bool,
-) -> bool {
-    source
-        .get(key)
-        .or_else(|| source.get(fallback_key))
-        .map(|value| value.trim().eq_ignore_ascii_case("true"))
-        .unwrap_or(default)
 }
 
 pub(crate) fn parse_env_int(
