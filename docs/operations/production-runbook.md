@@ -19,7 +19,7 @@ Use `qumint-sts smoke --allow-network` only when live IdP JWKS retrieval is inte
 
 For MCP or agentgateway deployments, also follow
 [`agentgateway-sts-integration.md`](agentgateway-sts-integration.md). That
-runbook defines the supported server-driven OBO path, token propagation
+runbook defines the supported `gateway_exchange` path, single-token downstream
 contract, and required real-tenant evidence for issue #290.
 
 **MUST CONNECT TO REAL TENANT** for live deployment evidence. Production
