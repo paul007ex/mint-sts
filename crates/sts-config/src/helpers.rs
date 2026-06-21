@@ -617,19 +617,6 @@ pub(crate) fn dedup_preserving_order(values: &mut Vec<String>) {
     values.retain(|value| seen.insert(value.clone()));
 }
 
-pub(crate) fn parse_bool_with_fallback(
-    source: &ConfigSource,
-    key: &str,
-    fallback_key: &str,
-    default: bool,
-) -> bool {
-    source
-        .get(key)
-        .or_else(|| source.get(fallback_key))
-        .map(|value| value.trim().eq_ignore_ascii_case("true"))
-        .unwrap_or(default)
-}
-
 pub(crate) fn parse_env_int(
     source: &ConfigSource,
     key: &str,

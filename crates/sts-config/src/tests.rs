@@ -667,3 +667,19 @@ fn runtime_config_canonicalizes_https_and_loopback_http_sts_issuers() -> TestRes
     }
     Ok(())
 }
+
+#[test]
+fn runtime_config_does_not_fallback_client_insecure_jwks_flag_to_actor() -> TestResult {
+    let source = runtime_config_source(
+        &[
+            ("ALLOW_INSECURE_ACTOR_JWKS", "true"),
+            ("ACTOR_JWKS_SHA256", "deadbeef"),
+            ("CLIENT_JWKS_FILE", "/tmp/client-jwks.json"),
+        ],
+        &[],
+    );
+    let cfg = RuntimeConfig::from_source(&source)?;
+    assert!(cfg.allow_insecure_actor_jwks);
+    assert!(!cfg.allow_insecure_client_jwks);
+    Ok(())
+}

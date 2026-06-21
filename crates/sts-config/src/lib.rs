@@ -473,12 +473,7 @@ impl RuntimeConfig {
             subject_scope_bound_required: parse_bool(source, "SUBJECT_SCOPE_BOUND_REQUIRED", false),
             allow_insecure_jwks: parse_bool(source, "ALLOW_INSECURE_JWKS", false),
             allow_insecure_actor_jwks: parse_bool(source, "ALLOW_INSECURE_ACTOR_JWKS", false),
-            allow_insecure_client_jwks: parse_bool_with_fallback(
-                source,
-                "ALLOW_INSECURE_CLIENT_JWKS",
-                "ALLOW_INSECURE_ACTOR_JWKS",
-                false,
-            ),
+            allow_insecure_client_jwks: parse_bool(source, "ALLOW_INSECURE_CLIENT_JWKS", false),
             allow_insecure_key_file: parse_bool(source, "ALLOW_INSECURE_KEY_FILE", false),
             allow_insecure_http_bind: parse_bool(source, "ALLOW_INSECURE_HTTP_BIND", false),
             actor_jwks_sha256: source
