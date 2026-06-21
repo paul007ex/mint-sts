@@ -15,7 +15,10 @@ mod planner;
 mod policy;
 mod request;
 
-pub use authorization::validate_impersonation_policy;
+pub use authorization::{
+    validate_actor_identity, validate_impersonation_policy, validate_may_act,
+    validate_target_actor_binding, validate_target_client_binding,
+};
 pub use error::{ExchangeError, ExchangeErrorKind};
 pub use issuance::{
     actor_assertion_replay_key, assertion_audience_candidates, configured_exchange_mode,

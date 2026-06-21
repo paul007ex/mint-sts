@@ -2,7 +2,7 @@ use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 use sts_config::{
     ImpersonationPolicy, ImpersonationPolicyEntry, ImpersonationSelector, TargetPolicy,
-    TargetPolicyEntry,
+    TargetPolicyEntry, TrustedActorIssuer,
 };
 use sts_core::{ACCESS_TOKEN_TYPE, ExchangeRequest, JWT_TOKEN_TYPE, TOKEN_EXCHANGE_GRANT_TYPE};
 
@@ -412,4 +412,100 @@ fn validate_impersonation_policy_rejects_wrong_subject_as_invalid_request() {
         error.description(),
         "impersonation of subject \"bob@example.com\" not authorized for client \"client-a\""
     );
+}
+
+#[test]
+fn validate_actor_identity_accepts_self_issued_actor() {
+    let actor_ids = BTreeSet::from(["chat-mcp".to_string()]);
+    let trusted = BTreeMap::new();
+
+    assert_eq!(validate_actor_identity(&actor_ids, &trusted, "chat-mcp", "chat-mcp"), Ok(()));
+}
+
+#[test]
+fn validate_actor_identity_accepts_trusted_gateway_actor_subject() {
+    let actor_ids = BTreeSet::from(["chat-mcp".to_string()]);
+    let trusted = BTreeMap::from([(
+        "https://gateway.example/actors".to_string(),
+        TrustedActorIssuer {
+            issuer: "https://gateway.example/actors".to_string(),
+            allowed_actor_subjects: BTreeSet::from(["chat-mcp".to_string()]),
+            allowed_kids: BTreeSet::from(["gateway-key-1".to_string()]),
+            require_subject_binding: true,
+        },
+    )]);
+
+    assert_eq!(
+        validate_actor_identity(&actor_ids, &trusted, "https://gateway.example/actors", "chat-mcp",),
+        Ok(())
+    );
+}
+
+#[test]
+fn validate_actor_identity_rejects_untrusted_issuer_with_different_subject() {
+    let actor_ids = BTreeSet::from(["chat-mcp".to_string()]);
+    let trusted = BTreeMap::new();
+
+    let error =
+        validate_actor_identity(&actor_ids, &trusted, "https://gateway.example/actors", "chat-mcp")
+            .expect_err("untrusted gateway actor issuer must fail");
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidRequest);
+    assert_eq!(error.description(), "actor_token iss and sub must match");
+}
+
+#[test]
+fn validate_target_actor_binding_rejects_unlisted_actor() {
+    let mut policy = target_policy();
+    assert!(policy.targets.contains_key("api://target"));
+    if let Some(target) = policy.targets.get_mut("api://target") {
+        target.allowed_actors = BTreeSet::from(["servicenow-mcp".to_string()]);
+    }
+
+    let error = validate_target_actor_binding(&policy, "api://target", "chat-mcp")
+        .expect_err("unlisted actor must fail target binding");
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidTarget);
+    assert_eq!(
+        error.description(),
+        "actor \"chat-mcp\" is not authorized for target \"api://target\""
+    );
+}
+
+#[test]
+fn validate_target_client_binding_rejects_unlisted_client() {
+    let mut policy = target_policy();
+    assert!(policy.targets.contains_key("api://target"));
+    if let Some(target) = policy.targets.get_mut("api://target") {
+        target.allowed_clients = BTreeSet::from(["agentgateway".to_string()]);
+    }
+
+    let error = validate_target_client_binding(&policy, "api://target", Some("other-client"))
+        .expect_err("unlisted client must fail target binding");
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidTarget);
+    assert_eq!(
+        error.description(),
+        "client \"other-client\" is not authorized for target \"api://target\""
+    );
+}
+
+#[test]
+fn validate_may_act_accepts_matching_actor_subject_and_issuer() {
+    let may_act = serde_json::json!({
+        "iss": "https://gateway.example/actors",
+        "sub": "chat-mcp",
+    });
+
+    assert_eq!(
+        validate_may_act(Some(&may_act), "https://gateway.example/actors", "chat-mcp"),
+        Ok(())
+    );
+}
+
+#[test]
+fn validate_may_act_rejects_wrong_actor_subject() {
+    let may_act = serde_json::json!({ "sub": "servicenow-mcp" });
+
+    let error = validate_may_act(Some(&may_act), "chat-mcp", "chat-mcp")
+        .expect_err("may_act subject mismatch must fail");
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidRequest);
+    assert_eq!(error.description(), "may_act does not authorize this actor");
 }
