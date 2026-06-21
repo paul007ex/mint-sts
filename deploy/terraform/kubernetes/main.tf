@@ -22,7 +22,7 @@ resource "kubernetes_config_map_v1" "this" {
     labels    = local.labels
   }
 
-  data = {
+  data = merge({
     IDP_ISSUER                     = var.idp_issuer
     EXPECTED_SUBJECT_AUD           = var.expected_subject_aud
     OBO_STS_ISSUER                 = var.sts_issuer
@@ -52,6 +52,33 @@ resource "kubernetes_config_map_v1" "this" {
     LOG_FORMAT                     = var.log_format
     LOG_LEVEL                      = var.log_level
     TARGET_POLICY_JSON             = var.target_policy_json
+    },
+    trimspace(var.sts_redis_tls_ca_pem) == "" ? {} : {
+      STS_REDIS_TLS_CA_FILE = "${local.sts_secret_mount}/redis_ca.pem"
+    },
+    trimspace(var.sts_redis_tls_client_cert_pem) == "" ? {} : {
+      STS_REDIS_TLS_CLIENT_CERT_FILE = "${local.sts_secret_mount}/redis_client.crt"
+    },
+    trimspace(var.sts_redis_tls_client_key_pem) == "" ? {} : {
+      STS_REDIS_TLS_CLIENT_KEY_FILE = "${local.sts_secret_mount}/redis_client.key"
+    }
+  )
+
+  lifecycle {
+    precondition {
+      condition     = (trimspace(var.sts_redis_tls_client_cert_pem) == "") == (trimspace(var.sts_redis_tls_client_key_pem) == "")
+      error_message = "sts_redis_tls_client_cert_pem and sts_redis_tls_client_key_pem must be set together."
+    }
+
+    precondition {
+      condition = (
+        (trimspace(var.sts_redis_tls_ca_pem) == "" &&
+          trimspace(var.sts_redis_tls_client_cert_pem) == "" &&
+        trimspace(var.sts_redis_tls_client_key_pem) == "") ||
+        var.sts_redis_url_scheme == "rediss"
+      )
+      error_message = "Redis TLS CA/client material requires sts_redis_url_scheme=rediss."
+    }
   }
 }
 
@@ -62,13 +89,23 @@ resource "kubernetes_secret_v1" "this" {
     labels    = local.labels
   }
 
-  data = {
+  data = merge({
     "obo_sts_private_key.json" = var.obo_sts_private_key_json
     "actor_jwks.json"          = var.actor_jwks_json
     "client_jwks.json"         = var.client_jwks_json
     "idp_jwks.json"            = var.idp_jwks_json
     "redis_url"                = var.sts_redis_url
-  }
+    },
+    trimspace(var.sts_redis_tls_ca_pem) == "" ? {} : {
+      "redis_ca.pem" = var.sts_redis_tls_ca_pem
+    },
+    trimspace(var.sts_redis_tls_client_cert_pem) == "" ? {} : {
+      "redis_client.crt" = var.sts_redis_tls_client_cert_pem
+    },
+    trimspace(var.sts_redis_tls_client_key_pem) == "" ? {} : {
+      "redis_client.key" = var.sts_redis_tls_client_key_pem
+    }
+  )
 }
 
 resource "kubernetes_deployment_v1" "this" {

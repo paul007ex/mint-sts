@@ -109,11 +109,12 @@ async fn build_replay_policy(config: &RuntimeConfig) -> Result<ReplayPolicy, Boo
             Ok(ReplayPolicy::new(FileReplayStore::new(dir, config.max_seen_jti, 256)?))
         }
         #[cfg(feature = "redis-state")]
-        ReplayBackend::Redis { url, key_prefix, timeout_ms, require_tls: _ } => {
+        ReplayBackend::Redis { url, key_prefix, timeout_ms, require_tls: _, tls } => {
             let redis = RedisStateConfig {
                 url: url.clone(),
                 key_prefix: key_prefix.clone(),
                 timeout: std::time::Duration::from_millis(*timeout_ms),
+                tls: load_redis_tls_material(tls)?,
             };
             Ok(ReplayPolicy::new(RedisReplayStore::new(redis).await?))
         }
@@ -131,17 +132,40 @@ async fn build_revocation_policy(
             Ok(RevocationPolicy::new(FileRevocationStore::new(dir, config.max_seen_jti)?))
         }
         #[cfg(feature = "redis-state")]
-        RevocationBackend::Redis { url, key_prefix, timeout_ms, require_tls: _ } => {
+        RevocationBackend::Redis { url, key_prefix, timeout_ms, require_tls: _, tls } => {
             let redis = RedisStateConfig {
                 url: url.clone(),
                 key_prefix: key_prefix.clone(),
                 timeout: std::time::Duration::from_millis(*timeout_ms),
+                tls: load_redis_tls_material(tls)?,
             };
             Ok(RevocationPolicy::new(RedisRevocationStore::new(redis).await?))
         }
         #[cfg(not(feature = "redis-state"))]
         RevocationBackend::Redis { .. } => Err(redis_feature_not_enabled("STS_REVOCATION_BACKEND")),
     }
+}
+
+#[cfg(feature = "redis-state")]
+fn load_redis_tls_material(
+    config: &sts_config::RedisTlsConfig,
+) -> Result<RedisTlsMaterial, BootstrapError> {
+    Ok(RedisTlsMaterial {
+        root_cert: read_optional_secret_file(config.ca_file.as_ref())?,
+        client_cert: read_optional_secret_file(config.client_cert_file.as_ref())?,
+        client_key: read_optional_secret_file(config.client_key_file.as_ref())?,
+    })
+}
+
+#[cfg(feature = "redis-state")]
+fn read_optional_secret_file(path: Option<&PathBuf>) -> Result<Option<Vec<u8>>, BootstrapError> {
+    path.map(|path| {
+        fs::read(path).map_err(|err| BootstrapError::Io {
+            path: path.clone(),
+            message: format!("failed to read Redis TLS material: {err}"),
+        })
+    })
+    .transpose()
 }
 
 #[cfg(not(feature = "redis-state"))]

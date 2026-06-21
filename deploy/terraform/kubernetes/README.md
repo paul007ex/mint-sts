@@ -67,7 +67,10 @@ headers, raw JWTs, raw `jti` values, or tenant secrets into issue evidence.
 
 For multi-replica production validation, set both shared-state backends to
 `redis` and pass a TLS Redis/Valkey URL through sensitive tfvars or a secret
-manager:
+manager. If the endpoint uses a private CA or requires client-certificate
+authentication, pass the PEM material through sensitive variables; the module
+mounts the PEMs from the Kubernetes Secret and exposes only file paths to the
+runtime:
 
 ```bash
 docker build --build-arg CARGO_FEATURES=redis-state -t qumint-sts:ha-local .
@@ -79,13 +82,20 @@ terraform -chdir=deploy/terraform/kubernetes plan \
   -var='sts_revocation_backend=redis' \
   -var='sts_redis_url=rediss://<redacted>@redis.example.invalid:6380/0' \
   -var='sts_redis_url_scheme=rediss' \
+  -var='sts_redis_tls_ca_pem=<redacted-ca-pem>' \
+  -var='sts_redis_tls_client_cert_pem=<redacted-client-cert-pem>' \
+  -var='sts_redis_tls_client_key_pem=<redacted-client-key-pem>' \
   -var='sts_redis_key_prefix=qumint-prod' \
   -var='sts_redis_timeout_ms=500' \
   ...
 ```
 
 Do not put Redis credentials in a ConfigMap. The module writes `sts_redis_url`
-to the Kubernetes Secret and exposes it to the Pod as `STS_REDIS_URL`.
+to the Kubernetes Secret and exposes it to the Pod as `STS_REDIS_URL`. Optional
+Redis TLS CA/client PEMs are also Secret entries; the ConfigMap contains only
+`STS_REDIS_TLS_CA_FILE`, `STS_REDIS_TLS_CLIENT_CERT_FILE`, and
+`STS_REDIS_TLS_CLIENT_KEY_FILE` paths when those PEMs are provided. Client cert
+and key must be provided together.
 
 For local plaintext Redis/Valkey validation only, set
 `-var='sts_redis_allow_plaintext=true'`, `-var='sts_redis_url_scheme=redis'`,
@@ -97,6 +107,17 @@ credential-bearing URL in a validation error path. The STS runtime still parses
 
 A Redis-configured deployment using a lightweight image fails startup clearly
 instead of falling back to memory.
+
+For local TLS proof without a managed Redis endpoint, run:
+
+```bash
+scripts/redis_tls_fixture_test.sh
+```
+
+The fixture generates a one-day private CA, starts TLS-only Redis with password
+and client-certificate auth, and runs the ignored live replay/revocation test
+against a redacted `rediss://` endpoint without disabling certificate
+validation.
 
 ## Secret Rotation
 

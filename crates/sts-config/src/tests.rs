@@ -3,6 +3,10 @@ use crate::policy::{load_target_policy_from_source, parse_impersonation_policy};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+fn no_redis_tls() -> RedisTlsConfig {
+    RedisTlsConfig { ca_file: None, client_cert_file: None, client_key_file: None }
+}
+
 fn runtime_config_source(overrides: &[(&str, &str)], omitted: &[&str]) -> ConfigSource {
     let mut pairs: Vec<(&str, String)> = vec![
         ("IDP_ISSUER", "https://issuer.example/oauth2/default".to_string()),
@@ -428,10 +432,76 @@ fn replay_backend_redis_accepts_credentialed_tls_url() -> TestResult {
             url: "rediss://svc-user:svc-pass@redis.example:6380/0".to_string(),
             key_prefix: "qumint-prod".to_string(),
             timeout_ms: 500,
-            require_tls: true
+            require_tls: true,
+            tls: no_redis_tls()
         }
     );
     Ok(())
+}
+
+#[test]
+fn replay_backend_redis_accepts_tls_ca_and_mtls_files() -> TestResult {
+    let source = ConfigSource::from_pairs([
+        ("STS_REPLAY_BACKEND", "redis"),
+        ("STS_REDIS_URL", "rediss://svc-user:svc-pass@redis.example:6380/0"),
+        ("STS_REDIS_REQUIRE_TLS", "true"),
+        ("STS_REDIS_KEY_PREFIX", "qumint-prod"),
+        ("STS_REDIS_TIMEOUT_MS", "500"),
+        ("STS_REDIS_TLS_CA_FILE", "/run/secrets/sts/redis-ca.pem"),
+        ("STS_REDIS_TLS_CLIENT_CERT_FILE", "/run/secrets/sts/redis-client.crt"),
+        ("STS_REDIS_TLS_CLIENT_KEY_FILE", "/run/secrets/sts/redis-client.key"),
+    ]);
+    let backend = parse_replay_backend(&source)?;
+    assert_eq!(
+        backend,
+        ReplayBackend::Redis {
+            url: "rediss://svc-user:svc-pass@redis.example:6380/0".to_string(),
+            key_prefix: "qumint-prod".to_string(),
+            timeout_ms: 500,
+            require_tls: true,
+            tls: RedisTlsConfig {
+                ca_file: Some(PathBuf::from("/run/secrets/sts/redis-ca.pem")),
+                client_cert_file: Some(PathBuf::from("/run/secrets/sts/redis-client.crt")),
+                client_key_file: Some(PathBuf::from("/run/secrets/sts/redis-client.key"))
+            }
+        }
+    );
+    let rendered = format!("{backend:?}");
+    assert!(rendered.contains("<configured>"));
+    assert!(!rendered.contains("svc-pass"));
+    assert!(!rendered.contains("redis.example"));
+    assert!(!rendered.contains("/run/secrets/sts/redis-client.key"));
+    Ok(())
+}
+
+#[test]
+fn replay_backend_redis_rejects_partial_mtls_files() {
+    let source = ConfigSource::from_pairs([
+        ("STS_REPLAY_BACKEND", "redis"),
+        ("STS_REDIS_URL", "rediss://redis.example:6380/0"),
+        ("STS_REDIS_REQUIRE_TLS", "true"),
+        ("STS_REDIS_KEY_PREFIX", "qumint-prod"),
+        ("STS_REDIS_TIMEOUT_MS", "500"),
+        ("STS_REDIS_TLS_CLIENT_CERT_FILE", "/run/secrets/sts/redis-client.crt"),
+    ]);
+    let err = parse_replay_backend(&source).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::MissingEnv);
+    assert_eq!(err.key.as_deref(), Some("STS_REDIS_TLS_CLIENT_KEY_FILE"));
+}
+
+#[test]
+fn replay_backend_redis_rejects_tls_material_without_tls_required() {
+    let source = ConfigSource::from_pairs([
+        ("STS_REPLAY_BACKEND", "redis"),
+        ("STS_REDIS_URL", "redis://127.0.0.1:6379/0"),
+        ("STS_REDIS_REQUIRE_TLS", "false"),
+        ("STS_REDIS_KEY_PREFIX", "qumint-local"),
+        ("STS_REDIS_TIMEOUT_MS", "500"),
+        ("STS_REDIS_TLS_CA_FILE", "/run/secrets/sts/redis-ca.pem"),
+    ]);
+    let err = parse_replay_backend(&source).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::InvalidValue);
+    assert_eq!(err.key.as_deref(), Some("STS_REDIS_REQUIRE_TLS"));
 }
 
 #[test]
@@ -497,7 +567,8 @@ fn replay_backend_redis_allows_plaintext_only_when_tls_not_required() -> TestRes
             url: "redis://127.0.0.1:6379/0".to_string(),
             key_prefix: "qumint-local".to_string(),
             timeout_ms: 500,
-            require_tls: false
+            require_tls: false,
+            tls: no_redis_tls()
         }
     );
     Ok(())
@@ -537,7 +608,8 @@ fn runtime_config_parses_redis_shared_state_backends() -> TestResult {
             url: "redis://127.0.0.1:6379/0".to_string(),
             key_prefix: "qumint-prod".to_string(),
             timeout_ms: 500,
-            require_tls: false
+            require_tls: false,
+            tls: no_redis_tls()
         }
     );
     assert_eq!(
@@ -546,7 +618,8 @@ fn runtime_config_parses_redis_shared_state_backends() -> TestResult {
             url: "redis://127.0.0.1:6379/0".to_string(),
             key_prefix: "qumint-prod".to_string(),
             timeout_ms: 500,
-            require_tls: false
+            require_tls: false,
+            tls: no_redis_tls()
         }
     );
     Ok(())

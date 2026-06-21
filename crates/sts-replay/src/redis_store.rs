@@ -1,3 +1,5 @@
+use std::fmt;
+use std::sync::Once;
 use std::time::Duration;
 
 use redis::aio::{ConnectionManager, ConnectionManagerConfig};
@@ -6,11 +8,47 @@ use sha2::{Digest, Sha256};
 use crate::model::{ReplayError, ReplayErrorKind, ReplayFuture, ReplayStore, RevocationStore};
 
 /// Redis/Valkey shared-state connection settings.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct RedisStateConfig {
     pub url: String,
     pub key_prefix: String,
     pub timeout: Duration,
+    pub tls: RedisTlsMaterial,
+}
+
+impl fmt::Debug for RedisStateConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RedisStateConfig")
+            .field("url", &"<redacted>")
+            .field("key_prefix", &self.key_prefix)
+            .field("timeout", &self.timeout)
+            .field("tls", &self.tls)
+            .finish()
+    }
+}
+
+/// PEM-encoded Redis/Valkey TLS material.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct RedisTlsMaterial {
+    pub root_cert: Option<Vec<u8>>,
+    pub client_cert: Option<Vec<u8>>,
+    pub client_key: Option<Vec<u8>>,
+}
+
+impl RedisTlsMaterial {
+    fn is_configured(&self) -> bool {
+        self.root_cert.is_some() || self.client_cert.is_some() || self.client_key.is_some()
+    }
+}
+
+impl fmt::Debug for RedisTlsMaterial {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RedisTlsMaterial")
+            .field("root_cert", &self.root_cert.as_ref().map(|_| "<configured>"))
+            .field("client_cert", &self.client_cert.as_ref().map(|_| "<configured>"))
+            .field("client_key", &self.client_key.as_ref().map(|_| "<configured>"))
+            .finish()
+    }
 }
 
 /// Redis/Valkey replay store using atomic SET NX with expiry.
@@ -22,7 +60,7 @@ pub struct RedisReplayStore {
 
 impl RedisReplayStore {
     pub async fn new(config: RedisStateConfig) -> Result<Self, ReplayError> {
-        let client = redis::Client::open(config.url).map_err(|_| redis_store_unavailable())?;
+        let client = redis_client(&config).map_err(|_| redis_store_unavailable())?;
         let manager = client
             .get_connection_manager_with_config(connection_manager_config(config.timeout))
             .await
@@ -88,7 +126,7 @@ pub struct RedisRevocationStore {
 
 impl RedisRevocationStore {
     pub async fn new(config: RedisStateConfig) -> Result<Self, ReplayError> {
-        let client = redis::Client::open(config.url).map_err(|_| redis_store_unavailable())?;
+        let client = redis_client(&config).map_err(|_| redis_store_unavailable())?;
         let manager = client
             .get_connection_manager_with_config(connection_manager_config(config.timeout))
             .await
@@ -155,6 +193,38 @@ fn connection_manager_config(timeout: Duration) -> ConnectionManagerConfig {
         .set_connection_timeout(Some(timeout))
         .set_response_timeout(Some(timeout))
         .set_number_of_retries(0)
+}
+
+fn redis_client(config: &RedisStateConfig) -> redis::RedisResult<redis::Client> {
+    install_rustls_crypto_provider();
+    if config.tls.is_configured() {
+        let client_tls = match (&config.tls.client_cert, &config.tls.client_key) {
+            (Some(client_cert), Some(client_key)) => Some(redis::ClientTlsConfig {
+                client_cert: client_cert.clone(),
+                client_key: client_key.clone(),
+            }),
+            (None, None) => None,
+            _ => {
+                return Err(redis::RedisError::from((
+                    redis::ErrorKind::InvalidClientConfig,
+                    "Redis client TLS cert and key must be provided together",
+                )));
+            }
+        };
+        redis::Client::build_with_tls(
+            config.url.as_str(),
+            redis::TlsCertificates { client_tls, root_cert: config.tls.root_cert.clone() },
+        )
+    } else {
+        redis::Client::open(config.url.as_str())
+    }
+}
+
+fn install_rustls_crypto_provider() {
+    static INSTALL: Once = Once::new();
+    INSTALL.call_once(|| {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    });
 }
 
 fn ttl_seconds(exp: i64, now: i64) -> Result<u64, ReplayError> {
@@ -246,16 +316,37 @@ mod tests {
             url,
             key_prefix: format!("qumint-test-{}", std::process::id()),
             timeout: Duration::from_millis(1_000),
+            tls: RedisTlsMaterial {
+                root_cert: std::env::var("STS_REDIS_TEST_TLS_CA_FILE")
+                    .ok()
+                    .map(std::fs::read)
+                    .transpose()?,
+                client_cert: std::env::var("STS_REDIS_TEST_TLS_CLIENT_CERT_FILE")
+                    .ok()
+                    .map(std::fs::read)
+                    .transpose()?,
+                client_key: std::env::var("STS_REDIS_TEST_TLS_CLIENT_KEY_FILE")
+                    .ok()
+                    .map(std::fs::read)
+                    .transpose()?,
+            },
         };
         let replay = RedisReplayStore::new(config.clone()).await?;
         replay.check_and_record("actor-jti", 60, 1).await?;
         let err = replay.check_and_record("actor-jti", 60, 1).await.unwrap_err();
         assert_eq!(err.kind, ReplayErrorKind::ReplayDetected);
 
-        let revocations = RedisRevocationStore::new(config).await?;
+        let revocations = RedisRevocationStore::new(config.clone()).await?;
         assert!(!revocations.is_revoked("token-key", 1).await?);
         revocations.revoke("token-key", 60, 1, 1024).await?;
         assert!(revocations.is_revoked("token-key", 1).await?);
+
+        let wrong_credential = std::env::var("STS_REDIS_TEST_WRONG_CREDENTIAL_URL").ok();
+        if let Some(url) = wrong_credential {
+            let mut bad_config = config;
+            bad_config.url = url;
+            assert!(RedisReplayStore::new(bad_config).await.is_err());
+        }
         Ok(())
     }
 }

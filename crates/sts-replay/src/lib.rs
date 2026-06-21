@@ -16,7 +16,7 @@ pub use model::{
     RevocationStore,
 };
 #[cfg(feature = "redis-state")]
-pub use redis_store::{RedisReplayStore, RedisRevocationStore, RedisStateConfig};
+pub use redis_store::{RedisReplayStore, RedisRevocationStore, RedisStateConfig, RedisTlsMaterial};
 pub use replay::{FileReplayStore, InMemoryReplayStore, dpop_replay_key};
 pub use revocation::{FileRevocationStore, InMemoryRevocationStore};
 

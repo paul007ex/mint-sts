@@ -218,6 +218,27 @@ variable "sts_redis_url_scheme" {
   }
 }
 
+variable "sts_redis_tls_ca_pem" {
+  description = "Optional Redis/Valkey TLS root CA PEM. Provide from a secret manager when the endpoint is signed by a private CA."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "sts_redis_tls_client_cert_pem" {
+  description = "Optional Redis/Valkey mTLS client certificate PEM. Must be set together with sts_redis_tls_client_key_pem."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "sts_redis_tls_client_key_pem" {
+  description = "Optional Redis/Valkey mTLS client private key PEM. Must be set together with sts_redis_tls_client_cert_pem."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 variable "sts_redis_key_prefix" {
   description = "Deployment-owned Redis key namespace for STS replay and revocation keys."
   type        = string

@@ -98,8 +98,16 @@ pub enum ClientAuthPolicy {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ReplayBackend {
     Memory,
-    File { dir: PathBuf },
-    Redis { url: String, key_prefix: String, timeout_ms: u64, require_tls: bool },
+    File {
+        dir: PathBuf,
+    },
+    Redis {
+        url: String,
+        key_prefix: String,
+        timeout_ms: u64,
+        require_tls: bool,
+        tls: RedisTlsConfig,
+    },
 }
 
 impl fmt::Debug for ReplayBackend {
@@ -107,14 +115,33 @@ impl fmt::Debug for ReplayBackend {
         match self {
             Self::Memory => f.write_str("Memory"),
             Self::File { dir } => f.debug_struct("File").field("dir", dir).finish(),
-            Self::Redis { key_prefix, timeout_ms, require_tls, .. } => f
+            Self::Redis { key_prefix, timeout_ms, require_tls, tls, .. } => f
                 .debug_struct("Redis")
                 .field("url", &"<redacted>")
                 .field("key_prefix", key_prefix)
                 .field("timeout_ms", timeout_ms)
                 .field("require_tls", require_tls)
+                .field("tls", tls)
                 .finish(),
         }
+    }
+}
+
+/// Deployment-owned Redis/Valkey TLS material paths.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedisTlsConfig {
+    pub ca_file: Option<PathBuf>,
+    pub client_cert_file: Option<PathBuf>,
+    pub client_key_file: Option<PathBuf>,
+}
+
+impl fmt::Debug for RedisTlsConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RedisTlsConfig")
+            .field("ca_file", &self.ca_file.as_ref().map(|_| "<configured>"))
+            .field("client_cert_file", &self.client_cert_file.as_ref().map(|_| "<configured>"))
+            .field("client_key_file", &self.client_key_file.as_ref().map(|_| "<configured>"))
+            .finish()
     }
 }
 
@@ -123,8 +150,16 @@ impl fmt::Debug for ReplayBackend {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RevocationBackend {
     Memory,
-    File { dir: PathBuf },
-    Redis { url: String, key_prefix: String, timeout_ms: u64, require_tls: bool },
+    File {
+        dir: PathBuf,
+    },
+    Redis {
+        url: String,
+        key_prefix: String,
+        timeout_ms: u64,
+        require_tls: bool,
+        tls: RedisTlsConfig,
+    },
 }
 
 impl fmt::Debug for RevocationBackend {
@@ -132,12 +167,13 @@ impl fmt::Debug for RevocationBackend {
         match self {
             Self::Memory => f.write_str("Memory"),
             Self::File { dir } => f.debug_struct("File").field("dir", dir).finish(),
-            Self::Redis { key_prefix, timeout_ms, require_tls, .. } => f
+            Self::Redis { key_prefix, timeout_ms, require_tls, tls, .. } => f
                 .debug_struct("Redis")
                 .field("url", &"<redacted>")
                 .field("key_prefix", key_prefix)
                 .field("timeout_ms", timeout_ms)
                 .field("require_tls", require_tls)
+                .field("tls", tls)
                 .finish(),
         }
     }

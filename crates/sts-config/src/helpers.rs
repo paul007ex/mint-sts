@@ -5,8 +5,8 @@ use url::{Host, Url};
 
 use super::{
     ClientAuthPolicy, ConfigError, ConfigErrorKind, ConfigSource, DEFAULT_INBOUND_ASSERTION_ALG,
-    DEFAULT_PQC_PREFERRED, DEFAULT_PQC_PREFERRED_ALGS, ReplayBackend, RevocationBackend,
-    TokenExchangeMode,
+    DEFAULT_PQC_PREFERRED, DEFAULT_PQC_PREFERRED_ALGS, RedisTlsConfig, ReplayBackend,
+    RevocationBackend, TokenExchangeMode,
 };
 
 pub(crate) fn require_value(
@@ -245,8 +245,8 @@ pub(crate) fn parse_replay_backend(source: &ConfigSource) -> Result<ReplayBacken
             Ok(ReplayBackend::File { dir: PathBuf::from(raw_dir) })
         }
         "redis" | "valkey" => {
-            let (url, key_prefix, timeout_ms, require_tls) = parse_redis_state_config(source)?;
-            Ok(ReplayBackend::Redis { url, key_prefix, timeout_ms, require_tls })
+            let (url, key_prefix, timeout_ms, require_tls, tls) = parse_redis_state_config(source)?;
+            Ok(ReplayBackend::Redis { url, key_prefix, timeout_ms, require_tls, tls })
         }
         other => Err(ConfigError::new(
             ConfigErrorKind::InvalidValue,
@@ -281,8 +281,8 @@ pub(crate) fn parse_revocation_backend(
             Ok(RevocationBackend::File { dir: PathBuf::from(raw_dir) })
         }
         "redis" | "valkey" => {
-            let (url, key_prefix, timeout_ms, require_tls) = parse_redis_state_config(source)?;
-            Ok(RevocationBackend::Redis { url, key_prefix, timeout_ms, require_tls })
+            let (url, key_prefix, timeout_ms, require_tls, tls) = parse_redis_state_config(source)?;
+            Ok(RevocationBackend::Redis { url, key_prefix, timeout_ms, require_tls, tls })
         }
         other => Err(ConfigError::new(
             ConfigErrorKind::InvalidValue,
@@ -294,7 +294,7 @@ pub(crate) fn parse_revocation_backend(
 
 fn parse_redis_state_config(
     source: &ConfigSource,
-) -> Result<(String, String, u64, bool), ConfigError> {
+) -> Result<(String, String, u64, bool, RedisTlsConfig), ConfigError> {
     let url = require_value(
         source,
         "STS_REDIS_URL",
@@ -327,7 +327,51 @@ fn parse_redis_state_config(
         "set STS_REDIS_TIMEOUT_MS when STS_REPLAY_BACKEND or STS_REVOCATION_BACKEND is redis",
     )?;
     let timeout_ms = parse_env_usize(source, "STS_REDIS_TIMEOUT_MS", 0, Some(1), Some(30_000))?;
-    Ok((url, key_prefix, timeout_ms as u64, require_tls))
+    let tls = parse_redis_tls_config(source, require_tls)?;
+    Ok((url, key_prefix, timeout_ms as u64, require_tls, tls))
+}
+
+fn parse_redis_tls_config(
+    source: &ConfigSource,
+    require_tls: bool,
+) -> Result<RedisTlsConfig, ConfigError> {
+    let ca_file = optional_path(source, "STS_REDIS_TLS_CA_FILE");
+    let client_cert_file = optional_path(source, "STS_REDIS_TLS_CLIENT_CERT_FILE");
+    let client_key_file = optional_path(source, "STS_REDIS_TLS_CLIENT_KEY_FILE");
+
+    if (ca_file.is_some() || client_cert_file.is_some() || client_key_file.is_some())
+        && !require_tls
+    {
+        return Err(ConfigError::new(
+            ConfigErrorKind::InvalidValue,
+            Some("STS_REDIS_REQUIRE_TLS".to_string()),
+            "Redis TLS material requires STS_REDIS_REQUIRE_TLS=true",
+        ));
+    }
+
+    match (client_cert_file.as_ref(), client_key_file.as_ref()) {
+        (Some(_), Some(_)) | (None, None) => {}
+        (Some(_), None) => {
+            return Err(ConfigError::new(
+                ConfigErrorKind::MissingEnv,
+                Some("STS_REDIS_TLS_CLIENT_KEY_FILE".to_string()),
+                "set STS_REDIS_TLS_CLIENT_KEY_FILE when STS_REDIS_TLS_CLIENT_CERT_FILE is set",
+            ));
+        }
+        (None, Some(_)) => {
+            return Err(ConfigError::new(
+                ConfigErrorKind::MissingEnv,
+                Some("STS_REDIS_TLS_CLIENT_CERT_FILE".to_string()),
+                "set STS_REDIS_TLS_CLIENT_CERT_FILE when STS_REDIS_TLS_CLIENT_KEY_FILE is set",
+            ));
+        }
+    }
+
+    Ok(RedisTlsConfig { ca_file, client_cert_file, client_key_file })
+}
+
+fn optional_path(source: &ConfigSource, key: &str) -> Option<PathBuf> {
+    source.get(key).map(str::trim).filter(|value| !value.is_empty()).map(PathBuf::from)
 }
 
 fn validate_redis_url(value: &str) -> Result<String, ConfigError> {
