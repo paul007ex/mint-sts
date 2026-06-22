@@ -14,6 +14,7 @@ this file, logs, issue comments, or evidence artifacts.
 
 - [Protocol Map](#protocol-map)
 - [Real Python DPoP Swimlane](#real-python-dpop-swimlane)
+- [Generate Fresh Lab Inputs](#generate-fresh-lab-inputs)
 - [Leg 1: User Authenticates To Okta](#leg-1-user-authenticates-to-okta)
 - [Leg 2: Actor Calls Mint STS](#leg-2-actor-calls-mint-sts)
 - [Leg 3: Introspect The Minted Token](#leg-3-introspect-the-minted-token)
@@ -116,6 +117,67 @@ dpop_htu_mismatch_error=invalid_dpop_proof
 Never copy the raw subject token, actor assertion, client assertion, DPoP proof,
 private key, compact JWT, raw `jti`, Authorization header, or replay identifier
 into evidence.
+
+## Generate Fresh Lab Inputs
+
+Generate actor assertions, client assertions, and DPoP proofs immediately before
+running the live harness. Stale inputs should be treated as failed evidence, not
+as a reason to substitute synthetic tokens.
+
+```bash
+python3 scripts/generate_live_okta_inputs.py \
+  --out-dir "$PWD/.secrets/live-okta-inputs" \
+  --subject-token-file "$MINT_STS_LIVE_SUBJECT_TOKEN_FILE" \
+  --actor-private-jwk "$PWD/.secrets/actor_private_key.json" \
+  --actor-id "chat-mcp" \
+  --client-id "chat-mcp" \
+  --sts-issuer "http://127.0.0.1:8888" \
+  --token-endpoint "http://127.0.0.1:8888/token"
+
+. "$PWD/.secrets/live-okta-inputs/live-okta-inputs.env"
+```
+
+The helper writes `0600` files and prints only safe metadata and hash prefixes.
+It does not create the Okta subject token; `--subject-token-file` must point at
+a real authenticated subject access token from the configured issuer.
+
+Fresh actor assertions use:
+
+| Claim or header | Required value |
+| --- | --- |
+| `iss` / `sub` | Actor id, for example `chat-mcp`. |
+| `aud` | Mint STS issuer, for example `http://127.0.0.1:8888`. |
+| `kid` | Actor signing key id present in `ACTOR_JWKS_FILE`; default is `<actor-id>-key-1`. |
+| `iat` / `nbf` / `exp` | Short lifetime; helper default is 300 seconds and max is 600 seconds. |
+| `jti` | Fresh random value per assertion. |
+| `sub_tok_hash` | `base64url(SHA-256(subject_token))`. |
+
+Fresh client assertions use:
+
+| Assertion file | `aud` value |
+| --- | --- |
+| `client-token.jwt` and DPoP token-exchange client assertions | Exact token endpoint. |
+| `client-introspect.jwt` | Exact introspection endpoint. |
+| `client-revoke.jwt` | Exact revocation endpoint. |
+| `client-introspect-after-revoke.jwt` | Exact introspection endpoint. |
+
+Client assertion `iss` / `sub` must match the configured client id, and the
+signing `kid` must be present in `CLIENT_JWKS_FILE`. Do not reuse a
+`/introspect` audience assertion at `/token`; Mint STS rejects that as
+`invalid_client`.
+
+DPoP proof files use:
+
+| Proof | Required shape |
+| --- | --- |
+| Positive proof | `typ=dpop+jwt`, `alg=ES256`, `htm=POST`, `htu=<exact token endpoint>`, fresh `iat`, fresh `jti`, public holder JWK. |
+| Mismatch proof | Same shape, but intentionally wrong `htu` for the negative path. |
+
+The generator self-test does not need tenant material:
+
+```bash
+python3 scripts/generate_live_okta_inputs.py --self-test
+```
 
 ## Leg 1: User Authenticates To Okta
 

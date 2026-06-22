@@ -217,6 +217,10 @@ def run_once(args: argparse.Namespace) -> bool:
             "real-okta-harness-self-test",
             ["env", "MINT_STS_LIVE_SELF_TEST=true", "scripts/real_okta_curl_e2e.sh"],
         ),
+        (
+            "live-input-generator-self-test",
+            ["python3", "scripts/generate_live_okta_inputs.py", "--self-test"],
+        ),
     ]
 
     for label, command in required_commands:

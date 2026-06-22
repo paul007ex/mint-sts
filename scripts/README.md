@@ -20,6 +20,7 @@ This directory contains active engineering and release tooling for Mint STS.
 | `kind_k8s_e2e.sh` | Heavy optional kind-based Kubernetes smoke/evidence path. |
 | `redis_tls_fixture_test.sh` | Heavy optional Redis/Valkey TLS fixture proof for shared replay/revocation state. |
 | `check_python_package.py` | Builds the local Python wheel, runs package metadata checks, installs it into a clean venv, and runs Python client tests without publishing to PyPI/TestPyPI. |
+| `generate_live_okta_inputs.py` | Generates fresh file-backed actor assertions, client assertions, and DPoP proofs for the real Okta live harness without printing raw tokens or assertions. |
 | `real_okta_curl_e2e.sh` | Optional real-tenant curl harness for Bearer token exchange and caller-supplied DPoP proof exchange. Requires real configured subject/actor inputs and prints only redacted evidence. |
 
 Historical lab/parity scripts that are not current release tooling belong under
@@ -57,6 +58,26 @@ MINT_STS_LIVE_SELF_TEST=true ./scripts/real_okta_curl_e2e.sh
 That self-test proves the release harness fails closed if a fresh minted token
 introspects inactive before revocation or remains active after revocation. It
 does not replace a real tenant run.
+
+Generate fresh assertion/proof inputs after obtaining a real subject token:
+
+```bash
+python3 scripts/generate_live_okta_inputs.py \
+  --out-dir "$PWD/.secrets/live-okta-inputs" \
+  --subject-token-file "$PWD/.secrets/okta-subject.jwt" \
+  --actor-private-jwk "$PWD/.secrets/actor_private_key.json" \
+  --actor-id "chat-mcp" \
+  --client-id "chat-mcp" \
+  --sts-issuer "http://127.0.0.1:8888" \
+  --token-endpoint "http://127.0.0.1:8888/token"
+
+. "$PWD/.secrets/live-okta-inputs/live-okta-inputs.env"
+```
+
+The generator writes short-lived assertions and DPoP proofs to `0600` files and
+prints only safe metadata and SHA-256 prefixes. It does not generate or refresh
+the Okta subject token. The actor/client signing key must match the JWKS files
+configured in `ACTOR_JWKS_FILE` and `CLIENT_JWKS_FILE`.
 
 Required release-evidence inputs:
 
