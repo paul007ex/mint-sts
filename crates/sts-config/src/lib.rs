@@ -202,6 +202,8 @@ pub struct TargetPolicyEntry {
     pub accepted_token_signing_algs: BTreeSet<String>,
     /// Require a PQC minted-token signing algorithm for this target.
     pub pqc_required: bool,
+    /// Require a token-endpoint DPoP proof and mint a sender-constrained token for this target.
+    pub require_dpop: bool,
 }
 
 /// Deny-by-default target policy.

@@ -73,6 +73,7 @@ fn normalize_target_policy(data: &serde_json::Value) -> Result<TargetPolicy, Con
             entry.get("accepted_token_signing_algs"),
         )?;
         let pqc_required = parse_policy_bool(aud, "pqc_required", entry.get("pqc_required"))?;
+        let require_dpop = parse_policy_bool(aud, "require_dpop", entry.get("require_dpop"))?;
         targets.insert(
             aud.to_string(),
             TargetPolicyEntry {
@@ -82,6 +83,7 @@ fn normalize_target_policy(data: &serde_json::Value) -> Result<TargetPolicy, Con
                 allowed_clients,
                 accepted_token_signing_algs,
                 pqc_required,
+                require_dpop,
             },
         );
     }

@@ -881,6 +881,17 @@ fn set_chat_target_signing_policy(
     Ok(())
 }
 
+fn set_chat_target_require_dpop(state: &mut HttpState, require_dpop: bool) -> TestResult<()> {
+    let entry = state
+        .config
+        .target_policy
+        .targets
+        .get_mut("api://chat-mcp")
+        .into_test_result("chat target policy")?;
+    entry.require_dpop = require_dpop;
+    Ok(())
+}
+
 #[tokio::test]
 async fn contract_pqc_preferred_without_fallback_rejects_rs256_without_consuming_replay()
 -> TestResult {
@@ -975,6 +986,7 @@ async fn contract_target_policy_rejects_actor_bound_to_wrong_backend_profile() -
             allowed_clients: BTreeSet::new(),
             accepted_token_signing_algs: BTreeSet::new(),
             pqc_required: false,
+            require_dpop: false,
         },
     );
     let now = unix_now();
@@ -2228,6 +2240,52 @@ async fn contract_dpop_delegation_binds_token_and_returns_dpop_type() -> TestRes
 }
 
 #[tokio::test]
+async fn contract_target_require_dpop_false_keeps_bearer_delegation() -> TestResult {
+    let (mut state, subject_signer, actor_signer, _) = test_state()?;
+    set_chat_target_require_dpop(&mut state, false)?;
+    let now = unix_now();
+    let subject_token = signed_subject_token(&subject_signer, now)?;
+    let actor_token = signed_assertion(&actor_signer, now, "actor-dpop-not-required")?;
+
+    let response = post_token_form(state, delegation_form(&subject_token, &actor_token)?).await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let response_body = read_json(response).await?;
+    assert_eq!(response_body["token_type"], "Bearer");
+    let token = response_body["access_token"].as_str().into_test_result("access token")?;
+    let payload = jwt_segment(token, 1)?;
+    assert!(payload.get("cnf").is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn contract_target_require_dpop_rejects_bearer_delegation_without_burning_replay()
+-> TestResult {
+    let (mut state, subject_signer, actor_signer, _) = test_state()?;
+    set_chat_target_require_dpop(&mut state, true)?;
+    let now = unix_now();
+    let subject_token = signed_subject_token(&subject_signer, now)?;
+    let actor_token = signed_assertion(&actor_signer, now, "actor-dpop-required-delegation")?;
+    let body = delegation_form(&subject_token, &actor_token)?;
+
+    let rejected = post_token_form(state.clone(), body.clone()).await?;
+    assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+    let rejected_body = read_json(rejected).await?;
+    assert_eq!(rejected_body["error"], "invalid_dpop_proof");
+    assert_eq!(rejected_body["error_description"], "DPoP proof required for target audience");
+    assert!(rejected_body.get("access_token").is_none());
+
+    let proof = dpop_proof(now, "dpop-required-delegation", "POST", "https://sts.example/token")?;
+    let accepted = post_token_form_with_dpop_values(state, body, &[&proof]).await?;
+    assert_eq!(accepted.status(), StatusCode::OK);
+    let accepted_body = read_json(accepted).await?;
+    assert_eq!(accepted_body["token_type"], "DPoP");
+    let token = accepted_body["access_token"].as_str().into_test_result("access token")?;
+    let payload = jwt_segment(token, 1)?;
+    assert!(payload["cnf"]["jkt"].as_str().is_some_and(|value| !value.is_empty()));
+    Ok(())
+}
+
+#[tokio::test]
 async fn contract_dpop_method_and_path_mismatch_are_invalid_dpop_proof() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state()?;
     let now = unix_now();
@@ -3148,6 +3206,39 @@ async fn contract_dpop_impersonation_binds_token_without_act_claim() -> TestResu
     let payload = jwt_segment(token, 1)?;
     assert_eq!(payload["sub"], "alice@example.com");
     assert_eq!(payload["client_id"], "chat-mcp");
+    assert!(payload.get("act").is_none(), "impersonation must omit act");
+    assert!(payload["cnf"]["jkt"].as_str().is_some_and(|value| !value.is_empty()));
+    Ok(())
+}
+
+#[tokio::test]
+async fn contract_target_require_dpop_rejects_bearer_impersonation_without_burning_replay()
+-> TestResult {
+    let (mut state, subject_signer, _, client_signer) = test_state()?;
+    state.config.token_exchange_mode = TokenExchangeMode::Impersonation;
+    allow_impersonation_anywhere(&mut state, "chat-mcp");
+    set_chat_target_require_dpop(&mut state, true)?;
+    let now = unix_now();
+    let subject_token = signed_subject_token(&subject_signer, now)?;
+    let client_assertion =
+        signed_assertion(&client_signer, now, "client-dpop-required-impersonation")?;
+    let body = impersonation_form(&subject_token, &client_assertion)?;
+
+    let rejected = post_token_form(state.clone(), body.clone()).await?;
+    assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+    let rejected_body = read_json(rejected).await?;
+    assert_eq!(rejected_body["error"], "invalid_dpop_proof");
+    assert_eq!(rejected_body["error_description"], "DPoP proof required for target audience");
+    assert!(rejected_body.get("access_token").is_none());
+
+    let proof =
+        dpop_proof(now, "dpop-required-impersonation", "POST", "https://sts.example/token")?;
+    let accepted = post_token_form_with_dpop_values(state, body, &[&proof]).await?;
+    assert_eq!(accepted.status(), StatusCode::OK);
+    let accepted_body = read_json(accepted).await?;
+    assert_eq!(accepted_body["token_type"], "DPoP");
+    let token = accepted_body["access_token"].as_str().into_test_result("access token")?;
+    let payload = jwt_segment(token, 1)?;
     assert!(payload.get("act").is_none(), "impersonation must omit act");
     assert!(payload["cnf"]["jkt"].as_str().is_some_and(|value| !value.is_empty()));
     Ok(())

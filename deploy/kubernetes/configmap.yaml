@@ -37,12 +37,14 @@ data:
         "allowed_scopes": ["databricks.read"],
         "default_scopes": ["databricks.read"],
         "allowed_actors": ["databricks-mcp"],
-        "allowed_clients": ["databricks-mcp"]
+        "allowed_clients": ["databricks-mcp"],
+        "require_dpop": false
       },
       "api://servicenow-mcp": {
         "allowed_scopes": ["servicenow.read"],
         "default_scopes": ["servicenow.read"],
         "allowed_actors": ["servicenow-mcp"],
-        "allowed_clients": ["servicenow-mcp"]
+        "allowed_clients": ["servicenow-mcp"],
+        "require_dpop": false
       }
     }

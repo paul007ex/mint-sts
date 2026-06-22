@@ -286,7 +286,7 @@ kubectl -n mint-sts create configmap mint-sts-config \
   --from-literal=STS_ENABLE_METRICS=true \
   --from-literal=LOG_FORMAT=json \
   --from-literal=LOG_LEVEL=info \
-  --from-literal='TARGET_POLICY_JSON={"api://chat-mcp":{"allowed_scopes":["chat.read","chat.write"],"default_scopes":["chat.read"],"allowed_actors":["chat-mcp"],"allowed_clients":["chat-mcp"]}}'
+  --from-literal='TARGET_POLICY_JSON={"api://chat-mcp":{"allowed_scopes":["chat.read","chat.write"],"default_scopes":["chat.read"],"allowed_actors":["chat-mcp"],"allowed_clients":["chat-mcp"],"require_dpop":false}}'
 
 kubectl -n mint-sts create secret generic mint-sts-secrets \
   --from-file=obo_sts_private_key.json="$workdir/obo_sts_private_key.json" \

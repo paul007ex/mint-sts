@@ -29,11 +29,25 @@ pub(super) fn apply_common_gates(
     };
     validate_target_client_binding(&state.config.target_policy, &exchange.target, client_sub)
         .map_err(HttpError::from)?;
+    validate_target_dpop_requirement(state, exchange)?;
     validate_may_act(
         exchange.subject_claims.may_act.as_ref(),
         &acting_party.iss,
         &acting_party.sub,
     )
     .map_err(HttpError::from)?;
+    Ok(())
+}
+
+fn validate_target_dpop_requirement(
+    state: &HttpState,
+    exchange: &VerifiedExchange,
+) -> Result<(), HttpError> {
+    let Some(target) = state.config.target_policy.get(&exchange.target) else {
+        return Ok(());
+    };
+    if target.require_dpop && exchange.dpop_binding.is_none() {
+        return Err(HttpError::invalid_dpop_proof("DPoP proof required for target audience"));
+    }
     Ok(())
 }

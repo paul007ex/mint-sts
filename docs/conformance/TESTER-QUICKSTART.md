@@ -271,6 +271,8 @@ validation and minted-token `cnf.jkt` binding. DPoP support is always available
 on `/token`; the individual request selects Bearer or DPoP behavior. Without a
 `DPoP` header, Mint STS returns `token_type=Bearer` and omits `cnf`. With a
 valid `DPoP` header, Mint STS returns `token_type=DPoP` and includes `cnf.jkt`.
+When a target policy entry sets `require_dpop=true`, the same request without a
+`DPoP` header fails closed with `invalid_dpop_proof`.
 
 The CLI can generate a DPoP key and submit a proof for the same token exchange:
 

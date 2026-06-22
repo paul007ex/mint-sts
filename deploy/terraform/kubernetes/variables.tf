@@ -308,7 +308,7 @@ variable "log_format" {
 }
 
 variable "target_policy_json" {
-  description = "Target policy JSON using allowed_scopes/default_scopes entries plus optional allowed_actors/allowed_clients target bindings."
+  description = "Target policy JSON using allowed_scopes/default_scopes entries plus optional allowed_actors/allowed_clients bindings and require_dpop booleans."
   type        = string
 
   validation {
@@ -340,11 +340,16 @@ variable "target_policy_json" {
               can(tolist(entry.allowed_clients)) &&
               alltrue([for client in tolist(entry.allowed_clients) : trimspace(tostring(client)) != ""])
             )
+          ) &&
+          (
+            !can(entry.require_dpop) ||
+            entry.require_dpop == true ||
+            entry.require_dpop == false
           )
         )
       ])
     )
-    error_message = "target_policy_json must be a non-empty JSON object whose entries include non-empty allowed_scopes and optional non-empty default_scopes, allowed_actors, and allowed_clients arrays."
+    error_message = "target_policy_json must be a non-empty JSON object whose entries include non-empty allowed_scopes plus optional non-empty default_scopes, allowed_actors, allowed_clients arrays, and boolean require_dpop."
   }
 }
 

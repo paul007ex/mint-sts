@@ -19,6 +19,7 @@ fn target_policy() -> TargetPolicy {
             allowed_clients: BTreeSet::new(),
             accepted_token_signing_algs: BTreeSet::new(),
             pqc_required: false,
+            require_dpop: false,
         },
     );
     TargetPolicy { targets }

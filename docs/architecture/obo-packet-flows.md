@@ -463,10 +463,10 @@ servers that accept DPoP-bound tokens must validate the presented proof on the
 resource request and match its public-key thumbprint to the minted token's
 `cnf.jkt`.
 
-Current runtime behavior is request-selected: no `DPoP` header returns a Bearer
-token and a valid `DPoP` header returns a DPoP-bound token. Target-policy
-enforcement that requires DPoP for selected MCP or high-risk audiences is not
-implemented yet; issue #375 tracks that follow-up.
+Current runtime behavior is request-selected unless target policy requires DPoP:
+no `DPoP` header returns a Bearer token by default, a valid `DPoP` header
+returns a DPoP-bound token, and `require_dpop=true` rejects requests that omit
+the proof for that target audience/resource.
 
 ## Resource Server Checks
 

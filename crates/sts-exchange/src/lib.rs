@@ -26,6 +26,7 @@
 //!         allowed_clients: BTreeSet::from(["agentgateway".to_string()]),
 //!         accepted_token_signing_algs: BTreeSet::from(["RS256".to_string()]),
 //!         pqc_required: false,
+//!         require_dpop: false,
 //!     },
 //! );
 //!

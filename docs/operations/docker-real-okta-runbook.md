@@ -123,19 +123,22 @@ Place `.secrets/sts-container/target_policy.json` on the host:
     "allowed_scopes": ["chat.read"],
     "default_scopes": ["chat.read"],
     "accepted_token_signing_algs": ["RS256"],
-    "pqc_required": false
+    "pqc_required": false,
+    "require_dpop": false
   },
   "api://databricks-mcp": {
     "allowed_scopes": ["databricks.read"],
     "default_scopes": ["databricks.read"],
     "accepted_token_signing_algs": ["RS256"],
-    "pqc_required": false
+    "pqc_required": false,
+    "require_dpop": false
   },
   "api://servicenow-mcp": {
     "allowed_scopes": ["servicenow.read"],
     "default_scopes": ["servicenow.read"],
     "accepted_token_signing_algs": ["RS256"],
-    "pqc_required": false
+    "pqc_required": false,
+    "require_dpop": false
   }
 }
 ```

@@ -201,9 +201,11 @@ DPoP proof validation is always available on the token endpoint. A request
 without a `DPoP` header mints a Bearer token. A request with a valid RFC 9449
 proof mints a DPoP token and includes `cnf.jkt` in the minted access token.
 Malformed, mismatched, duplicate, or replayed DPoP proofs fail closed. Current
-behavior is selected by the individual request; target-level mandatory DPoP for
-specific audiences is tracked in issue #375. For the real Okta + installed
-Python SDK + DPoP proof swimlane, see
+behavior is selected by the individual request unless target policy sets
+`require_dpop=true` for the requested audience/resource. That policy is
+recommended for MCP and other high-risk targets whose resource servers validate
+DPoP proofs on protected requests. For the real Okta + installed Python SDK +
+DPoP proof swimlane, see
 [`docs/conformance/live-okta-obo-lab.md`](docs/conformance/live-okta-obo-lab.md#real-python-dpop-swimlane).
 
 ## Quick Start
@@ -340,7 +342,7 @@ Required runtime inputs include:
 | `ACTOR_IDS` or `GATEWAY_ACTOR_ID` | Authorized actor identities. |
 | `ACTOR_JWKS_FILE` | Actor-token trust anchor. |
 | `CLIENT_JWKS_FILE` | Client-auth trust anchor when client authentication is required. |
-| `TARGET_POLICY_JSON` or target-policy file/env inputs | Downstream audiences, scopes, and actor/client bindings. |
+| `TARGET_POLICY_JSON` or target-policy file/env inputs | Downstream audiences, scopes, actor/client bindings, and optional `require_dpop` target hardening. |
 
 Common local settings:
 

@@ -102,7 +102,31 @@ fn target_policy_parses_pqc_signing_capabilities() -> TestResult {
     assert!(entry.accepted_token_signing_algs.contains("ML-DSA-65"));
     assert!(entry.accepted_token_signing_algs.contains("RS256"));
     assert!(entry.pqc_required);
+    assert!(!entry.require_dpop);
     Ok(())
+}
+
+#[test]
+fn target_policy_parses_require_dpop() -> TestResult {
+    let source = ConfigSource::from_pairs([(
+        "TARGET_POLICY_JSON",
+        r#"{"api://chat-mcp":{"allowed_scopes":["chat.read"],"require_dpop":true}}"#,
+    )]);
+    let policy = load_target_policy_from_source(&source)?;
+    let entry = policy.get("api://chat-mcp").ok_or("target missing")?;
+    assert!(entry.require_dpop);
+    Ok(())
+}
+
+#[test]
+fn target_policy_rejects_non_boolean_require_dpop() {
+    let source = ConfigSource::from_pairs([(
+        "TARGET_POLICY_JSON",
+        r#"{"api://chat-mcp":{"allowed_scopes":["chat.read"],"require_dpop":"yes"}}"#,
+    )]);
+    let err = load_target_policy_from_source(&source).unwrap_err();
+    assert_eq!(err.kind, ConfigErrorKind::InvalidPolicy);
+    assert!(err.message.contains("require_dpop must be a boolean"));
 }
 
 #[test]
