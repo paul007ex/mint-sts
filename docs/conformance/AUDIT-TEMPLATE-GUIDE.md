@@ -35,7 +35,7 @@ RFC profile row.
 RFC Section: RFC 8693 §2.1 (lines 344-352)
 Party: Authorization Server (STS)
 Code Evidence: docs/conformance/rfc8693-token-exchange-matrix.csv row TE-005
-Test Evidence: cargo test -p sts-http --test http_contract contract_delegation_token_matches_python_oracle_wire_shape
+Test Evidence: cargo test -p sts-http --test http_contract contract_delegation_token_matches_rust_contract_wire_shape
 Status: Implemented for Mint STS's supported access-token exchange profile
 RFC Text: "subject_token -- REQUIRED. A security token that represents..."
 ```
@@ -83,6 +83,15 @@ Test Date: 2026-06-13 15:30 UTC
    ```
 
 2. **Start STS:**
+
+   With an installed CLI:
+
+   ```bash
+   mint-sts-cli serve
+   ```
+
+   From a source checkout:
+
    ```bash
    cd "$(git rev-parse --show-toplevel)"
    cargo run -p mint-sts-cli -- serve
@@ -217,7 +226,7 @@ Before submitting audit evidence to a reviewer, verify:
 | Question | Answer |
 |----------|--------|
 | Where do I get subject_token? | From Okta: `curl -X POST $OKTA_TOKEN_ENDPOINT -d "client_id=... grant_type=client_credentials..."` |
-| What if STS is not running? | Start it from the repo root: `cargo run -p mint-sts-cli -- serve` |
+| What if STS is not running? | Start it with `mint-sts-cli serve`. Source checkout developers can use `cargo run -p mint-sts-cli -- serve`. |
 | What if a test fails? | File an issue with the failure details + RFC section. Attach redacted evidence only. |
 | Can I modify the curl commands? | Only if you document why (e.g., "Using different scopes to test boundary"). Keep RFC section intact. |
 | What version of RFC 8693? | January 2020 (https://www.rfc-editor.org/rfc/rfc8693.txt). Download and compare if needed. |

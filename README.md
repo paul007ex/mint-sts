@@ -22,6 +22,7 @@ consent, and resource-server business authorization are out of scope.
 - [HTTP Surface](#http-surface)
 - [Token Claims](#token-claims)
 - [Workspace Layout](#workspace-layout)
+- [Packages And Install Surfaces](#packages-and-install-surfaces)
 - [Quick Start](#quick-start)
 - [Configuration](#configuration)
 - [Docker](#docker)
@@ -140,13 +141,37 @@ The dependency direction is checked by `scripts/check_architecture_boundaries.py
 Protocol policy stays outside transport glue where practical; `sts-http` should
 remain a thin runtime adapter.
 
+## Packages And Install Surfaces
+
+| Surface | Status | Primary use |
+| --- | --- | --- |
+| Rust workspace | Supported for source development and review. | `cargo test --workspace`, crate-level API work, protocol tests. |
+| `mint-sts-cli` archive | Supported local and hosted release artifact when the release workflow succeeds. | Operator/developer entry point for `serve`, `bootstrap-check`, `smoke`, inspection, rotation, and exchange helpers. |
+| HTTP server | Supported through `mint-sts-cli serve` and Docker/local runtime configuration. | RFC 8693 `/token`, JWKS, metadata, introspection, revocation, health, metrics, and OpenAPI. |
+| Docker/Kubernetes/Terraform | Reference deployment surface. | Local image builds and Kubernetes manifests/modules with explicit runtime config and secrets. |
+| Python package | PyPI-forward, not published or supported yet. | Planned PyO3/maturin adapter over the Rust core after local wheel build, import, and smoke proof. |
+
+Python packaging is tracked in #324. The target shape is a local wheel that can
+be installed and imported as `mint_sts`; PyPI and TestPyPI publication require a
+separate release decision.
+
 ## Quick Start
 
-Build and inspect the CLI:
+Use the installed CLI when working from a release archive or packaged binary:
+
+```bash
+mint-sts-cli --help
+mint-sts-cli bootstrap-check
+mint-sts-cli serve
+```
+
+From a source checkout, the equivalent developer commands are:
 
 ```bash
 rustup update stable
 cargo run -p mint-sts-cli -- --help
+cargo run -p mint-sts-cli -- bootstrap-check
+cargo run -p mint-sts-cli -- serve
 ```
 
 Run deterministic tests:
@@ -156,13 +181,6 @@ cargo fmt --all --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 python3 scripts/security_audit_loop.py
-```
-
-Start the server only after runtime configuration and key material are present:
-
-```bash
-cargo run -p mint-sts-cli -- bootstrap-check
-cargo run -p mint-sts-cli -- serve
 ```
 
 `bootstrap-check` loads the same runtime configuration as `serve`, validates
@@ -260,16 +278,16 @@ pod logs behave correctly.
 ## Operator CLI
 
 ```bash
-cargo run -p mint-sts-cli -- smoke
-cargo run -p mint-sts-cli -- smoke --allow-network
-cargo run -p mint-sts-cli -- jwks inspect --file public_jwks.json
-cargo run -p mint-sts-cli -- key inspect --file public_jwk.json
-cargo run -p mint-sts-cli -- key rotate --dry-run \
+mint-sts-cli smoke
+mint-sts-cli smoke --allow-network
+mint-sts-cli jwks inspect --file public_jwks.json
+mint-sts-cli key inspect --file public_jwk.json
+mint-sts-cli key rotate --dry-run \
   --key-file secrets/obo_sts_private_key.json \
   --extra-jwks-file secrets/obo_sts_retiring_jwks.json
-cargo run -p mint-sts-cli -- dpop key generate \
+mint-sts-cli dpop key generate \
   --out secrets/dpop_holder_private_jwk.json
-cargo run -p mint-sts-cli -- exchange \
+mint-sts-cli exchange \
   --sts-url http://127.0.0.1:8888/tenant1 \
   --subject-token-file user_access_token.txt \
   --actor-token-file gateway.jwt \
@@ -342,9 +360,9 @@ Homebrew, `cargo-binstall`, crates.io, PyPI, and Windows installers are not
 claimed for this phase.
 
 Python support is tracked as a thin PyO3/maturin adapter over the Rust core. It
-should expose installed-package usage for Python developers without teaching
-`cargo run`, but it is not part of the supported surface until the wheel,
-import, and smoke-test path lands.
+is PyPI-forward but not published or supported yet. The first supported claim
+requires local wheel build, clean virtualenv install, import, and smoke proof;
+public PyPI/TestPyPI publication is a separate release decision.
 
 ## Security Boundaries
 

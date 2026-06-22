@@ -10,6 +10,16 @@ results, and map them back to the RFC 8693 conformance matrix.
 ## Setup (5 min)
 
 ### 1. Start STS
+
+Use the installed CLI when testing an archive or packaged binary:
+
+```bash
+mint-sts-cli serve
+# Wait for "Listening on http://127.0.0.1:8888"
+```
+
+From a source checkout, use Cargo:
+
 ```bash
 cd "$(git rev-parse --show-toplevel)"
 cargo run -p mint-sts-cli -- serve
@@ -143,7 +153,7 @@ python3 scripts/release_readiness_gate.py --mode release \
 
 | Problem | Solution |
 |---------|----------|
-| `curl: (7) Failed to connect to localhost port 8888` | STS not running. Start it: `cargo run -p mint-sts-cli -- serve` |
+| `curl: (7) Failed to connect to localhost port 8888` | STS not running. Start it with `mint-sts-cli serve`; source checkout developers can use `cargo run -p mint-sts-cli -- serve`. |
 | `error_code: invalid_request` on positive test | Check subject_token is valid. Get a fresh one from Okta. |
 | `jq: command not found` | Install: `brew install jq` |
 | Okta returns 401 | Check credentials in env vars. Verify client is active in Okta. |

@@ -1539,7 +1539,7 @@ fn dpop_proof(now: i64, jti: &str, htm: &str, htu: &str) -> TestResult<String> {
 }
 
 #[tokio::test]
-async fn contract_discovery_and_jwks_match_python_oracle_shape() -> TestResult {
+async fn contract_discovery_and_jwks_match_rust_contract_shape() -> TestResult {
     let (state, _, _, _) = test_state()?;
     let metadata_response = router(state.clone())
         .oneshot(
@@ -2432,7 +2432,7 @@ fn unique_test_dir(label: &str) -> std::path::PathBuf {
 }
 
 #[tokio::test]
-async fn contract_delegation_token_matches_python_oracle_wire_shape() -> TestResult {
+async fn contract_delegation_token_matches_rust_contract_wire_shape() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state()?;
     let now = unix_now();
     let subject_token = signed_subject_token(&subject_signer, now)?;
@@ -2887,7 +2887,7 @@ async fn contract_impersonation_rejects_zero_lifetime_issued_token() -> TestResu
 }
 
 #[tokio::test]
-async fn contract_requested_token_type_matches_python_oracle() -> TestResult {
+async fn contract_requested_token_type_matches_rust_contract() -> TestResult {
     let (state, subject_signer, actor_signer, _) = test_state()?;
     let now = unix_now();
     let subject_token = signed_subject_token(&subject_signer, now)?;

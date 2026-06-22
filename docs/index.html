@@ -326,13 +326,13 @@
 
       <section>
         <h2>Run Locally</h2>
-        <pre><code>cargo run -p mint-sts-cli -- --help
-cargo run -p mint-sts-cli -- bootstrap-check
-cargo run -p mint-sts-cli -- serve</code></pre>
+        <pre><code>mint-sts-cli --help
+mint-sts-cli bootstrap-check
+mint-sts-cli serve</code></pre>
         <p>
-          Python packaging is tracked as a thin PyO3/maturin adapter over the
-          Rust core. It is not claimed until wheel install, import, and smoke
-          tests exist.
+          Source checkout developers can run the same commands through Cargo.
+          Python packaging is PyPI-forward but not published or supported until
+          local wheel install, import, and smoke tests exist.
         </p>
       </section>
 
