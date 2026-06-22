@@ -1,4 +1,5 @@
 use crate::state::ExchangeAuditEvent;
+use crate::util::sha256_hex_prefix;
 
 #[derive(Debug, Default)]
 pub(super) struct ExchangeAuditContext {
@@ -23,8 +24,8 @@ impl ExchangeAuditContext {
             mode: self.mode,
             decision,
             reason,
-            subject_sub: self.subject_sub.clone(),
-            actor_sub: self.actor_sub.clone(),
+            subject_sub_sha256_prefix: self.subject_sub.as_deref().map(sha256_hex_prefix),
+            actor_sub_sha256_prefix: self.actor_sub.as_deref().map(sha256_hex_prefix),
             client_id: self.client_id.clone(),
             target: self.target.clone(),
             scope: self.scope.clone(),

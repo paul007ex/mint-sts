@@ -9,8 +9,8 @@ pub(crate) struct ExchangeAuditEvent {
     pub(crate) mode: &'static str,
     pub(crate) decision: &'static str,
     pub(crate) reason: String,
-    pub(crate) subject_sub: Option<String>,
-    pub(crate) actor_sub: Option<String>,
+    pub(crate) subject_sub_sha256_prefix: Option<String>,
+    pub(crate) actor_sub_sha256_prefix: Option<String>,
     pub(crate) client_id: Option<String>,
     pub(crate) target: Option<String>,
     pub(crate) scope: Option<String>,
@@ -140,8 +140,9 @@ fn emit_exchange_audit_plain(
     let decision = event.decision;
     let mode = event.mode;
     let reason = &event.reason;
-    let subject_sub = event.subject_sub.as_deref().unwrap_or("<unknown>");
-    let actor_sub = event.actor_sub.as_deref().unwrap_or("<unknown>");
+    let subject_sub_sha256_prefix =
+        event.subject_sub_sha256_prefix.as_deref().unwrap_or("<unknown>");
+    let actor_sub_sha256_prefix = event.actor_sub_sha256_prefix.as_deref().unwrap_or("<unknown>");
     let client_id = event.client_id.as_deref().unwrap_or("<unknown>");
     let target = event.target.as_deref().unwrap_or("<unknown>");
     let scope = event.scope.as_deref().unwrap_or("<none>");
@@ -156,8 +157,8 @@ fn emit_exchange_audit_plain(
             decision = decision,
             mode = mode,
             reason = reason,
-            subject_sub = subject_sub,
-            actor_sub = actor_sub,
+            subject_sub_sha256_prefix = subject_sub_sha256_prefix,
+            actor_sub_sha256_prefix = actor_sub_sha256_prefix,
             client_id = client_id,
             target = target,
             scope = scope,
@@ -176,8 +177,8 @@ fn emit_exchange_audit_plain(
         decision = decision,
         mode = mode,
         reason = reason,
-        subject_sub = subject_sub,
-        actor_sub = actor_sub,
+        subject_sub_sha256_prefix = subject_sub_sha256_prefix,
+        actor_sub_sha256_prefix = actor_sub_sha256_prefix,
         client_id = client_id,
         target = target,
         scope = scope,

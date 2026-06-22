@@ -1223,8 +1223,16 @@ async fn token_route_emits_audit_event_on_allow() -> TestResult {
     let event = &events[0];
     assert_eq!(event.decision, "allow");
     assert_eq!(event.mode, "delegation");
-    assert_eq!(event.subject_sub.as_deref(), Some("user@example.com"));
-    assert_eq!(event.actor_sub.as_deref(), Some("chat-mcp"));
+    assert_ne!(event.subject_sub_sha256_prefix.as_deref(), Some("user@example.com"));
+    assert_ne!(event.actor_sub_sha256_prefix.as_deref(), Some("chat-mcp"));
+    assert_eq!(
+        event.subject_sub_sha256_prefix.as_deref(),
+        Some(sha256_hex_prefix("user@example.com").as_str())
+    );
+    assert_eq!(
+        event.actor_sub_sha256_prefix.as_deref(),
+        Some(sha256_hex_prefix("chat-mcp").as_str())
+    );
     assert_eq!(event.client_id.as_deref(), Some("chat-mcp"));
     assert_eq!(event.target.as_deref(), Some("api://chat-mcp"));
     assert_eq!(event.scope.as_deref(), Some("chat.read"));
@@ -1262,8 +1270,8 @@ async fn token_route_emits_audit_event_on_deny() -> TestResult {
     let event = &events[0];
     assert_eq!(event.decision, "deny");
     assert_eq!(event.mode, "impersonation");
-    assert!(event.subject_sub.is_none());
-    assert!(event.actor_sub.is_none());
+    assert!(event.subject_sub_sha256_prefix.is_none());
+    assert!(event.actor_sub_sha256_prefix.is_none());
     assert!(event.client_id.is_none());
     assert_eq!(event.target.as_deref(), Some("api://chat-mcp"));
     assert!(event.scope.is_none());
