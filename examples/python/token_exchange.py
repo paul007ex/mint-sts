@@ -34,6 +34,15 @@ def _required(name: str) -> str:
     return value
 
 
+def _required_when_present(value: str | None, required_name: str, *, because: str) -> str | None:
+    if value is None:
+        return None
+    required_value = os.environ.get(required_name)
+    if not required_value:
+        raise SystemExit(f"{required_name} is required when {because}")
+    return required_value
+
+
 def _hash_prefix(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()[:16]
 
@@ -76,6 +85,16 @@ def main() -> int:
         "MINT_STS_CLIENT_ASSERTION",
         "MINT_STS_CLIENT_ASSERTION_FILE",
     )
+    actor_token_type = _required_when_present(
+        actor_token,
+        "MINT_STS_ACTOR_TOKEN_TYPE",
+        because="MINT_STS_ACTOR_TOKEN or MINT_STS_ACTOR_TOKEN_FILE is set",
+    )
+    client_assertion_type = _required_when_present(
+        client_assertion,
+        "MINT_STS_CLIENT_ASSERTION_TYPE",
+        because="MINT_STS_CLIENT_ASSERTION or MINT_STS_CLIENT_ASSERTION_FILE is set",
+    )
 
     client = MintStsClient(
         token_endpoint=_required("MINT_STS_TOKEN_ENDPOINT"),
@@ -86,13 +105,9 @@ def main() -> int:
         response = client.exchange_token(
             subject_token=subject_token,
             actor_token=actor_token,
-            actor_token_type=os.environ.get("MINT_STS_ACTOR_TOKEN_TYPE")
-            if actor_token
-            else None,
+            actor_token_type=actor_token_type,
             client_assertion=client_assertion,
-            client_assertion_type=os.environ.get("MINT_STS_CLIENT_ASSERTION_TYPE")
-            if client_assertion
-            else None,
+            client_assertion_type=client_assertion_type,
             dpop_proof=dpop_proof,
             audience=os.environ.get("MINT_STS_AUDIENCE"),
             resource=os.environ.get("MINT_STS_RESOURCE"),

@@ -63,8 +63,24 @@ def test_malformed_success_response_is_transport_error(payload: dict[str, object
 def test_actor_token_type_pair_is_validated_before_http() -> None:
     client = mint_sts.MintStsClient("https://sts.example.com/token")
 
-    with pytest.raises(mint_sts.InvalidRequest):
+    with pytest.raises(mint_sts.InvalidRequest) as exc:
         client.exchange_token(subject_token="subject-token", actor_token="actor-token")
+
+    assert exc.value.error == "invalid_request"
+    assert exc.value.error_description == "actor_token and actor_token_type must be provided together"
+
+
+def test_actor_token_type_without_actor_token_is_validated_before_http() -> None:
+    client = mint_sts.MintStsClient("https://sts.example.com/token")
+
+    with pytest.raises(mint_sts.InvalidRequest) as exc:
+        client.exchange_token(
+            subject_token="subject-token",
+            actor_token_type=mint_sts.JWT_TOKEN_TYPE,
+        )
+
+    assert exc.value.error == "invalid_request"
+    assert exc.value.error_description == "actor_token and actor_token_type must be provided together"
 
 
 def test_client_assertion_pair_is_validated_before_http() -> None:

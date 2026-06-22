@@ -27,6 +27,12 @@ export MINT_STS_SCOPE="orders.read"
 python examples/python/token_exchange.py
 ```
 
+`MINT_STS_ACTOR_TOKEN_TYPE` is required whenever `MINT_STS_ACTOR_TOKEN` or
+`MINT_STS_ACTOR_TOKEN_FILE` is set. The current OBO delegation path uses
+`urn:ietf:params:oauth:token-type:jwt`. The actor token is delegation context;
+client authentication uses `MINT_STS_CLIENT_ASSERTION_FILE` and
+`MINT_STS_CLIENT_ASSERTION_TYPE`.
+
 Use file variables for live tokens and assertions. The example also accepts
 direct environment values for local debugging, but release evidence should keep
 subject tokens, actor tokens, client assertions, and DPoP proofs in local files

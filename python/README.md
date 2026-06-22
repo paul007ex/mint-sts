@@ -97,6 +97,12 @@ export MINT_STS_SCOPE="orders.read"
 python examples/python/token_exchange.py
 ```
 
+`actor_token` is delegation context for the OBO path. It is separate from OAuth
+client authentication. The generic `exchange_token` API follows the RFC form:
+when `actor_token` is supplied, `actor_token_type` must also be supplied. The
+current OBO actor assertion path uses `JWT_TOKEN_TYPE`
+(`urn:ietf:params:oauth:token-type:jwt`).
+
 For DPoP-bound token exchange, add a proof generated for the exact token
 endpoint. When the requested target has `require_dpop=true`, this proof is
 required and the Rust STS rejects the exchange without it:
@@ -182,6 +188,13 @@ Use either `audience` or `resource` for target selection unless the specific
 test is intentionally proving the mismatch rejection path. Mint STS issues
 access tokens for the current profile, so `requested_token_type` should be
 `ACCESS_TOKEN_TYPE` when it is supplied.
+
+The SDK validates paired RFC fields before making the HTTP call:
+
+| Field | Pairing rule |
+| --- | --- |
+| `actor_token` | Must be paired with `actor_token_type`; use `JWT_TOKEN_TYPE` for the current OBO actor assertion path. |
+| `client_assertion` | Must be paired with `client_assertion_type`; this authenticates the caller and is not the delegation actor. |
 
 DPoP handling is deliberately narrow in Python: the SDK forwards a caller-owned
 `DPoP` proof header. Proof creation, proof validation, replay checks, and
