@@ -119,7 +119,7 @@ the *same* gate set; do not let each path hand-pick which checks it calls. A gat
 behind a branch, or present in one path and absent in its sibling, is the #228 bug
 (impersonation silently skipped `gate_may_act`). When adding or auditing a gate,
 grep **every** exchange path and confirm each applies it; prefer a single
-`apply_common_gates(ctx)` both paths call (see ADR-0023) so a new gate is
+`apply_common_gates(ctx)` both paths call so a new gate is
 enforced everywhere by construction and a new path can't forget one. QuCert's
 `cert/builder.rs` shared-gate funnel is the reference pattern.
 
