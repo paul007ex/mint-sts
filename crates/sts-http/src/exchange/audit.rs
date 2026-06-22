@@ -8,7 +8,7 @@ pub(super) struct ExchangeAuditContext {
     pub(super) client_id: Option<String>,
     pub(super) target: Option<String>,
     pub(super) scope: Option<String>,
-    pub(super) jti: Option<String>,
+    pub(super) jti_sha256_prefix: Option<String>,
 }
 
 impl ExchangeAuditContext {
@@ -28,7 +28,7 @@ impl ExchangeAuditContext {
             client_id: self.client_id.clone(),
             target: self.target.clone(),
             scope: self.scope.clone(),
-            jti: self.jti.clone(),
+            jti_sha256_prefix: self.jti_sha256_prefix.clone(),
         }
     }
 }

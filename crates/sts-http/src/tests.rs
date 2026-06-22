@@ -1228,7 +1228,14 @@ async fn token_route_emits_audit_event_on_allow() -> TestResult {
     assert_eq!(event.client_id.as_deref(), Some("chat-mcp"));
     assert_eq!(event.target.as_deref(), Some("api://chat-mcp"));
     assert_eq!(event.scope.as_deref(), Some("chat.read"));
-    assert_eq!(event.jti.as_deref(), Some(minted.jti.as_str()));
+    assert_ne!(
+        event.jti_sha256_prefix.as_deref(),
+        Some(minted.jti.as_str()),
+        "audit event must not store the raw issued jti"
+    );
+    let expected_jti_fingerprint =
+        hex_lower(&Sha256::digest(minted.jti.as_bytes()))[..16].to_string();
+    assert_eq!(event.jti_sha256_prefix.as_deref(), Some(expected_jti_fingerprint.as_str()));
     Ok(())
 }
 
@@ -1260,7 +1267,7 @@ async fn token_route_emits_audit_event_on_deny() -> TestResult {
     assert!(event.client_id.is_none());
     assert_eq!(event.target.as_deref(), Some("api://chat-mcp"));
     assert!(event.scope.is_none());
-    assert!(event.jti.is_none());
+    assert!(event.jti_sha256_prefix.is_none());
     Ok(())
 }
 

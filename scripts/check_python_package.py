@@ -76,6 +76,7 @@ def assert_wheel_contract(wheel: Path) -> None:
     required = {
         "mint_sts/__init__.py",
         "mint_sts/__init__.pyi",
+        "mint_sts/client.py",
         "mint_sts/py.typed",
     }
     missing = sorted(required - names)
@@ -91,6 +92,7 @@ def assert_sdist_contract(sdist: Path) -> None:
         "pyproject.toml",
         "python/mint_sts/__init__.py",
         "python/mint_sts/__init__.pyi",
+        "python/mint_sts/client.py",
         "python/mint_sts/py.typed",
         "crates/mint-sts-py/src/lib.rs",
     }
@@ -116,8 +118,10 @@ def assert_installed_import(python: Path) -> None:
             raise SystemExit(f"import did not resolve to site-packages: {{package_file}}")
         if mint_sts.__version__ != mint_sts.version():
             raise SystemExit("version() and __version__ disagree")
-        if hasattr(mint_sts, "exchange_token") or hasattr(mint_sts, "ExchangeConfig"):
-            raise SystemExit("import-only package unexpectedly exposes token exchange API")
+        if not hasattr(mint_sts, "MintStsClient"):
+            raise SystemExit("package does not expose MintStsClient")
+        if not hasattr(mint_sts, "TokenExchangeResponse"):
+            raise SystemExit("package does not expose TokenExchangeResponse")
         print(mint_sts.__version__)
         print(package_file)
         """

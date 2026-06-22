@@ -1,10 +1,36 @@
-"""Python client package for Mint Secure Token Service (STS).
-
-This package currently exposes import/version metadata only. Token exchange
-support will be added as a client SDK for calling the running Rust STS service
-over RFC 8693 HTTP.
-"""
+"""Python client package for Mint Secure Token Service (STS)."""
 
 from ._native import __version__, version
+from .client import (
+    ACCESS_TOKEN_TYPE,
+    JWT_TOKEN_TYPE,
+    TOKEN_EXCHANGE_GRANT_TYPE,
+    InvalidClient,
+    InvalidRequest,
+    InvalidScope,
+    InvalidTarget,
+    MintStsClient,
+    MintStsError,
+    OAuthTokenExchangeError,
+    StsTransportError,
+    StsUnavailable,
+    TokenExchangeResponse,
+)
 
-__all__ = ["__version__", "version"]
+__all__ = [
+    "ACCESS_TOKEN_TYPE",
+    "JWT_TOKEN_TYPE",
+    "TOKEN_EXCHANGE_GRANT_TYPE",
+    "InvalidClient",
+    "InvalidRequest",
+    "InvalidScope",
+    "InvalidTarget",
+    "MintStsClient",
+    "MintStsError",
+    "OAuthTokenExchangeError",
+    "StsTransportError",
+    "StsUnavailable",
+    "TokenExchangeResponse",
+    "__version__",
+    "version",
+]

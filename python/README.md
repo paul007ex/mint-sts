@@ -3,14 +3,14 @@
 This directory contains the Python packaging lane for Mint Secure Token Service
 (STS). The package name target is `mint-sts`; the import name is `mint_sts`.
 
-The Python package is the future client SDK for applications that call a
-running Rust Mint STS service. It is not a Python STS implementation, not a
-subprocess wrapper around `cargo` or `mint-sts-cli`, and not an HTTP server
-wrapper.
+The Python package is a client SDK for applications that call a running Rust
+Mint STS service. It is not a Python STS implementation, not a subprocess
+wrapper around `cargo` or `mint-sts-cli`, and not an HTTP server wrapper.
 
 ## Current Status
 
-This first slice proves packaging and import only.
+The package exposes a thin HTTP client SDK for a running Rust Mint STS service.
+It does not implement an STS in Python.
 
 Editable local development:
 
@@ -47,23 +47,19 @@ python3 scripts/check_python_package.py
 
 The script builds a local wheel, checks the package metadata rendering, verifies
 that typed package files are present in the wheel, installs the wheel into a
-fresh virtual environment from outside the source tree, and runs the import-only
-tests against the installed package.
+fresh virtual environment from outside the source tree, and runs the Python
+client tests against the installed package.
 
-No token exchange API is claimed in this slice. Python applications that need
-Mint STS today should call the running Rust service's RFC 8693 `/token`
-endpoint with their normal HTTP client. The planned `mint_sts` SDK will wrap
-that HTTP contract with explicit configuration and typed Python exceptions.
-
-Future shape:
+Token exchange is an HTTP call to the Rust service:
 
 ```python
-from mint_sts import MintStsClient
+from mint_sts import JWT_TOKEN_TYPE, MintStsClient
 
 client = MintStsClient(token_endpoint="https://sts.example.com/token", timeout=10)
 response = client.exchange_token(
     subject_token=subject_token,
     actor_token=actor_token,
+    actor_token_type=JWT_TOKEN_TYPE,
     audience="api://orders",
     scope="orders.read",
 )

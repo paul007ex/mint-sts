@@ -85,7 +85,8 @@ pub use router::router;
 pub use state::HttpState;
 use state::{RevocationState, VerifiedExchange};
 use util::{
-    act_claim_from_value, hex_lower, new_jti, public_cache_headers, token_headers, unix_now,
+    act_claim_from_value, hex_lower, new_jti, public_cache_headers, sha256_hex_prefix,
+    token_headers, unix_now,
 };
 
 const CLIENT_ASSERTION_TYPE: &str = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";

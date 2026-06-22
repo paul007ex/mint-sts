@@ -45,7 +45,7 @@ pub(crate) async fn token(
 
     match result {
         Ok((headers, response, jti)) => {
-            audit_context.jti = Some(jti);
+            audit_context.jti_sha256_prefix = Some(sha256_hex_prefix(&jti));
             state.record_exchange_audit(&audit_context.to_event(
                 "allow",
                 "exchange completed".to_string(),

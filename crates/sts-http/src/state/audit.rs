@@ -14,7 +14,7 @@ pub(crate) struct ExchangeAuditEvent {
     pub(crate) client_id: Option<String>,
     pub(crate) target: Option<String>,
     pub(crate) scope: Option<String>,
-    pub(crate) jti: Option<String>,
+    pub(crate) jti_sha256_prefix: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -145,7 +145,7 @@ fn emit_exchange_audit_plain(
     let client_id = event.client_id.as_deref().unwrap_or("<unknown>");
     let target = event.target.as_deref().unwrap_or("<unknown>");
     let scope = event.scope.as_deref().unwrap_or("<none>");
-    let jti = event.jti.as_deref().unwrap_or("<none>");
+    let jti_sha256_prefix = event.jti_sha256_prefix.as_deref().unwrap_or("<none>");
     let previous_hash = previous_hash.unwrap_or("<none>");
     let chain_hash = chain_hash.unwrap_or("<none>");
 
@@ -161,7 +161,7 @@ fn emit_exchange_audit_plain(
             client_id = client_id,
             target = target,
             scope = scope,
-            jti = jti,
+            jti_sha256_prefix = jti_sha256_prefix,
             timestamp = event.timestamp,
             audit_sequence = sequence,
             audit_chain_prev_hash = previous_hash,
@@ -181,7 +181,7 @@ fn emit_exchange_audit_plain(
         client_id = client_id,
         target = target,
         scope = scope,
-        jti = jti,
+        jti_sha256_prefix = jti_sha256_prefix,
         timestamp = event.timestamp,
     );
 }

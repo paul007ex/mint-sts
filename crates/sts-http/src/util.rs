@@ -44,6 +44,11 @@ pub(crate) fn hex_lower(bytes: &[u8]) -> String {
     out
 }
 
+pub(crate) fn sha256_hex_prefix(value: &str) -> String {
+    let digest = Sha256::digest(value.as_bytes());
+    digest.iter().take(8).map(|byte| format!("{byte:02x}")).collect()
+}
+
 pub(crate) fn unix_now() -> i64 {
     // Fail CLOSED on a pre-epoch / broken clock (#144): return i64::MAX, not 0,
     // so a clock error makes everything appear expired (tokens rejected) rather
