@@ -10,7 +10,7 @@ the STS boundary.
 - [Runtime flow](#runtime-flow)
 - [Crate ownership](#crate-ownership)
 - [RFC 8693 exchange semantics](#rfc-8693-exchange-semantics)
-- [Signing profiles](#signing-profiles)
+- [Signing profile](#signing-profile)
 - [Replay and revocation state](#replay-and-revocation-state)
 - [HTTP surface](#http-surface)
 - [CLI surface](#cli-surface)

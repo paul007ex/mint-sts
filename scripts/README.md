@@ -7,6 +7,7 @@ This directory contains active engineering and release tooling for Mint STS.
 | `security_audit_loop.py` | Main local security gate: formatting, Clippy, architecture checks, RFC matrix checks, Docker profile guard, duplicate dependency review, source scans, and optional strict supply-chain tools. |
 | `release_readiness_gate.py` | Builds a timestamped release-readiness evidence bundle and fails release mode when required external evidence is missing. |
 | `check_architecture_boundaries.py` | Enforces crate dependency direction, source-size guardrails, and architecture hotspot caps. |
+| `check_docs_examples.py` | Validates active Markdown links, unsafe token-handling patterns, Mermaid blocks when local tooling is available, shell script syntax, and Python example syntax. |
 | `check_rfc8693_matrix.py` | Validates the RFC 8693 conformance matrix. |
 | `check_docker_profiles.py` | Ensures Docker build profiles keep the lightweight default image separate from explicit alternate builds. |
 | `docker_smoke.sh` | Runs a local Docker startup smoke check. |

@@ -211,6 +211,7 @@ def run_once(args: argparse.Namespace) -> bool:
         ("fmt", ["cargo", "fmt", "--check"]),
         ("clippy", ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]),
         ("architecture-boundaries", ["scripts/check_architecture_boundaries.py"]),
+        ("docs-examples", ["python3", "scripts/check_docs_examples.py"]),
         ("rfc8693-matrix", ["python3", "scripts/check_rfc8693_matrix.py"]),
         ("docker-profiles", ["python3", "scripts/check_docker_profiles.py"]),
         (
