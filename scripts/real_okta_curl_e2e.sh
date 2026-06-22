@@ -174,6 +174,38 @@ print(json.dumps(summary, sort_keys=True))
 PY
 }
 
+assert_introspection_active() {
+  local label="$1"
+  local response_file="$2"
+  local expected="$3"
+  python3 - "$label" "$response_file" "$expected" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+label, response_file, expected_raw = sys.argv[1:4]
+expected = expected_raw == "true"
+body = json.loads(Path(response_file).read_text())
+actual = body.get("active")
+if actual is not expected:
+    safe = {
+        "active": actual,
+        "iss": body.get("iss"),
+        "aud": body.get("aud"),
+        "scope": body.get("scope"),
+        "client_id": body.get("client_id"),
+        "act_sub": body.get("act", {}).get("sub") if isinstance(body.get("act"), dict) else None,
+        "cnf_jkt_present": isinstance((body.get("cnf") or {}).get("jkt"), str)
+        if isinstance(body.get("cnf"), dict)
+        else False,
+    }
+    raise SystemExit(
+        f"{label}: expected active={expected_raw}, got {json.dumps(safe, sort_keys=True)}"
+    )
+print(f"{label}_active={expected_raw}")
+PY
+}
+
 check_get_json() {
   local label="$1"
   local url="$2"
@@ -429,6 +461,7 @@ if [[ -n "${MINT_STS_LIVE_INTROSPECT_CLIENT_ASSERTION_FILE:-}" ]]; then
     "$bearer_token_file" \
     "$MINT_STS_LIVE_INTROSPECT_CLIENT_ASSERTION_FILE" \
     "$introspect_response"
+  assert_introspection_active "introspection_before_revoke" "$introspect_response" "true"
   summarize_introspection "introspection_before_revoke" "$introspect_response"
 else
   skip_or_fail "introspection_before_revoke" "MINT_STS_LIVE_INTROSPECT_CLIENT_ASSERTION_FILE_unset"
@@ -451,6 +484,7 @@ if [[ -n "${MINT_STS_LIVE_REVOKE_CLIENT_ASSERTION_FILE:-}" && -n "${MINT_STS_LIV
     "$bearer_token_file" \
     "$MINT_STS_LIVE_INTROSPECT_AFTER_REVOKE_CLIENT_ASSERTION_FILE" \
     "$after_revoke_response"
+  assert_introspection_active "introspection_after_revoke" "$after_revoke_response" "false"
   summarize_introspection "introspection_after_revoke" "$after_revoke_response"
 else
   skip_or_fail "revocation" "MINT_STS_LIVE_REVOKE_CLIENT_ASSERTION_FILE_or_MINT_STS_LIVE_INTROSPECT_AFTER_REVOKE_CLIENT_ASSERTION_FILE_unset"

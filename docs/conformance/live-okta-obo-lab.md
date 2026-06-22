@@ -185,8 +185,8 @@ sequenceDiagram
 Expected evidence:
 
 ```text
-actor_replay_status=400
-actor_replay_error=invalid_request
+actor_assertion_replay_status=400
+actor_assertion_replay_error=invalid_request
 invalid_target_status=400
 invalid_target_error=invalid_target
 ```
@@ -221,10 +221,10 @@ fresh `jti`, and the holder public JWK. Expected evidence:
 dpop_exchange_status=200
 dpop_token_type=DPoP
 dpop_cnf_jkt_present=true
-dpop_replay_status=400
-dpop_replay_error=invalid_dpop_proof
-dpop_mismatch_status=400
-dpop_mismatch_error=invalid_dpop_proof
+dpop_proof_replay_status=400
+dpop_proof_replay_error=invalid_dpop_proof
+dpop_proof_mismatch_status=400
+dpop_proof_mismatch_error=invalid_dpop_proof
 ```
 
 ## Checked-In Harness
@@ -243,6 +243,11 @@ For Docker runtime proof, run:
 
 The harness expects file-backed inputs under caller-controlled paths and stores
 raw HTTP bodies only in a temporary `0700` directory.
+
+For release-readiness evidence, run the full harness without partial-skip flags.
+`MINT_STS_LIVE_ALLOW_PARTIAL=true` and `MINT_STS_LIVE_ALLOW_DPOP_SKIP=true` are
+local debugging aids only. A run that skips introspection, revocation,
+invalid-target, DPoP replay, or DPoP mismatch coverage is not release evidence.
 
 ## Observed Redacted Evidence
 
@@ -306,9 +311,9 @@ bearer_claims.act.sub=<actor id>
 introspection_before_revoke_active=true
 revocation_status=200
 introspection_after_revoke_active=false
-actor_replay_error=invalid_request
+actor_assertion_replay_error=invalid_request
 dpop_exchange_status=200
 dpop_cnf_jkt_present=true
-dpop_replay_error=invalid_dpop_proof
+dpop_proof_replay_error=invalid_dpop_proof
 invalid_target_error=invalid_target
 ```
