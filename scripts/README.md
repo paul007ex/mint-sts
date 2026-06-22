@@ -10,6 +10,7 @@ This directory contains active engineering and release tooling for Mint STS.
 | `check_rfc8693_matrix.py` | Validates the RFC 8693 conformance matrix. |
 | `check_docker_profiles.py` | Ensures Docker build profiles keep the lightweight default image separate from explicit alternate builds. |
 | `docker_smoke.sh` | Runs a local Docker startup smoke check. |
+| `docker_real_okta_e2e.sh` | Builds/runs the local Docker runtime image and executes the real-tenant curl E2E harness against the container. |
 | `package_release.sh` | Builds the local `mint-sts-cli` release archive. |
 | `validate_release_archive.sh` | Verifies release archive layout and executable presence. |
 | `generate_release_sbom.py` | Generates SPDX SBOM metadata for release archives. |
@@ -69,3 +70,34 @@ or `htu` and must be paired with an otherwise fresh actor assertion.
 
 Set `MINT_STS_LIVE_ALLOW_PARTIAL=true` only for local debugging. Release
 evidence must run all positive and negative paths.
+
+## Docker Real Okta E2E
+
+`docker_real_okta_e2e.sh` is the Docker release-evidence wrapper for issue #349.
+It builds the default `runtime` image, runs `mint-sts-cli serve` as the image
+entrypoint, waits for `/livez`, and then delegates to
+`real_okta_curl_e2e.sh`. It does not bake keys, issuers, JWKS, tenant tokens, or
+test credentials into the image.
+
+Required Docker inputs:
+
+```bash
+export MINT_STS_DOCKER_ENV_FILE="$PWD/.secrets/sts-docker.env"
+export MINT_STS_DOCKER_SECRET_DIR="$PWD/.secrets/sts-container"
+export MINT_STS_DOCKER_PORT=19082
+./scripts/docker_real_okta_e2e.sh
+```
+
+The env file should contain the same runtime configuration used by
+`mint-sts-cli serve`, with file paths pointing at the mounted container path
+`/run/secrets/sts/...`. The wrapper overrides only:
+
+```bash
+STS_HTTP_ADDR=0.0.0.0:8888
+OBO_STS_ISSUER=http://127.0.0.1:$MINT_STS_DOCKER_PORT
+```
+
+All `MINT_STS_LIVE_*` variables documented above still come from the host
+environment and must point to real live-tenant token/proof/assertion files. The
+wrapper does not print container logs automatically because runtime logs may
+contain deployment-specific values.
