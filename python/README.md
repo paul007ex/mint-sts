@@ -73,6 +73,68 @@ synthetic issuers or generated subject tokens for release evidence. The
 end-to-end Okta, Python SDK, Mint STS, and DPoP evidence map is documented in
 [`docs/conformance/live-okta-obo-lab.md`](../docs/conformance/live-okta-obo-lab.md#real-python-dpop-swimlane).
 
+## Client Quickstart
+
+Start or point at a running Rust Mint STS service first. The Python package is
+only the HTTP caller:
+
+```bash
+mint-sts-cli serve
+```
+
+Keep live inputs in local files:
+
+```bash
+export MINT_STS_TOKEN_ENDPOINT="http://127.0.0.1:8888/token"
+export MINT_STS_SUBJECT_TOKEN_FILE="$PWD/.secrets/okta-subject.jwt"
+export MINT_STS_ACTOR_TOKEN_FILE="$PWD/.secrets/actor.jwt"
+export MINT_STS_ACTOR_TOKEN_TYPE="urn:ietf:params:oauth:token-type:jwt"
+export MINT_STS_CLIENT_ASSERTION_FILE="$PWD/.secrets/client-assertion.jwt"
+export MINT_STS_CLIENT_ASSERTION_TYPE="urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
+export MINT_STS_AUDIENCE="api://orders"
+export MINT_STS_SCOPE="orders.read"
+
+python examples/python/token_exchange.py
+```
+
+For DPoP-bound token exchange, add a proof generated for the exact token
+endpoint:
+
+```bash
+export MINT_STS_DPOP_PROOF_FILE="$PWD/.secrets/dpop-proof.jwt"
+```
+
+The example prints only safe evidence:
+
+```text
+mint_sts_exchange=pass
+token_type=DPoP
+issued_token_type=urn:ietf:params:oauth:token-type:access_token
+expires_in=300
+scope=orders.read
+access_token_sha256_16=0123456789abcdef
+jwt_alg=RS256
+jwt_typ=at+jwt
+iss=http://127.0.0.1:8888
+aud="api://orders"
+scope_claim=orders.read
+subject_sha256_16=0123456789abcdef
+act_sub=chat-mcp
+client_id=chat-mcp
+cnf_jkt_present=true
+```
+
+OAuth failures are exposed as typed exceptions and the example prints only the
+safe OAuth error class:
+
+```text
+mint_sts_exchange=fail error_type=InvalidScope oauth_error=invalid_scope status_code=400
+```
+
+The client maps `invalid_client`, `invalid_request`, `invalid_target`,
+`invalid_scope`, `server_error`, and `temporarily_unavailable` to typed
+exceptions. Unknown OAuth error strings remain `OAuthTokenExchangeError`.
+
 Token exchange is an HTTP call to the Rust service:
 
 ```python

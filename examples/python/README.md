@@ -27,6 +27,11 @@ export MINT_STS_SCOPE="orders.read"
 python examples/python/token_exchange.py
 ```
 
+Use file variables for live tokens and assertions. The example also accepts
+direct environment values for local debugging, but release evidence should keep
+subject tokens, actor tokens, client assertions, and DPoP proofs in local files
+and out of shell history.
+
 Optional RFC 8693 and DPoP inputs:
 
 ```bash
@@ -51,4 +56,27 @@ issued_token_type=urn:ietf:params:oauth:token-type:access_token
 expires_in=300
 scope=orders.read
 access_token_sha256_16=0123456789abcdef
+jwt_alg=RS256
+jwt_typ=at+jwt
+iss=http://127.0.0.1:8888
+aud="api://orders"
+scope_claim=orders.read
+subject_sha256_16=0123456789abcdef
+act_sub=chat-mcp
+client_id=chat-mcp
+cnf_jkt_present=false
 ```
+
+For a DPoP-bound exchange, `token_type` is `DPoP` and `cnf_jkt_present=true`.
+The Python client forwards the caller-owned `DPoP` proof header; proof
+validation, replay enforcement, and `cnf.jkt` binding are owned by the Rust STS
+service.
+
+OAuth-shaped failures are printed without secret-bearing request fields:
+
+```text
+mint_sts_exchange=fail error_type=InvalidTarget oauth_error=invalid_target status_code=400
+```
+
+Expected OAuth errors include `invalid_client`, `invalid_request`,
+`invalid_target`, `invalid_scope`, `unsupported_grant_type`, and `server_error`.

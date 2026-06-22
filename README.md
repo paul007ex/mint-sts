@@ -320,7 +320,9 @@ local package can be built and imported as `mint_sts`; `MintStsClient` wraps the
 standard RFC 8693 HTTP `/token` endpoint. It does not mint tokens, hold signing
 keys, run a replay store, validate JWTs as a trust boundary, or shell out to
 `mint-sts-cli`. PyPI and TestPyPI publication require a separate release
-decision.
+decision. See [`python/README.md`](python/README.md) and
+[`examples/python/README.md`](examples/python/README.md) for the file-backed
+client quickstart and redacted output shape.
 
 ## Quick Start
 

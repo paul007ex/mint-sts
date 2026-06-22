@@ -7,12 +7,14 @@ actor tokens, client assertions, DPoP proofs, private keys, or raw JTI values.
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import json
 import os
 from pathlib import Path
 import sys
 
-from mint_sts import MintStsClient, MintStsError
+from mint_sts import MintStsClient, MintStsError, OAuthTokenExchangeError
 
 
 def _read_secret(name: str, file_name: str) -> str | None:
@@ -34,6 +36,33 @@ def _required(name: str) -> str:
 
 def _hash_prefix(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()[:16]
+
+
+def _b64url_json(segment: str) -> dict[str, object]:
+    padded = segment + "=" * (-len(segment) % 4)
+    decoded = json.loads(base64.urlsafe_b64decode(padded))
+    if not isinstance(decoded, dict):
+        raise ValueError("JWT segment did not decode to a JSON object")
+    return decoded
+
+
+def _print_access_token_summary(access_token: str) -> None:
+    header_segment, payload_segment, _signature_segment = access_token.split(".", 2)
+    header = _b64url_json(header_segment)
+    claims = _b64url_json(payload_segment)
+    act = claims.get("act") if isinstance(claims.get("act"), dict) else {}
+    cnf = claims.get("cnf") if isinstance(claims.get("cnf"), dict) else {}
+
+    print(f"access_token_sha256_16={_hash_prefix(access_token)}")
+    print(f"jwt_alg={header.get('alg')}")
+    print(f"jwt_typ={header.get('typ')}")
+    print(f"iss={claims.get('iss')}")
+    print("aud=" + json.dumps(claims.get("aud")))
+    print(f"scope_claim={claims.get('scope')}")
+    print(f"subject_sha256_16={_hash_prefix(str(claims.get('sub', '')))}")
+    print(f"act_sub={act.get('sub') if isinstance(act, dict) else None}")
+    print(f"client_id={claims.get('client_id')}")
+    print(f"cnf_jkt_present={str(bool(cnf.get('jkt'))).lower() if isinstance(cnf, dict) else 'false'}")
 
 
 def main() -> int:
@@ -70,6 +99,15 @@ def main() -> int:
             scope=os.environ.get("MINT_STS_SCOPE"),
             requested_token_type=os.environ.get("MINT_STS_REQUESTED_TOKEN_TYPE"),
         )
+    except OAuthTokenExchangeError as error:
+        print(
+            "mint_sts_exchange=fail "
+            f"error_type={type(error).__name__} "
+            f"oauth_error={error.error} "
+            f"status_code={error.status_code}",
+            file=sys.stderr,
+        )
+        return 1
     except MintStsError as error:
         print(f"mint_sts_exchange=fail error_type={type(error).__name__}", file=sys.stderr)
         return 1
@@ -79,7 +117,7 @@ def main() -> int:
     print(f"issued_token_type={response.issued_token_type}")
     print(f"expires_in={response.expires_in}")
     print(f"scope={response.scope}")
-    print(f"access_token_sha256_16={_hash_prefix(response.access_token)}")
+    _print_access_token_summary(response.access_token)
     return 0
 
 
