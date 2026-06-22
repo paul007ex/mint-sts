@@ -16,6 +16,77 @@ pub(super) async fn record_replay_records(
     Ok(())
 }
 
+pub(super) fn plan_delegation_issuance(
+    state: &HttpState,
+    exchange: &VerifiedExchange,
+    actor_claims: &AssertionClaims,
+    now: i64,
+) -> Result<IssuancePlan, HttpError> {
+    let prior_act = exchange.subject_claims.act.as_ref().map(act_claim_from_value).transpose()?;
+    verified_exchange_issuance_plan(VerifiedExchangeIssuanceInput {
+        issuer: state.config.our_issuer.clone(),
+        subject: VerifiedSubjectInput {
+            sub: exchange.subject_sub.clone(),
+            exp: exchange.subject_claims.exp,
+            prior_act,
+            auth_time: exchange.subject_claims.auth_time,
+            acr: exchange.subject_claims.acr.clone(),
+            amr: exchange.subject_claims.amr.clone().unwrap_or_default(),
+        },
+        actor: VerifiedExchangeActor::Delegation {
+            actor: VerifiedActorInput {
+                iss: actor_claims.iss.clone(),
+                sub: actor_claims.sub.clone(),
+                exp: actor_claims.exp,
+                jti: actor_claims.jti.clone().unwrap_or_default(),
+            },
+            authenticated_client_sub: exchange
+                .client_claims
+                .as_ref()
+                .map(|claims| claims.sub.clone()),
+        },
+        audience: exchange.target.clone(),
+        scope: exchange.scope.clone(),
+        issued_at: now,
+        scoped_token_ttl: state.config.scoped_token_ttl,
+        issued_jti: new_jti(),
+        cnf_jkt: exchange.dpop_binding.as_ref().map(|binding| binding.jkt.clone()),
+        signing_decision: exchange.signing_decision.clone(),
+    })
+    .map_err(HttpError::from)
+}
+
+pub(super) fn plan_impersonation_issuance(
+    state: &HttpState,
+    exchange: &VerifiedExchange,
+    client_claims: &AssertionClaims,
+    now: i64,
+) -> Result<IssuancePlan, HttpError> {
+    verified_exchange_issuance_plan(VerifiedExchangeIssuanceInput {
+        issuer: state.config.our_issuer.clone(),
+        subject: VerifiedSubjectInput {
+            sub: exchange.subject_sub.clone(),
+            exp: exchange.subject_claims.exp,
+            prior_act: None,
+            auth_time: exchange.subject_claims.auth_time,
+            acr: exchange.subject_claims.acr.clone(),
+            amr: exchange.subject_claims.amr.clone().unwrap_or_default(),
+        },
+        actor: VerifiedExchangeActor::Impersonation {
+            client_sub: client_claims.sub.clone(),
+            client_exp: client_claims.exp,
+        },
+        audience: exchange.target.clone(),
+        scope: exchange.scope.clone(),
+        issued_at: now,
+        scoped_token_ttl: state.config.scoped_token_ttl,
+        issued_jti: new_jti(),
+        cnf_jkt: exchange.dpop_binding.as_ref().map(|binding| binding.jkt.clone()),
+        signing_decision: exchange.signing_decision.clone(),
+    })
+    .map_err(HttpError::from)
+}
+
 pub(super) async fn introspection_response_for_token(
     state: &HttpState,
     token: &str,
