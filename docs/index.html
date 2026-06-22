@@ -332,8 +332,8 @@ mint-sts-cli serve</code></pre>
         <p>
           Source checkout developers can run the same commands through Cargo.
           Python packaging is PyPI-forward but not published or supported. The
-          local package is import-only until the Rust-backed exchange API slice
-          lands.
+          local package is import-only; the planned SDK will call the running
+          Rust STS service over RFC 8693 HTTP.
         </p>
       </section>
 

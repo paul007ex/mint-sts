@@ -5,7 +5,7 @@ build-backend = "maturin"
 [project]
 name = "mint-sts"
 version = "0.1.0"
-description = "Python adapter for Mint Secure Token Service (STS)"
+description = "Python client package for Mint Secure Token Service (STS)"
 readme = "python/README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }

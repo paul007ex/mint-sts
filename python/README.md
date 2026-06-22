@@ -3,9 +3,10 @@
 This directory contains the Python packaging lane for Mint Secure Token Service
 (STS). The package name target is `mint-sts`; the import name is `mint_sts`.
 
-The Python package is a thin adapter over the Rust implementation. It is not a
-Python rewrite, not a subprocess wrapper around `cargo` or `mint-sts-cli`, and
-not an HTTP server wrapper.
+The Python package is the future client SDK for applications that call a
+running Rust Mint STS service. It is not a Python STS implementation, not a
+subprocess wrapper around `cargo` or `mint-sts-cli`, and not an HTTP server
+wrapper.
 
 ## Current Status
 
@@ -49,9 +50,25 @@ that typed package files are present in the wheel, installs the wheel into a
 fresh virtual environment from outside the source tree, and runs the import-only
 tests against the installed package.
 
-No token exchange API is claimed in this slice. The exchange API will be added
-only after it binds to the transport-neutral Rust library surface, with explicit
-configuration and typed Python exceptions.
+No token exchange API is claimed in this slice. Python applications that need
+Mint STS today should call the running Rust service's RFC 8693 `/token`
+endpoint with their normal HTTP client. The planned `mint_sts` SDK will wrap
+that HTTP contract with explicit configuration and typed Python exceptions.
+
+Future shape:
+
+```python
+from mint_sts import MintStsClient
+
+client = MintStsClient(token_endpoint="https://sts.example.com/token", timeout=10)
+response = client.exchange_token(
+    subject_token=subject_token,
+    actor_token=actor_token,
+    audience="api://orders",
+    scope="orders.read",
+)
+print(response.access_token)
+```
 
 ## Publication
 
@@ -61,10 +78,10 @@ clean install, import, and smoke tests pass.
 
 ## Design Rules
 
-- Rust remains the single source of STS validation truth.
+- Rust remains the STS service and security boundary.
 - Python must not reimplement token exchange, signing, verification, replay,
   DPoP, or policy.
 - Python must not shell out to `cargo`, `mint-sts-cli`, or a local HTTP server
   for core library behavior.
-- All issuer, audience, token, key, and config values must be explicit.
+- All endpoint, issuer, audience, token, and client-auth values must be explicit.
 - Platform support is claimed only after wheel build and clean install proof.
