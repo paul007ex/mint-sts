@@ -1,9 +1,8 @@
 # KMS/HSM Signer SPI
 
 This page supports issue #43. The current implementation includes the JOSE-level
-external signer provider boundary plus a tested `mock-external` provider for local
-and CI proof. Real AWS KMS, Google Cloud KMS, and PKCS#11/HSM providers remain
-future provider implementations.
+external signer trait boundary. Runtime AWS KMS, Google Cloud KMS, and
+PKCS#11/HSM providers remain future provider implementations.
 
 ## Current Boundary
 
@@ -38,10 +37,8 @@ Rust but delegate the private signing operation:
 - `verify_claims`: verifies the compact JWS against `public_jwks()` just like local
   signers.
 
-`STS_SIGNING_PROVIDER=mock-external` exercises this boundary with a local mock
-provider. It is not a production custody claim. It exists so bootstrap, JWKS,
-signing, mismatch, and no-fallback behavior can be tested before a cloud provider
-SDK is added.
+Unit tests exercise this boundary with in-process test fixtures. Those fixtures
+are not runtime signing providers and are not deployable custody options.
 
 ## Provider Examples To Evaluate
 
@@ -56,11 +53,9 @@ SDK is added.
 Do not overload `OBO_STS_KEY_FILE` for KMS/HSM:
 
 ```text
-STS_SIGNING_PROVIDER=file | mock-external | aws-kms | gcp-kms | pkcs11
+STS_SIGNING_PROVIDER=file
 STS_SIGNING_ALG=RS256
 STS_SIGNING_KID=<expected kid>
-STS_SIGNING_PUBLIC_JWKS_FILE=<public-only JWKS cache, optional>
-STS_MOCK_EXTERNAL_SIGNER_KEY_FILE=<mock-only private JWK file>
 AWS_KMS_KEY_ID=<provider key id, provider-specific>
 ```
 
@@ -68,19 +63,21 @@ Provider credentials should come from the cloud runtime identity or a mounted
 credential file managed by the deployment, never from command-line arguments or
 issue evidence.
 
-Only `file` and `mock-external` are implemented today. `aws-kms`, `gcp-kms`,
-and `pkcs11` must fail closed until their providers are implemented and tested
-against the selected algorithm family.
+Only `file` is implemented today. `aws-kms`, `gcp-kms`, and `pkcs11` must fail
+closed until their providers are implemented and tested against the selected
+algorithm family.
 
 ## Implemented Tests
 
-- mock external signer mints a token that verifies against the Rust `/jwks`;
-- `/jwks` includes only public JWK members;
-- wrong configured `kid` or provider public key mismatch fails bootstrap;
-- provider signing failure maps to sanitized OAuth `server_error`;
-- provider unavailable does not fall back to `OBO_STS_KEY_FILE` or RS256 local key;
-- file-backed signer remains the default unless `STS_SIGNING_PROVIDER` selects an
-  external provider.
+- external signer trait tests mint a token that verifies against the signer's
+  published public JWKS;
+- published JWKS includes only public JWK members;
+- mismatched external public key metadata fails signer construction;
+- provider signing failure fails closed at the JOSE boundary;
+- unsupported runtime provider names fail closed instead of falling back to
+  `OBO_STS_KEY_FILE`;
+- file-backed signer is the only runtime provider until a real external provider
+  implementation lands.
 
 ## Open Design Choice
 

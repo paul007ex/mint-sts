@@ -59,12 +59,8 @@ pub(crate) fn require_file_path(source: &ConfigSource, key: &str) -> Result<Path
 }
 
 pub(crate) fn require_signing_provider(source: &ConfigSource) -> Result<String, ConfigError> {
-    require_value(
-        source,
-        "STS_SIGNING_PROVIDER",
-        "set STS_SIGNING_PROVIDER to one of: file, mock-external, aws-kms, gcp-kms, pkcs11",
-    )
-    .map(|value| value.trim().to_ascii_lowercase())
+    require_value(source, "STS_SIGNING_PROVIDER", "set STS_SIGNING_PROVIDER to file")
+        .map(|value| value.trim().to_ascii_lowercase())
 }
 
 pub(crate) fn require_issuer(source: &ConfigSource) -> Result<String, ConfigError> {

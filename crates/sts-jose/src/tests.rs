@@ -165,9 +165,9 @@ fn rsa_signer_round_trips_a_claims_payload() -> TestResult {
 }
 
 #[test]
-fn external_rs256_signer_round_trips_with_mock_provider() -> TestResult {
+fn external_rs256_signer_round_trips_with_fixture_provider() -> TestResult {
     let generated = RsaJoseSigner::generate_private_jwk()?;
-    let provider = Arc::new(MockExternalRs256Provider::from_private_jwk_for_backend(
+    let provider = Arc::new(FixtureExternalRs256Provider::from_private_jwk_for_backend(
         &BackendSelection::Classical,
         &generated.private_jwk_json,
     )?);
@@ -191,7 +191,7 @@ fn external_rs256_signer_round_trips_with_mock_provider() -> TestResult {
 #[test]
 fn external_rs256_signer_rejects_public_kid_mismatch() -> TestResult {
     let generated = RsaJoseSigner::generate_private_jwk()?;
-    let provider = Arc::new(MockExternalRs256Provider::from_private_jwk_for_backend(
+    let provider = Arc::new(FixtureExternalRs256Provider::from_private_jwk_for_backend(
         &BackendSelection::Classical,
         &generated.private_jwk_json,
     )?);
@@ -226,9 +226,9 @@ fn external_rs256_provider_failure_fails_closed() -> TestResult {
 }
 
 #[test]
-fn mock_external_provider_honors_backend_selection() -> TestResult {
+fn fixture_external_provider_honors_backend_selection() -> TestResult {
     let generated = RsaJoseSigner::generate_private_jwk()?;
-    let err = MockExternalRs256Provider::from_private_jwk_for_backend(
+    let err = FixtureExternalRs256Provider::from_private_jwk_for_backend(
         &BackendSelection::parse("ML-DSA-65"),
         generated.private_jwk_json,
     )
@@ -440,10 +440,10 @@ fn generated_mldsa_private_jwk_round_trips_to_public_jwks() -> TestResult {
 
 #[cfg(feature = "pqc-openssl-unstable")]
 #[test]
-fn external_mldsa_signer_round_trips_with_mock_provider() -> TestResult {
+fn external_mldsa_signer_round_trips_with_fixture_provider() -> TestResult {
     let generated =
         MlDsaJoseSigner::generate_private_jwk(MlDsaAlgorithm::MlDsa65, Some("external-ml"))?;
-    let (provider, public_jwk) = MockExternalMlDsaProvider::from_private_jwk_for_backend(
+    let (provider, public_jwk) = FixtureExternalMlDsaProvider::from_private_jwk_for_backend(
         &BackendSelection::parse("ML-DSA-65"),
         &generated.private_jwk_json,
     )?;
@@ -488,10 +488,10 @@ fn external_mldsa_provider_failure_fails_closed() -> TestResult {
 
 #[cfg(feature = "pqc-openssl-unstable")]
 #[test]
-fn mock_external_mldsa_provider_honors_backend_selection() -> TestResult {
+fn fixture_external_mldsa_provider_honors_backend_selection() -> TestResult {
     let generated =
         MlDsaJoseSigner::generate_private_jwk(MlDsaAlgorithm::MlDsa65, Some("external-ml"))?;
-    let err = MockExternalMlDsaProvider::from_private_jwk_for_backend(
+    let err = FixtureExternalMlDsaProvider::from_private_jwk_for_backend(
         &BackendSelection::Classical,
         &generated.private_jwk_json,
     )

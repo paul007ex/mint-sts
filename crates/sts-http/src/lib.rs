@@ -46,9 +46,9 @@ use sts_exchange::{
 #[cfg(feature = "pqc-openssl-unstable")]
 use sts_jose::MlDsaJoseSigner;
 use sts_jose::{
-    BackendSelection, ExternalRs256JoseSigner, JoseError, JoseErrorKind, JoseSigner, JwksDocument,
-    MockExternalRs256Provider, PublicJwk, RsaJoseSigner, is_pqc_jws_alg,
-    rsa_public_key_bits_from_jwk, validate_public_jwk, verify_claims_against_jwks_with_header,
+    BackendSelection, JoseError, JoseErrorKind, JoseSigner, JwksDocument, PublicJwk, RsaJoseSigner,
+    is_pqc_jws_alg, rsa_public_key_bits_from_jwk, validate_public_jwk,
+    verify_claims_against_jwks_with_header,
 };
 use sts_replay::{
     FileReplayStore, FileRevocationStore, InMemoryReplayStore, InMemoryRevocationStore,

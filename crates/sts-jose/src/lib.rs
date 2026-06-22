@@ -19,13 +19,15 @@ pub(crate) use backend::ensure_classical_backend;
 pub use backend::resolve_backend;
 #[cfg(feature = "pqc-openssl-unstable")]
 pub(crate) use backend::selected_pqc_algorithm;
-pub use external_rs256::{ExternalRs256JoseSigner, MockExternalRs256Provider};
+pub use external_rs256::ExternalRs256JoseSigner;
+#[cfg(test)]
+pub(crate) use external_rs256::FixtureExternalRs256Provider;
+#[cfg(all(test, feature = "pqc-openssl-unstable"))]
+pub(crate) use mldsa::FixtureExternalMlDsaProvider;
 #[cfg(feature = "pqc-openssl-unstable")]
 pub(crate) use mldsa::openssl_public_key_from_raw_bytes;
 #[cfg(feature = "pqc-openssl-unstable")]
-pub use mldsa::{
-    ExternalMlDsaJoseSigner, GeneratedMlDsaKey, MlDsaJoseSigner, MockExternalMlDsaProvider,
-};
+pub use mldsa::{ExternalMlDsaJoseSigner, GeneratedMlDsaKey, MlDsaJoseSigner};
 #[cfg(feature = "pqc-openssl-unstable")]
 pub use model::ExternalMlDsaSignerProvider;
 pub use model::{

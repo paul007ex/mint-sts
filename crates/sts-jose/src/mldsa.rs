@@ -376,21 +376,24 @@ impl ExternalMlDsaJoseSigner {
     }
 }
 
-/// Test/mock provider for exercising the external ML-DSA boundary.
-pub struct MockExternalMlDsaProvider {
+/// Test/fixture provider for exercising the external ML-DSA boundary.
+#[cfg(test)]
+pub struct FixtureExternalMlDsaProvider {
     algorithm: MlDsaAlgorithm,
     key_pair: PKey<Private>,
 }
 
-impl fmt::Debug for MockExternalMlDsaProvider {
+#[cfg(test)]
+impl fmt::Debug for FixtureExternalMlDsaProvider {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("MockExternalMlDsaProvider")
+        f.debug_struct("FixtureExternalMlDsaProvider")
             .field("algorithm", &self.algorithm.jose_alg())
             .finish_non_exhaustive()
     }
 }
 
-impl MockExternalMlDsaProvider {
+#[cfg(test)]
+impl FixtureExternalMlDsaProvider {
     pub fn from_private_jwk_for_backend(
         selection: &BackendSelection,
         private_jwk_json: impl AsRef<str>,
@@ -402,7 +405,7 @@ impl MockExternalMlDsaProvider {
         if signer.algorithm != selected_algorithm {
             return Err(JoseError::new(
                 JoseErrorKind::InvalidKey,
-                "mock external ML-DSA provider alg mismatch",
+                "fixture external ML-DSA provider alg mismatch",
             ));
         }
         let public_jwk = signer.public_jwk();
@@ -410,7 +413,8 @@ impl MockExternalMlDsaProvider {
     }
 }
 
-impl ExternalMlDsaSignerProvider for MockExternalMlDsaProvider {
+#[cfg(test)]
+impl ExternalMlDsaSignerProvider for FixtureExternalMlDsaProvider {
     fn algorithm(&self) -> MlDsaAlgorithm {
         self.algorithm
     }

@@ -195,7 +195,7 @@ Before submitting audit evidence to a reviewer, verify:
 
 ✅ **Auditor-Grade Evidence:**
 - Real curl commands (not hypothetical)
-- Real response data (not mocked)
+- Real response data from the stated test environment
 - RFC source citations (exact line numbers)
 - Positive + negative test cases
 - Reproducible (versions pinned)

@@ -336,90 +336,23 @@ fn jwks_pin_is_case_insensitive_and_trimmed() -> TestResult {
 }
 
 #[tokio::test]
-async fn bootstrap_loads_mock_external_signer_without_file_key_fallback() -> TestResult {
-    let dir = temp_bootstrap_dir("mock-external")?;
-    let base = bootstrap_source(&dir)?;
-    let generated = RsaJoseSigner::generate_private_jwk()?;
-    let public_jwks_file = dir.join("external-public-jwks.json");
-    let mock_key_file = dir.join("mock-external-private.json");
-    write_file(
-        &public_jwks_file,
-        &serde_json::to_string(&sts_jose::JwksDocument::new(vec![generated.public_jwk.clone()]))?,
-    )?;
-    write_file(&mock_key_file, &generated.private_jwk_json)?;
-
-    let mut pairs = bootstrap_pairs_without_signing_key(&base)?;
-    pairs.push((
-        "OBO_STS_KEY_FILE".to_string(),
-        dir.join("missing-local-key.pem").display().to_string(),
-    ));
-    pairs.push(("STS_SIGNING_PROVIDER".to_string(), "mock-external".to_string()));
-    pairs.push(("STS_SIGNING_KID".to_string(), generated.public_jwk.kid.clone()));
-    pairs
-        .push(("STS_SIGNING_PUBLIC_JWKS_FILE".to_string(), public_jwks_file.display().to_string()));
-    pairs.push((
-        "STS_MOCK_EXTERNAL_SIGNER_KEY_FILE".to_string(),
-        mock_key_file.display().to_string(),
-    ));
-    let state = build_state_from_source(&ConfigSource::from_pairs(pairs)).await?;
-    assert_eq!(state.signer.alg(), "RS256");
-    assert_eq!(state.published_jwks.keys, vec![generated.public_jwk]);
-    let jwks_json = serde_json::to_value(&state.published_jwks)?;
-    assert!(jwks_json["keys"][0].get("d").is_none());
-    assert!(jwks_json["keys"][0].get("p").is_none());
-    assert!(jwks_json["keys"][0].get("q").is_none());
-    Ok(())
-}
-
-#[tokio::test]
-async fn bootstrap_rejects_mock_external_public_key_mismatch_without_fallback() -> TestResult {
-    let dir = temp_bootstrap_dir("mock-external-mismatch")?;
-    let base = bootstrap_source(&dir)?;
-    let public_key = RsaJoseSigner::generate_private_jwk()?;
-    let private_key = RsaJoseSigner::generate_private_jwk()?;
-    let local_fallback_key = RsaJoseSigner::generate_private_jwk()?;
-    let public_jwks_file = dir.join("external-public-jwks.json");
-    let mock_key_file = dir.join("mock-external-private.json");
-    let local_key_file = dir.join("local-fallback-private.json");
-    write_file(
-        &public_jwks_file,
-        &serde_json::to_string(&sts_jose::JwksDocument::new(vec![public_key.public_jwk.clone()]))?,
-    )?;
-    write_file(&mock_key_file, &private_key.private_jwk_json)?;
-    write_file(&local_key_file, &local_fallback_key.private_jwk_json)?;
-
-    let mut pairs = bootstrap_pairs_without_signing_key(&base)?;
-    pairs.push(("OBO_STS_KEY_FILE".to_string(), local_key_file.display().to_string()));
-    pairs.push(("STS_SIGNING_PROVIDER".to_string(), "mock-external".to_string()));
-    pairs.push(("STS_SIGNING_KID".to_string(), public_key.public_jwk.kid.clone()));
-    pairs
-        .push(("STS_SIGNING_PUBLIC_JWKS_FILE".to_string(), public_jwks_file.display().to_string()));
-    pairs.push((
-        "STS_MOCK_EXTERNAL_SIGNER_KEY_FILE".to_string(),
-        mock_key_file.display().to_string(),
-    ));
-    let err =
-        build_state_from_source(&ConfigSource::from_pairs(pairs)).await.err().ok_or_else(|| {
-            std::io::Error::other("mismatched external public key must fail bootstrap")
-        })?;
-    assert!(matches!(err, BootstrapError::Jose(_)));
-    assert!(err.to_string().contains("verification") || err.to_string().contains("signature"));
-    Ok(())
-}
-
-#[tokio::test]
 async fn bootstrap_rejects_unknown_signing_provider() -> TestResult {
-    let dir = temp_bootstrap_dir("unknown-signing-provider")?;
-    let base = bootstrap_source(&dir)?;
-    let mut pairs = bootstrap_pairs_without_signing_key(&base)?;
-    pairs.push(("OBO_STS_KEY_FILE".to_string(), dir.join("sts-private.pem").display().to_string()));
-    pairs.push(("STS_SIGNING_PROVIDER".to_string(), "aws-kms".to_string()));
-    let err = build_state_from_source(&ConfigSource::from_pairs(pairs))
-        .await
-        .err()
-        .ok_or_else(|| std::io::Error::other("unsupported provider must fail closed"))?;
-    assert!(matches!(err, BootstrapError::Jose(_)));
-    assert!(err.to_string().contains("unsupported STS signing provider"));
+    for provider in ["aws-kms", "gcp-kms", "pkcs11", "invalid-provider"] {
+        let dir = temp_bootstrap_dir(&format!("unknown-signing-provider-{provider}"))?;
+        let base = bootstrap_source(&dir)?;
+        let mut pairs = bootstrap_pairs_without_signing_key(&base)?;
+        pairs.push((
+            "OBO_STS_KEY_FILE".to_string(),
+            dir.join("sts-private.pem").display().to_string(),
+        ));
+        pairs.push(("STS_SIGNING_PROVIDER".to_string(), provider.to_string()));
+        let err = build_state_from_source(&ConfigSource::from_pairs(pairs))
+            .await
+            .err()
+            .ok_or_else(|| std::io::Error::other("unsupported provider must fail closed"))?;
+        assert!(matches!(err, BootstrapError::Jose(_)), "{provider}");
+        assert!(err.to_string().contains("unsupported STS signing provider"), "{provider}");
+    }
     Ok(())
 }
 

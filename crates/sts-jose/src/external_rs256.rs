@@ -1,6 +1,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+#[cfg(test)]
 use aws_lc_rs::{
     rand::SystemRandom,
     signature::{RSA_PKCS1_SHA256, RsaKeyPair},
@@ -9,10 +10,13 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Serialize;
 use sts_core::MintedClaims;
 
+#[cfg(test)]
 use crate::{
-    BackendSelection, ExternalRs256SignerProvider, JoseError, JoseErrorKind, JoseSigner,
-    JwksDocument, PrivateRsaJwk, PublicJwk, decode_compact_jws_header, ensure_classical_backend,
-    rsa_private_jwk_to_pkcs1_der, validate_public_jwk, verify_claims_against_jwks,
+    BackendSelection, PrivateRsaJwk, ensure_classical_backend, rsa_private_jwk_to_pkcs1_der,
+};
+use crate::{
+    ExternalRs256SignerProvider, JoseError, JoseErrorKind, JoseSigner, JwksDocument, PublicJwk,
+    decode_compact_jws_header, validate_public_jwk, verify_claims_against_jwks,
 };
 
 /// RS256 JOSE signer that delegates the private signing operation to a provider.
@@ -114,23 +118,26 @@ impl JoseSigner for ExternalRs256JoseSigner {
     }
 }
 
-/// Test/mock provider for exercising the external signer boundary without cloud SDKs.
+/// Test/fixture provider for exercising the external signer boundary without cloud SDKs.
 ///
-/// This is intentionally named and documented as a mock provider. Production KMS/HSM
+/// This is intentionally named and documented as a fixture provider. Production KMS/HSM
 /// integrations should implement `ExternalRs256SignerProvider` without loading local
 /// private key material.
-pub struct MockExternalRs256Provider {
+#[cfg(test)]
+pub struct FixtureExternalRs256Provider {
     key_pair: RsaKeyPair,
     signature_len: usize,
 }
 
-impl fmt::Debug for MockExternalRs256Provider {
+#[cfg(test)]
+impl fmt::Debug for FixtureExternalRs256Provider {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("MockExternalRs256Provider").finish_non_exhaustive()
+        f.debug_struct("FixtureExternalRs256Provider").finish_non_exhaustive()
     }
 }
 
-impl MockExternalRs256Provider {
+#[cfg(test)]
+impl FixtureExternalRs256Provider {
     pub fn from_private_jwk_for_backend(
         selection: &BackendSelection,
         private_jwk_json: impl AsRef<str>,
@@ -160,7 +167,8 @@ impl MockExternalRs256Provider {
     }
 }
 
-impl ExternalRs256SignerProvider for MockExternalRs256Provider {
+#[cfg(test)]
+impl ExternalRs256SignerProvider for FixtureExternalRs256Provider {
     fn sign_rs256(&self, signing_input: &[u8]) -> Result<Vec<u8>, JoseError> {
         let rng = SystemRandom::new();
         let mut signature = vec![0_u8; self.signature_len];

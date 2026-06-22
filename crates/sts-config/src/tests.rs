@@ -237,8 +237,6 @@ fn runtime_config_loads_a_minimal_valid_env() -> TestResult {
     assert_eq!(cfg.subject_token_signing_algs, vec!["ML-DSA-65"]);
     assert_eq!(cfg.clock_skew_leeway, 30);
     assert_eq!(cfg.dpop_clock_skew_leeway, 30);
-    assert!(cfg.sts_signing_public_jwks_file.is_none());
-    assert!(cfg.mock_external_signer_key_file.is_none());
     assert_eq!(cfg.replay_backend, ReplayBackend::Memory);
     Ok(())
 }
@@ -428,31 +426,6 @@ fn runtime_config_rejects_rs256_inbound_without_explicit_compatibility() {
     assert_eq!(err.kind, ConfigErrorKind::InvalidValue);
     assert_eq!(err.key.as_deref(), Some("STS_INBOUND_ASSERTION_ALGS"));
     assert!(err.message.contains("STS_ALLOW_NON_PQC_INBOUND=true"));
-}
-
-#[test]
-fn runtime_config_parses_external_signing_metadata() -> TestResult {
-    let source = runtime_config_source(
-        &[
-            ("STS_SIGNING_PROVIDER", "mock-external"),
-            ("STS_SIGNING_KID", "external-kid-1"),
-            ("STS_SIGNING_PUBLIC_JWKS_FILE", "/run/sts/signing-public.json"),
-            ("STS_MOCK_EXTERNAL_SIGNER_KEY_FILE", "/run/sts/mock-private.json"),
-        ],
-        &[],
-    );
-    let cfg = RuntimeConfig::from_source(&source)?;
-    assert_eq!(cfg.sts_signing_provider, "mock-external");
-    assert_eq!(cfg.our_kid, "external-kid-1");
-    assert_eq!(
-        cfg.sts_signing_public_jwks_file,
-        Some(PathBuf::from("/run/sts/signing-public.json"))
-    );
-    assert_eq!(
-        cfg.mock_external_signer_key_file,
-        Some(PathBuf::from("/run/sts/mock-private.json"))
-    );
-    Ok(())
 }
 
 #[test]

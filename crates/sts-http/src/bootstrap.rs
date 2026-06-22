@@ -304,7 +304,6 @@ fn is_loopback_ip(ip: IpAddr) -> bool {
 fn load_signer(config: &RuntimeConfig) -> Result<Arc<dyn JoseSigner>, BootstrapError> {
     match config.sts_signing_provider.as_str() {
         "" | "file" => load_file_signer(config),
-        "mock-external" => load_mock_external_signer(config),
         other => Err(BootstrapError::Jose(JoseError::new(
             JoseErrorKind::UnsupportedAlgorithm,
             format!("unsupported STS signing provider {other:?}"),
@@ -331,73 +330,6 @@ fn load_file_signer(config: &RuntimeConfig) -> Result<Arc<dyn JoseSigner>, Boots
             .map_err(BootstrapError::from)
     }?;
     Ok(Arc::new(signer))
-}
-
-fn load_mock_external_signer(
-    config: &RuntimeConfig,
-) -> Result<Arc<dyn JoseSigner>, BootstrapError> {
-    let selection = BackendSelection::parse(&config.sts_signing_alg);
-    if !matches!(selection, BackendSelection::Classical) {
-        return Err(BootstrapError::Jose(JoseError::new(
-            JoseErrorKind::UnsupportedAlgorithm,
-            "mock-external signing provider currently supports RS256 only",
-        )));
-    }
-    let public_jwks_file = config.sts_signing_public_jwks_file.as_ref().ok_or_else(|| {
-        BootstrapError::Config(ConfigError::new(
-            sts_config::ConfigErrorKind::MissingEnv,
-            Some("STS_SIGNING_PUBLIC_JWKS_FILE".to_string()),
-            "set STS_SIGNING_PUBLIC_JWKS_FILE when STS_SIGNING_PROVIDER=mock-external",
-        ))
-    })?;
-    let mock_key_file = config.mock_external_signer_key_file.as_ref().ok_or_else(|| {
-        BootstrapError::Config(ConfigError::new(
-            sts_config::ConfigErrorKind::MissingEnv,
-            Some("STS_MOCK_EXTERNAL_SIGNER_KEY_FILE".to_string()),
-            "set STS_MOCK_EXTERNAL_SIGNER_KEY_FILE when STS_SIGNING_PROVIDER=mock-external",
-        ))
-    })?;
-    let public_jwks = load_public_jwks_file(
-        public_jwks_file,
-        "STS signing public JWKS",
-        config.allow_insecure_jwks,
-        None,
-    )?;
-    let public_jwk =
-        public_jwks.keys.iter().find(|key| key.kid == config.our_kid).cloned().ok_or_else(
-            || BootstrapError::InvalidJwks {
-                label: "STS signing public JWKS".to_string(),
-                message: format!("no public key found for configured kid {}", config.our_kid),
-            },
-        )?;
-    let raw = read_checked_file(
-        mock_key_file,
-        "mock external signing key",
-        config.allow_insecure_key_file,
-    )?;
-    let provider = MockExternalRs256Provider::from_private_jwk_for_backend(&selection, raw)
-        .map_err(BootstrapError::from)?;
-    let signer =
-        ExternalRs256JoseSigner::new(config.our_kid.clone(), public_jwk, Arc::new(provider))
-            .map_err(BootstrapError::from)?;
-    verify_external_signer_at_bootstrap(&signer)?;
-    Ok(Arc::new(signer))
-}
-
-fn verify_external_signer_at_bootstrap(signer: &dyn JoseSigner) -> Result<(), BootstrapError> {
-    let claims = sts_core::MintedClaims::new(
-        "bootstrap-self-check",
-        "bootstrap-subject",
-        "bootstrap-audience",
-        "bootstrap.scope",
-        1,
-        2,
-        "bootstrap-jti",
-        "bootstrap-actor",
-    );
-    let token = signer.sign_claims(&claims).map_err(BootstrapError::from)?;
-    signer.verify_claims(&token).map_err(BootstrapError::from)?;
-    Ok(())
 }
 
 #[cfg(feature = "pqc-openssl-unstable")]

@@ -325,8 +325,6 @@ pub struct RuntimeConfig {
     /// Subject-token JWS algorithms accepted from the configured IdP.
     pub subject_token_signing_algs: Vec<String>,
     pub sts_signing_provider: String,
-    pub sts_signing_public_jwks_file: Option<PathBuf>,
-    pub mock_external_signer_key_file: Option<PathBuf>,
     pub clock_skew_leeway: i64,
     pub scoped_token_ttl: i64,
     pub dpop_clock_skew_leeway: i64,
@@ -439,16 +437,6 @@ impl RuntimeConfig {
             inbound_assertion_algs,
             subject_token_signing_algs,
             sts_signing_provider: require_signing_provider(source)?,
-            sts_signing_public_jwks_file: source
-                .get("STS_SIGNING_PUBLIC_JWKS_FILE")
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(PathBuf::from),
-            mock_external_signer_key_file: source
-                .get("STS_MOCK_EXTERNAL_SIGNER_KEY_FILE")
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(PathBuf::from),
             clock_skew_leeway: parse_env_int(
                 source,
                 "CLOCK_SKEW_LEEWAY",
