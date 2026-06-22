@@ -25,13 +25,14 @@ Color legend:
 
 1. [Terminology](#terminology)
 2. [Token Swap At A Glance](#token-swap-at-a-glance)
-3. [Delegation Packet Flow](#delegation-packet-flow)
-4. [Delegation Claim Shape](#delegation-claim-shape)
-5. [Impersonation Packet Flow](#impersonation-packet-flow)
-6. [Impersonation Claim Shape](#impersonation-claim-shape)
-7. [DPoP Behavior](#dpop-behavior)
-8. [Resource Server Checks](#resource-server-checks)
-9. [Reject Paths](#reject-paths)
+3. [Full E2E Ownership-Band Swimlanes](#full-e2e-ownership-band-swimlanes)
+4. [Delegation Packet Flow](#delegation-packet-flow)
+5. [Delegation Claim Shape](#delegation-claim-shape)
+6. [Impersonation Packet Flow](#impersonation-packet-flow)
+7. [Impersonation Claim Shape](#impersonation-claim-shape)
+8. [DPoP Behavior](#dpop-behavior)
+9. [Resource Server Checks](#resource-server-checks)
+10. [Reject Paths](#reject-paths)
 
 ## Terminology
 
@@ -83,6 +84,155 @@ flowchart LR
     class STS service
     class MintToken mint
     class Resource resource
+```
+
+## Full E2E Ownership-Band Swimlanes
+
+These diagrams are the canonical ownership-band view. They show the full
+runtime path at endpoint level without making Mint STS own the upstream OAuth
+login flow. The Authorization Server owns `/authorize`, issuer `/token`,
+discovery, and issuer JWKS. Mint STS owns RFC 8693 `POST /token`, `GET /jwks`,
+`POST /introspect`, and `POST /revoke`.
+
+### 1. Subject Token Acquisition And RFC 8693 Exchange
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor RO as Resource Owner / subject user
+    participant UA as Browser / user agent
+    participant App as MCP client / agent app
+    participant ASAuth as Authorization Server /authorize
+    participant ASToken as Authorization Server /token
+    participant ASKeys as Authorization Server /keys
+    participant GW as Agent gateway / relying party
+    participant STSToken as Mint STS POST /token
+    participant STSState as Mint STS replay state
+    participant STSSigner as Mint STS signer
+
+    rect rgb(239, 246, 255)
+    RO->>App: Start MCP tool or protected resource action
+    App->>UA: Start or resume external issuer login when needed
+    UA->>ASAuth: GET /authorize response_type=code, client_id, redirect_uri, scope, state, nonce, PKCE challenge
+    ASAuth-->>UA: Authenticate user and return authorization code
+    UA-->>App: Redirect/callback with code and state
+    App->>ASToken: POST issuer /token grant_type=authorization_code and code_verifier
+    ASToken-->>App: Subject access token with iss, sub, aud, scope, exp
+    end
+
+    rect rgb(254, 226, 226)
+    STSToken->>ASKeys: Bootstrap load configured issuer JWKS or trust material
+    ASKeys-->>STSToken: Public issuer signing keys cached in STS state
+    end
+
+    rect rgb(254, 243, 199)
+    App->>GW: MCP/API request with upstream subject token
+    GW->>GW: Select target audience/resource and requested scope
+    GW->>GW: Prepare actor_token for delegation or client_assertion for impersonation
+    GW->>GW: Optionally prepare DPoP proof for htm POST and htu Mint STS /token
+    GW->>STSToken: POST /token grant_type=urn:ietf:params:oauth:grant-type:token-exchange
+    Note over GW,STSToken: subject_token, subject_token_type=access_token, audience/resource, scope
+    alt Delegation
+        GW->>STSToken: actor_token and actor_token_type=jwt
+    else Impersonation
+        GW->>STSToken: client_assertion and client_assertion_type=private_key_jwt
+    end
+    opt Sender-constrained request
+        GW->>STSToken: DPoP header with proof JWT
+    end
+    end
+
+    rect rgb(224, 242, 254)
+    STSToken->>STSToken: Validate grant_type, token types, issuer, audience, exp, signature
+    STSToken->>STSToken: Validate actor_token for delegation or require client_assertion for impersonation
+    STSToken->>STSToken: Apply target, scope, may_act, signing, and common exchange gates
+    STSToken->>STSState: Record actor/client assertion replay key
+    STSState-->>STSToken: First use accepted or replay rejected
+    opt DPoP header present
+        STSToken->>STSToken: Validate DPoP htm, htu, iat, jti, key, and signature
+        STSToken->>STSState: Record DPoP proof replay key
+        STSState-->>STSToken: First proof use accepted or replay rejected
+    end
+    STSToken->>STSSigner: Sign scoped Mint STS access token
+    end
+
+    rect rgb(220, 252, 231)
+    alt Delegation output
+        STSToken-->>GW: access_token token_type Bearer or DPoP, sub preserved, act.sub actor, aud target, scope narrowed, optional cnf.jkt
+    else Impersonation output
+        STSToken-->>GW: access_token token_type Bearer or DPoP, sub selected by policy, no act, aud target, scope narrowed, optional cnf.jkt
+    end
+    Note over GW,STSToken: Broad upstream subject token is not forwarded downstream
+    end
+```
+
+### 2. Resource Server Validation And Protected Request
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant GW as Agent gateway / relying party
+    participant STSJWKS as Mint STS GET /jwks
+    participant RS as Resource server / API or MCP backend
+    participant RSAuthz as Resource server authorization policy
+
+    rect rgb(220, 252, 231)
+    GW->>RS: Protected request with Authorization: Bearer or DPoP scoped Mint STS token
+    Note over GW,RS: Token has iss=Mint STS, aud=resource target, narrowed scope, sub, optional act.sub, optional cnf.jkt
+    end
+
+    rect rgb(243, 232, 255)
+    RS->>STSJWKS: GET /jwks when STS signing keys are not cached or key id rotates
+    STSJWKS-->>RS: Public Mint STS signing keys
+    RS->>RS: Validate JWS signature, kid, iss, aud, exp, iat, scope, and token type
+    alt Delegation token
+        RS->>RS: Require expected act.sub actor and preserve user sub for authorization
+    else Impersonation token
+        RS->>RS: Require no act claim when endpoint expects impersonation profile
+    end
+    opt token_type is DPoP or token has cnf.jkt
+        RS->>RS: Validate resource-request DPoP proof and match thumbprint to cnf.jkt
+    end
+    RS->>RSAuthz: Authorize operation from sub, act, aud, scope, and resource policy
+    RSAuthz-->>RS: Permit or deny
+    RS-->>GW: Protected response or authorization error
+    end
+```
+
+### 3. Online Lifecycle: Introspection And Revocation
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Caller as Gateway or resource server client
+    participant Introspect as Mint STS POST /introspect
+    participant Revoke as Mint STS POST /revoke
+    participant State as Replay and revocation state
+
+    rect rgb(229, 231, 235)
+    Caller->>Caller: Build private_key_jwt client_assertion for Mint STS lifecycle endpoint
+    Caller->>Introspect: POST /introspect with token and client_assertion
+    Introspect->>Introspect: Authenticate client assertion and validate assertion replay
+    Introspect->>State: Check bounded revocation fingerprint for submitted STS token
+    State-->>Introspect: active unless revoked, expired, malformed, or unauthorized
+    Introspect-->>Caller: active true or false plus non-secret token metadata
+    end
+
+    rect rgb(229, 231, 235)
+    Caller->>Caller: Build fresh private_key_jwt client_assertion for revocation
+    Caller->>Revoke: POST /revoke with STS-issued token and client_assertion
+    Revoke->>Revoke: Authenticate client assertion and validate assertion replay
+    Revoke->>State: Store bounded revocation fingerprint until token expiry
+    State-->>Revoke: Revocation recorded
+    Revoke-->>Caller: 200 OK
+    end
+
+    rect rgb(229, 231, 235)
+    Caller->>Introspect: POST /introspect again with fresh client_assertion
+    Introspect->>State: Check bounded revocation fingerprint
+    State-->>Introspect: Revoked token is inactive
+    Introspect-->>Caller: active false
+    end
 ```
 
 ## Delegation Packet Flow
