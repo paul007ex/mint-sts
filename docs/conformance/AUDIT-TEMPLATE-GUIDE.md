@@ -132,12 +132,12 @@ Test Date: 2026-06-13 15:30 UTC
 curl -i -X POST http://localhost:8888/token \
   -H "Content-Type: application/x-www-form-urlencoded" \
   --data-urlencode "grant_type=urn:ietf:params:oauth:grant-type:token-exchange" \
-  --data-urlencode "subject_token=$SUBJECT_TOKEN" \
+  --data-urlencode "subject_token@$SUBJECT_TOKEN_FILE" \
   --data-urlencode "subject_token_type=urn:ietf:params:oauth:token-type:access_token" \
   --data-urlencode "requested_token_type=urn:ietf:params:oauth:token-type:access_token" \
   --data-urlencode "audience=$TARGET_AUDIENCE" \
   --data-urlencode "scope=$REQUESTED_SCOPE" \
-  --data-urlencode "actor_token=$ACTOR_TOKEN" \
+  --data-urlencode "actor_token@$ACTOR_TOKEN_FILE" \
   --data-urlencode "actor_token_type=urn:ietf:params:oauth:token-type:jwt"
 ```
 

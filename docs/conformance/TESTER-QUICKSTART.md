@@ -110,15 +110,15 @@ RFC mapping:
 curl -fsS -X POST "$STS_TOKEN_ENDPOINT" \
   -H "Content-Type: application/x-www-form-urlencoded" \
   --data-urlencode "grant_type=urn:ietf:params:oauth:grant-type:token-exchange" \
-  --data-urlencode "subject_token=$(<"$SUBJECT_TOKEN_FILE")" \
+  --data-urlencode "subject_token@$SUBJECT_TOKEN_FILE" \
   --data-urlencode "subject_token_type=urn:ietf:params:oauth:token-type:access_token" \
   --data-urlencode "requested_token_type=urn:ietf:params:oauth:token-type:access_token" \
   --data-urlencode "audience=$TARGET_AUDIENCE" \
   --data-urlencode "scope=$REQUESTED_SCOPE" \
-  --data-urlencode "actor_token=$(<"$ACTOR_TOKEN_FILE")" \
+  --data-urlencode "actor_token@$ACTOR_TOKEN_FILE" \
   --data-urlencode "actor_token_type=urn:ietf:params:oauth:token-type:jwt" \
   --data-urlencode "client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer" \
-  --data-urlencode "client_assertion=$(<"$CLIENT_ASSERTION_FILE")" \
+  --data-urlencode "client_assertion@$CLIENT_ASSERTION_FILE" \
   > .local/tokens/token-response.raw.json
 
 jq '{issued_token_type, token_type, expires_in, scope, signing_alg_selected, pqc_fallback}' \
@@ -199,7 +199,7 @@ RFC mapping: OAuth token endpoint error handling for unsupported grant types.
 curl -i -sS -X POST "$STS_TOKEN_ENDPOINT" \
   -H "Content-Type: application/x-www-form-urlencoded" \
   --data-urlencode "grant_type=client_credentials" \
-  --data-urlencode "subject_token=$(<"$SUBJECT_TOKEN_FILE")" \
+  --data-urlencode "subject_token@$SUBJECT_TOKEN_FILE" \
   --data-urlencode "subject_token_type=urn:ietf:params:oauth:token-type:access_token"
 ```
 
@@ -213,11 +213,11 @@ RFC mapping: RFC 8693 Section 2.1 actor token parameters.
 curl -i -sS -X POST "$STS_TOKEN_ENDPOINT" \
   -H "Content-Type: application/x-www-form-urlencoded" \
   --data-urlencode "grant_type=urn:ietf:params:oauth:grant-type:token-exchange" \
-  --data-urlencode "subject_token=$(<"$SUBJECT_TOKEN_FILE")" \
+  --data-urlencode "subject_token@$SUBJECT_TOKEN_FILE" \
   --data-urlencode "subject_token_type=urn:ietf:params:oauth:token-type:access_token" \
   --data-urlencode "audience=$TARGET_AUDIENCE" \
   --data-urlencode "scope=$REQUESTED_SCOPE" \
-  --data-urlencode "actor_token=$(<"$ACTOR_TOKEN_FILE")"
+  --data-urlencode "actor_token@$ACTOR_TOKEN_FILE"
 ```
 
 Expected: HTTP 400 with `{"error":"invalid_request", ...}`.
@@ -230,11 +230,11 @@ RFC mapping: RFC 8693 Section 2.2.2 `invalid_target`.
 curl -i -sS -X POST "$STS_TOKEN_ENDPOINT" \
   -H "Content-Type: application/x-www-form-urlencoded" \
   --data-urlencode "grant_type=urn:ietf:params:oauth:grant-type:token-exchange" \
-  --data-urlencode "subject_token=$(<"$SUBJECT_TOKEN_FILE")" \
+  --data-urlencode "subject_token@$SUBJECT_TOKEN_FILE" \
   --data-urlencode "subject_token_type=urn:ietf:params:oauth:token-type:access_token" \
   --data-urlencode "audience=api://unknown-target" \
   --data-urlencode "scope=$REQUESTED_SCOPE" \
-  --data-urlencode "actor_token=$(<"$ACTOR_TOKEN_FILE")" \
+  --data-urlencode "actor_token@$ACTOR_TOKEN_FILE" \
   --data-urlencode "actor_token_type=urn:ietf:params:oauth:token-type:jwt"
 ```
 
@@ -248,11 +248,11 @@ RFC mapping: RFC 8693 Section 2.2.2 `invalid_scope`.
 curl -i -sS -X POST "$STS_TOKEN_ENDPOINT" \
   -H "Content-Type: application/x-www-form-urlencoded" \
   --data-urlencode "grant_type=urn:ietf:params:oauth:grant-type:token-exchange" \
-  --data-urlencode "subject_token=$(<"$SUBJECT_TOKEN_FILE")" \
+  --data-urlencode "subject_token@$SUBJECT_TOKEN_FILE" \
   --data-urlencode "subject_token_type=urn:ietf:params:oauth:token-type:access_token" \
   --data-urlencode "audience=$TARGET_AUDIENCE" \
   --data-urlencode "scope=not.allowed" \
-  --data-urlencode "actor_token=$(<"$ACTOR_TOKEN_FILE")" \
+  --data-urlencode "actor_token@$ACTOR_TOKEN_FILE" \
   --data-urlencode "actor_token_type=urn:ietf:params:oauth:token-type:jwt"
 ```
 

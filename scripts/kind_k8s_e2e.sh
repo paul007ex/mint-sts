@@ -413,17 +413,21 @@ token_response="$workdir/token-response.json"
 curl -fsS -X POST "$base/token" \
   -H 'content-type: application/x-www-form-urlencoded' \
   --data-urlencode 'grant_type=urn:ietf:params:oauth:grant-type:token-exchange' \
-  --data-urlencode "subject_token=$(cat "$workdir/subject.jwt")" \
+  --data-urlencode "subject_token@$workdir/subject.jwt" \
   --data-urlencode 'subject_token_type=urn:ietf:params:oauth:token-type:access_token' \
-  --data-urlencode "actor_token=$(cat "$workdir/actor.jwt")" \
+  --data-urlencode "actor_token@$workdir/actor.jwt" \
   --data-urlencode 'actor_token_type=urn:ietf:params:oauth:token-type:jwt' \
   --data-urlencode 'audience=api://chat-mcp' \
   --data-urlencode 'scope=chat.read' >"$token_response"
 
-access_token="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["access_token"])' "$token_response")"
-python3 - <<'PY' "$access_token"
+access_token_file="$workdir/access-token.jwt"
+python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["access_token"])' "$token_response" >"$access_token_file"
+chmod 600 "$access_token_file"
+python3 - <<'PY' "$access_token_file"
 import base64, json, sys
-payload = sys.argv[1].split(".")[1]
+with open(sys.argv[1], encoding="utf-8") as fh:
+    token = fh.read().strip()
+payload = token.split(".")[1]
 payload += "=" * (-len(payload) % 4)
 claims = json.loads(base64.urlsafe_b64decode(payload))
 print("token_exchange=pass")
@@ -436,10 +440,10 @@ PY
 introspect_response="$workdir/introspect-response.json"
 curl -fsS -X POST "$base/introspect" \
   -H 'content-type: application/x-www-form-urlencoded' \
-  --data-urlencode "token=$access_token" \
+  --data-urlencode "token@$access_token_file" \
   --data-urlencode 'client_id=chat-mcp' \
   --data-urlencode 'client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer' \
-  --data-urlencode "client_assertion=$(cat "$workdir/client-introspect.jwt")" >"$introspect_response"
+  --data-urlencode "client_assertion@$workdir/client-introspect.jwt" >"$introspect_response"
 python3 - <<'PY' "$introspect_response"
 import json, sys
 body = json.load(open(sys.argv[1]))
@@ -450,18 +454,18 @@ PY
 
 curl -fsS -X POST "$base/revoke" \
   -H 'content-type: application/x-www-form-urlencoded' \
-  --data-urlencode "token=$access_token" \
+  --data-urlencode "token@$access_token_file" \
   --data-urlencode 'client_id=chat-mcp' \
   --data-urlencode 'client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer' \
-  --data-urlencode "client_assertion=$(cat "$workdir/client-revoke.jwt")" >/dev/null
+  --data-urlencode "client_assertion@$workdir/client-revoke.jwt" >/dev/null
 echo "revocation=pass"
 
 curl -fsS -X POST "$base/introspect" \
   -H 'content-type: application/x-www-form-urlencoded' \
-  --data-urlencode "token=$access_token" \
+  --data-urlencode "token@$access_token_file" \
   --data-urlencode 'client_id=chat-mcp' \
   --data-urlencode 'client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer' \
-  --data-urlencode "client_assertion=$(cat "$workdir/client-introspect-after.jwt")" >"$workdir/introspect-after-revoke-response.json"
+  --data-urlencode "client_assertion@$workdir/client-introspect-after.jwt" >"$workdir/introspect-after-revoke-response.json"
 python3 - <<'PY' "$workdir/introspect-after-revoke-response.json"
 import json, sys
 body = json.load(open(sys.argv[1]))

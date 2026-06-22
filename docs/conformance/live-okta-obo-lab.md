@@ -20,6 +20,7 @@ this file, logs, issue comments, or evidence artifacts.
 - [Leg 5: Negative Paths](#leg-5-negative-paths)
 - [Leg 6: Optional DPoP-Bound Exchange](#leg-6-optional-dpop-bound-exchange)
 - [Checked-In Harness](#checked-in-harness)
+- [Observed Redacted Evidence](#observed-redacted-evidence)
 - [Evidence Template](#evidence-template)
 
 ## Protocol Map
@@ -242,6 +243,52 @@ For Docker runtime proof, run:
 
 The harness expects file-backed inputs under caller-controlled paths and stores
 raw HTTP bodies only in a temporary `0700` directory.
+
+## Observed Redacted Evidence
+
+Latest redacted live-tenant evidence from June 22, 2026:
+
+```text
+real_okta_curl_e2e=pass
+sts_base_url=http://127.0.0.1:19084
+token_endpoint=http://127.0.0.1:19084/token
+audience=api://chat-mcp
+scope=chat.read
+subject_token_sha256_prefix=077a6fd892a58b35
+livez_status=200
+readyz_status=200
+metadata_status=200
+jwks_status=200
+bearer_exchange_status=200
+bearer_access_token_sha256_prefix=528316b8ddc048cc
+bearer_claims.iss=http://127.0.0.1:19084
+bearer_claims.aud=api://chat-mcp
+bearer_claims.scope=chat.read
+bearer_claims.act.sub=chat-mcp
+bearer_claims.client_id=chat-mcp
+bearer_token_type=Bearer
+introspection_before_revoke_status=200
+introspection_before_revoke_active=true
+revocation_status=200
+introspection_after_revoke_status=200
+introspection_after_revoke_active=false
+actor_assertion_replay_status=400
+actor_assertion_replay_error=invalid_request
+dpop_exchange_status=200
+dpop_access_token_sha256_prefix=48b95239c198d00e
+dpop_token_type=DPoP
+dpop_cnf_jkt_present=true
+dpop_proof_replay_status=400
+dpop_proof_replay_error=invalid_dpop_proof
+dpop_proof_mismatch_status=400
+dpop_proof_mismatch_error=invalid_dpop_proof
+invalid_target_status=400
+invalid_target_error=invalid_target
+```
+
+The observed run used a loopback STS issuer for local proof and a real upstream
+Okta subject token. Public or managed deployment evidence should use the public
+`OBO_STS_ISSUER` for the deployed STS instance.
 
 ## Evidence Template
 

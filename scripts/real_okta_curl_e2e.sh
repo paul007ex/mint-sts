@@ -128,6 +128,21 @@ print(token)
 PY
 }
 
+write_dpop_header_file() {
+  local proof_file="$1"
+  local header_file="$2"
+  python3 - "$proof_file" "$header_file" <<'PY'
+import sys
+from pathlib import Path
+
+proof = Path(sys.argv[1]).read_text(encoding="utf-8").strip()
+if not proof:
+    raise SystemExit("DPoP proof file is empty")
+Path(sys.argv[2]).write_text(f"DPoP: {proof}\n", encoding="utf-8")
+PY
+  chmod 600 "$header_file"
+}
+
 summarize_introspection() {
   local label="$1"
   local response_file="$2"
@@ -271,7 +286,7 @@ PY
 post_lifecycle() {
   local label="$1"
   local endpoint="$2"
-  local token="$3"
+  local token_file="$3"
   local assertion_file="$4"
   local response_file="$5"
   local status
@@ -279,8 +294,8 @@ post_lifecycle() {
     curl -sS -o "$response_file" -w "%{http_code}" \
       -X POST "$endpoint" \
       -H "Content-Type: application/x-www-form-urlencoded" \
-      --data-urlencode "token=$token" \
-      --data-urlencode "client_assertion=$(<"$assertion_file")" \
+      --data-urlencode "token@$token_file" \
+      --data-urlencode "client_assertion@$assertion_file" \
       --data-urlencode "client_assertion_type=$CLIENT_ASSERTION_TYPE"
   )"
   if [[ "$status" != "200" ]]; then
@@ -308,17 +323,17 @@ build_exchange_args() {
   local client_assertion_file="${3:-}"
   exchange_args=(
     --data-urlencode "grant_type=$TOKEN_EXCHANGE_GRANT_TYPE"
-    --data-urlencode "subject_token=$(<"$MINT_STS_LIVE_SUBJECT_TOKEN_FILE")"
+    --data-urlencode "subject_token@$MINT_STS_LIVE_SUBJECT_TOKEN_FILE"
     --data-urlencode "subject_token_type=$subject_token_type"
     --data-urlencode "requested_token_type=$requested_token_type"
     --data-urlencode "audience=$audience"
     --data-urlencode "scope=$MINT_STS_LIVE_SCOPE"
-    --data-urlencode "actor_token=$(<"$actor_file")"
+    --data-urlencode "actor_token@$actor_file"
     --data-urlencode "actor_token_type=$actor_token_type"
   )
   if [[ -n "$client_assertion_file" ]]; then
     exchange_args+=(
-      --data-urlencode "client_assertion=$(<"$client_assertion_file")"
+      --data-urlencode "client_assertion@$client_assertion_file"
       --data-urlencode "client_assertion_type=$client_assertion_type"
     )
   fi
@@ -401,7 +416,9 @@ bearer_args=("${exchange_args[@]}")
 bearer_response="$workdir/bearer-response.json"
 curl_exchange "bearer_exchange" "$bearer_response" "${bearer_args[@]}"
 summarize_response "bearer" "$bearer_response"
-bearer_token="$(extract_access_token "$bearer_response")"
+bearer_token_file="$workdir/bearer-token.jwt"
+extract_access_token "$bearer_response" >"$bearer_token_file"
+chmod 600 "$bearer_token_file"
 
 if [[ -n "${MINT_STS_LIVE_INTROSPECT_CLIENT_ASSERTION_FILE:-}" ]]; then
   require_file MINT_STS_LIVE_INTROSPECT_CLIENT_ASSERTION_FILE
@@ -409,7 +426,7 @@ if [[ -n "${MINT_STS_LIVE_INTROSPECT_CLIENT_ASSERTION_FILE:-}" ]]; then
   post_lifecycle \
     "introspection_before_revoke" \
     "$introspection_endpoint" \
-    "$bearer_token" \
+    "$bearer_token_file" \
     "$MINT_STS_LIVE_INTROSPECT_CLIENT_ASSERTION_FILE" \
     "$introspect_response"
   summarize_introspection "introspection_before_revoke" "$introspect_response"
@@ -424,14 +441,14 @@ if [[ -n "${MINT_STS_LIVE_REVOKE_CLIENT_ASSERTION_FILE:-}" && -n "${MINT_STS_LIV
   post_lifecycle \
     "revocation" \
     "$revocation_endpoint" \
-    "$bearer_token" \
+    "$bearer_token_file" \
     "$MINT_STS_LIVE_REVOKE_CLIENT_ASSERTION_FILE" \
     "$revoke_response"
   after_revoke_response="$workdir/introspect-after-revoke-response.json"
   post_lifecycle \
     "introspection_after_revoke" \
     "$introspection_endpoint" \
-    "$bearer_token" \
+    "$bearer_token_file" \
     "$MINT_STS_LIVE_INTROSPECT_AFTER_REVOKE_CLIENT_ASSERTION_FILE" \
     "$after_revoke_response"
   summarize_introspection "introspection_after_revoke" "$after_revoke_response"
@@ -451,11 +468,13 @@ if [[ -n "${MINT_STS_LIVE_DPOP_PROOF_FILE:-}" ]]; then
     "$MINT_STS_LIVE_AUDIENCE" \
     "${MINT_STS_LIVE_DPOP_CLIENT_ASSERTION_FILE:-${MINT_STS_LIVE_CLIENT_ASSERTION_FILE:-}}"
   dpop_args=("${exchange_args[@]}")
+  dpop_header_file="$workdir/dpop-header.txt"
+  write_dpop_header_file "$MINT_STS_LIVE_DPOP_PROOF_FILE" "$dpop_header_file"
   echo "dpop_proof_sha256_prefix=$(sha256_prefix <"$MINT_STS_LIVE_DPOP_PROOF_FILE")"
   echo "dpop_actor_token_sha256_prefix=$(sha256_prefix <"$MINT_STS_LIVE_DPOP_ACTOR_TOKEN_FILE")"
   echo "dpop_proof_contract=htm_POST_htu_token_endpoint_fresh_jti_public_jwk"
   curl_exchange "dpop_exchange" "$dpop_response" \
-    -H "DPoP: $(<"$MINT_STS_LIVE_DPOP_PROOF_FILE")" \
+    -H "@$dpop_header_file" \
     "${dpop_args[@]}"
   summarize_response "dpop" "$dpop_response"
 
@@ -467,7 +486,7 @@ if [[ -n "${MINT_STS_LIVE_DPOP_PROOF_FILE:-}" ]]; then
       "${MINT_STS_LIVE_DPOP_REPLAY_CLIENT_ASSERTION_FILE:-${MINT_STS_LIVE_CLIENT_ASSERTION_FILE:-}}"
     dpop_replay_args=("${exchange_args[@]}")
     curl_expect_oauth_error "dpop_proof_replay" "invalid_dpop_proof" "$workdir/dpop-replay-response.json" \
-      -H "DPoP: $(<"$MINT_STS_LIVE_DPOP_PROOF_FILE")" \
+      -H "@$dpop_header_file" \
       "${dpop_replay_args[@]}"
   else
     skip_or_fail "dpop_proof_replay" "MINT_STS_LIVE_DPOP_REPLAY_ACTOR_TOKEN_FILE_unset"
@@ -481,8 +500,10 @@ if [[ -n "${MINT_STS_LIVE_DPOP_PROOF_FILE:-}" ]]; then
       "$MINT_STS_LIVE_AUDIENCE" \
       "${MINT_STS_LIVE_DPOP_MISMATCH_CLIENT_ASSERTION_FILE:-${MINT_STS_LIVE_CLIENT_ASSERTION_FILE:-}}"
     dpop_mismatch_args=("${exchange_args[@]}")
+    dpop_mismatch_header_file="$workdir/dpop-mismatch-header.txt"
+    write_dpop_header_file "$MINT_STS_LIVE_DPOP_MISMATCH_PROOF_FILE" "$dpop_mismatch_header_file"
     curl_expect_oauth_error "dpop_proof_mismatch" "invalid_dpop_proof" "$workdir/dpop-mismatch-response.json" \
-      -H "DPoP: $(<"$MINT_STS_LIVE_DPOP_MISMATCH_PROOF_FILE")" \
+      -H "@$dpop_mismatch_header_file" \
       "${dpop_mismatch_args[@]}"
   else
     skip_or_fail "dpop_proof_mismatch" "MINT_STS_LIVE_DPOP_MISMATCH_PROOF_FILE_or_MINT_STS_LIVE_DPOP_MISMATCH_ACTOR_TOKEN_FILE_unset"
