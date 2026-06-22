@@ -48,9 +48,23 @@ image="${MINT_STS_DOCKER_IMAGE:-mint-sts:live-e2e}"
 port="${MINT_STS_DOCKER_PORT:-19082}"
 container="${MINT_STS_DOCKER_CONTAINER_NAME:-mint-sts-live-e2e-$$}"
 base_url="http://127.0.0.1:${port}"
+state_dir="${MINT_STS_DOCKER_STATE_DIR:-}"
+state_dir_is_temp=false
+
+if [[ -z "$state_dir" ]]; then
+  state_dir="$(mktemp -d "${TMPDIR:-/tmp}/mint-sts-docker-state.XXXXXX")"
+  state_dir_is_temp=true
+fi
+mkdir -p "$state_dir/replay" "$state_dir/revoke"
+# The runtime image runs as a non-root `sts` user. These local proof
+# directories contain bounded replay/revocation markers, not secrets.
+chmod 0777 "$state_dir" "$state_dir/replay" "$state_dir/revoke"
 
 cleanup() {
   docker rm -f "$container" >/dev/null 2>&1 || true
+  if [[ "$state_dir_is_temp" == "true" ]]; then
+    rm -rf "$state_dir"
+  fi
 }
 trap cleanup EXIT
 
@@ -65,7 +79,10 @@ docker run -d --rm \
   -e "STS_HTTP_ADDR=0.0.0.0:8888" \
   -e "OBO_STS_ISSUER=$base_url" \
   -e "ALLOW_INSECURE_HTTP_BIND=true" \
+  -e "STS_REPLAY_DIR=/var/lib/mint-sts/replay" \
+  -e "STS_REVOCATION_DIR=/var/lib/mint-sts/revoke" \
   -v "$MINT_STS_DOCKER_SECRET_DIR:/run/secrets/sts:ro" \
+  -v "$state_dir:/var/lib/mint-sts:rw" \
   "$image" serve >/dev/null
 
 ready=false

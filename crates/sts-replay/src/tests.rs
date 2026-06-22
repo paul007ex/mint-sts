@@ -119,6 +119,21 @@ async fn file_store_fails_closed_when_directory_is_unavailable() -> TestResult {
     Ok(())
 }
 
+#[tokio::test]
+async fn file_replay_health_check_proves_backing_dir_writable() -> TestResult {
+    let dir = unique_test_dir("file-replay-health");
+    let store = FileReplayStore::new(&dir, 8, 4)?;
+
+    store.health_check().await?;
+    assert_eq!(fs::read_dir(&dir)?.count(), 0);
+
+    fs::remove_dir_all(&dir)?;
+    let err = store.health_check().await.unwrap_err();
+    assert_eq!(err.kind, ReplayErrorKind::StoreFull);
+    assert_eq!(err.message, "replay store unavailable, retry shortly");
+    Ok(())
+}
+
 fn unique_test_dir(label: &str) -> PathBuf {
     let unique =
         format!("sts-replay-{label}-{}-{:?}", std::process::id(), std::thread::current().id());
@@ -184,5 +199,20 @@ async fn revocation_policy_fails_closed_on_unavailable_backend() -> TestResult {
     assert!(policy.is_revoked_or_unavailable("tok-1", 1).await);
     assert!(!policy.is_revoked_or_unavailable("tok-2", 1).await);
     fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn file_revocation_health_check_proves_backing_dir_writable() -> TestResult {
+    let dir = unique_test_dir("revoc-health");
+    let store = FileRevocationStore::new(&dir, 1024)?;
+
+    store.health_check().await?;
+    assert_eq!(fs::read_dir(&dir)?.count(), 0);
+
+    fs::remove_dir_all(&dir)?;
+    let err = store.health_check().await.unwrap_err();
+    assert_eq!(err.kind, ReplayErrorKind::StoreFull);
+    assert_eq!(err.message, "revocation store unavailable, retry shortly");
     Ok(())
 }

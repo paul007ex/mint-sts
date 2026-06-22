@@ -3,6 +3,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 
@@ -202,6 +203,23 @@ impl ReplayStore for FileReplayStore {
     fn cache_size(&self) -> usize {
         self.active_entry_count().unwrap_or(0)
     }
+
+    fn health_check(&self) -> ReplayFuture<'_, ()> {
+        Box::pin(async move {
+            if !self.dir.is_dir() {
+                return Err(replay_store_unavailable());
+            }
+            let path = self.dir.join(health_probe_filename("replay"));
+            match OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(mut file) => {
+                    writeln!(file, "ok").map_err(|_| replay_store_unavailable())?;
+                    file.sync_all().map_err(|_| replay_store_unavailable())?;
+                }
+                Err(_) => return Err(replay_store_unavailable()),
+            }
+            remove_replay_file(&path)
+        })
+    }
 }
 
 fn replay_store_unavailable() -> ReplayError {
@@ -257,4 +275,12 @@ fn remove_replay_file(path: &Path) -> Result<(), ReplayError> {
         Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
         Err(_) => Err(replay_store_unavailable()),
     }
+}
+
+fn health_probe_filename(label: &str) -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    format!(".sts-{label}-health-{}-{nanos}.tmp", std::process::id())
 }

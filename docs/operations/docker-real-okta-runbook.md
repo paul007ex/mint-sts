@@ -27,7 +27,8 @@ This is a local Docker runtime proof:
 ## Layout
 
 Use one host secret directory for the container runtime and one host output
-directory for generated live-harness inputs:
+directory for generated live-harness inputs. File-backed replay/revocation
+state lives in a separate host directory because the secret mount is read-only:
 
 ```text
 .secrets/
@@ -54,11 +55,15 @@ directory for generated live-harness inputs:
     dpop-wrong-htu.jwt
     live-okta-inputs.env
   okta-subject.jwt
+  sts-state/
+    replay/
+    revoke/
   sts-docker.env
 ```
 
 The container sees only `.secrets/sts-container` mounted read-only at
-`/run/secrets/sts`.
+`/run/secrets/sts`. The wrapper mounts `.secrets/sts-state` or a temporary
+state directory read/write at `/var/lib/mint-sts`.
 
 ## Runtime Env File
 
@@ -92,8 +97,8 @@ STS_ALLOW_NON_PQC_INBOUND=true
 STS_INBOUND_ASSERTION_ALGS=RS256
 STS_SUBJECT_TOKEN_SIGNING_ALGS=RS256
 
-STS_REPLAY_BACKEND=memory
-STS_REVOCATION_BACKEND=memory
+STS_REPLAY_BACKEND=file
+STS_REVOCATION_BACKEND=file
 LOG_LEVEL=warn
 TARGET_POLICY_FILE=/run/secrets/sts/target_policy.json
 ```
@@ -104,11 +109,18 @@ The Docker wrapper overrides these local-only values:
 STS_HTTP_ADDR=0.0.0.0:8888
 OBO_STS_ISSUER=http://127.0.0.1:$MINT_STS_DOCKER_PORT
 ALLOW_INSECURE_HTTP_BIND=true
+STS_REPLAY_DIR=/var/lib/mint-sts/replay
+STS_REVOCATION_DIR=/var/lib/mint-sts/revoke
 ```
 
 `ALLOW_INSECURE_HTTP_BIND=true` is only for local Docker loopback testing. A
 production or shared deployment should use an HTTPS issuer and should not rely
 on this local-development override.
+
+The wrapper keeps `/run/secrets/sts` read-only and mounts replay/revocation
+state separately under `/var/lib/mint-sts`. `/readyz` must fail if the
+configured file-backed state directories cannot create, sync, and delete probe
+files.
 
 The classical `RS256` and non-PQC flags above are for this Okta lab profile.
 They are not a PQC hardening profile.
@@ -174,6 +186,7 @@ refresh the Okta subject token.
 ```bash
 export MINT_STS_DOCKER_ENV_FILE="$PWD/.secrets/sts-docker.env"
 export MINT_STS_DOCKER_SECRET_DIR="$PWD/.secrets/sts-container"
+export MINT_STS_DOCKER_STATE_DIR="$PWD/.secrets/sts-state"
 export MINT_STS_DOCKER_PORT=19082
 export MINT_STS_DOCKER_IMAGE="mint-sts:live-e2e"
 

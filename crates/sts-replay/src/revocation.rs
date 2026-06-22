@@ -1,6 +1,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 
@@ -146,6 +147,26 @@ impl RevocationStore for FileRevocationStore {
     fn cache_size(&self) -> usize {
         self.active_count().unwrap_or(0)
     }
+
+    fn health_check(&self) -> ReplayFuture<'_, ()> {
+        Box::pin(async move {
+            if !self.dir.is_dir() {
+                return Err(revocation_store_unavailable());
+            }
+            let path = self.dir.join(health_probe_filename("revocation"));
+            match OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(mut file) => {
+                    writeln!(file, "ok").map_err(|_| revocation_store_unavailable())?;
+                    file.sync_all().map_err(|_| revocation_store_unavailable())?;
+                }
+                Err(_) => return Err(revocation_store_unavailable()),
+            }
+            match fs::remove_file(&path) {
+                Ok(()) => Ok(()),
+                Err(_) => Err(revocation_store_unavailable()),
+            }
+        })
+    }
 }
 
 fn revocation_store_unavailable() -> ReplayError {
@@ -175,4 +196,12 @@ fn read_exp(path: &Path) -> Option<i64> {
     let mut file = OpenOptions::new().read(true).open(path).ok()?;
     file.read_to_string(&mut content).ok()?;
     content.trim().parse::<i64>().ok()
+}
+
+fn health_probe_filename(label: &str) -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    format!(".sts-{label}-health-{}-{nanos}.tmp", std::process::id())
 }

@@ -141,6 +141,7 @@ Required Docker inputs:
 ```bash
 export MINT_STS_DOCKER_ENV_FILE="$PWD/.secrets/sts-docker.env"
 export MINT_STS_DOCKER_SECRET_DIR="$PWD/.secrets/sts-container"
+export MINT_STS_DOCKER_STATE_DIR="$PWD/.secrets/sts-state"
 export MINT_STS_DOCKER_PORT=19082
 ./scripts/docker_real_okta_e2e.sh
 ```
@@ -153,11 +154,19 @@ The env file should contain the same runtime configuration used by
 STS_HTTP_ADDR=0.0.0.0:8888
 OBO_STS_ISSUER=http://127.0.0.1:$MINT_STS_DOCKER_PORT
 ALLOW_INSECURE_HTTP_BIND=true
+STS_REPLAY_DIR=/var/lib/mint-sts/replay
+STS_REVOCATION_DIR=/var/lib/mint-sts/revoke
 ```
 
 `ALLOW_INSECURE_HTTP_BIND=true` is used here only because the container must
 listen on a non-loopback interface while the host publishes it back to
 `127.0.0.1`. Production deployments should use an HTTPS issuer instead.
+
+Secrets are mounted read-only at `/run/secrets/sts`. Replay and revocation
+state are mounted separately at `/var/lib/mint-sts` so file-backed state can be
+writable without making secrets writable. If `MINT_STS_DOCKER_STATE_DIR` is not
+set, the wrapper creates a temporary local state directory and removes it at
+exit.
 
 All `MINT_STS_LIVE_*` variables documented above still come from the host
 environment and must point to real live-tenant token/proof/assertion files. The
