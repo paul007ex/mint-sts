@@ -72,18 +72,20 @@ flowchart LR
     Client[MCP Client<br/>or agent app]
     RP[Relying Party<br/>gateway or trusted actor]
     STS[Security Token Service<br/>Mint STS]
-    State[Replay and revocation state]
+    Policy[Target policy<br/>aud, scope, actors, require_dpop]
+    State[Shared state<br/>replay and revocation]
     RS[Resource Server<br/>API or MCP backend]
 
     RO -->|authenticates| AS
     AS -->|subject access token| Client
     Client -->|request with subject token| RP
-    RP -->|RFC 8693 POST /token| STS
-    STS -->|first-use replay checks| State
-    STS -->|scoped STS access token| RP
-    RP -->|Bearer or DPoP-bound STS token| RS
-    RS -. optional POST /introspect .-> STS
-    STS -. publishes signing keys .-> RS
+    RP -->|RFC 8693 POST /token<br/>subject, actor, target, scope| STS
+    RP -. DPoP proof when target requires it .-> STS
+    STS -->|evaluate target rules| Policy
+    STS -->|record first use<br/>and revocation checks| State
+    STS -->|scoped STS token<br/>Bearer or DPoP with cnf.jkt| RP
+    RP -->|scoped STS token| RS
+    RS -. GET /jwks and optional POST /introspect .-> STS
 
     classDef issuer fill:#fee2e2,stroke:#dc2626,color:#111827
     classDef gateway fill:#dcfce7,stroke:#16a34a,color:#052e16
@@ -93,7 +95,7 @@ flowchart LR
     class AS issuer
     class Client,RP gateway
     class STS sts
-    class State state
+    class Policy,State state
     class RS resource
 ```
 
@@ -242,6 +244,7 @@ sequenceDiagram
     participant AS as Authorization Server / configured issuer
     participant MCP as MCP Client / agent app
     participant RP as Agent Gateway / relying party
+    participant Policy as Target policy api://chat-mcp
     participant STS as Mint STS token endpoint
     participant State as Replay and revocation state
     participant RS as Resource Server API or MCP backend
@@ -256,25 +259,43 @@ sequenceDiagram
     MCP->>RP: MCP/API request carrying upstream subject token
     RP->>STS: POST /token grant_type token-exchange
     Note over RP,STS: subject_token, actor_token, audience api://chat-mcp, scope chat.read
-    RP->>STS: DPoP proof when sender-constrained or target policy requires it
+    RP->>STS: DPoP proof with htm POST and htu Mint STS /token
     end
     rect rgb(254, 226, 226)
     STS->>AS: Load configured issuer JWKS/trust material at bootstrap
     AS-->>STS: Public issuer signing keys
     end
     rect rgb(224, 242, 254)
+    STS->>Policy: Check allowed audience, scope, actor, client, require_dpop=true
     STS->>STS: Validate subject iss, aud, exp, signature, actor, target, scope, DPoP
-    STS->>State: Record actor/client assertion and DPoP replay keys
+    STS->>State: Record actor/client assertion replay keys
+    STS->>State: Record DPoP proof replay key
     end
     rect rgb(220, 252, 231)
-    STS-->>RP: access_token with iss Mint STS, sub preserved, aud api://chat-mcp, act.sub, cnf.jkt when DPoP-bound
+    STS-->>RP: 200 access_token token_type DPoP with sub, act.sub, aud api://chat-mcp, cnf.jkt
     RP->>RS: MCP or API call with scoped STS token
     end
     rect rgb(254, 249, 195)
     RS->>STS: Optional POST /introspect with token and client_assertion
     STS-->>RS: active true or false
     end
+    rect rgb(255, 237, 213)
+    RP->>STS: POST /token for same target without DPoP header
+    STS->>Policy: require_dpop=true for api://chat-mcp
+    STS-->>RP: 400 invalid_dpop_proof and no access token
+    end
 ```
+
+Real Okta lab prerequisites that make the diagram runnable:
+
+| Runtime value | Required shape |
+| --- | --- |
+| `IDP_ISSUER` / `OKTA_ISSUER` | Okta custom Authorization Server issuer, not an unrelated org issuer. |
+| `IDP_JWKS_URI` or `IDP_JWKS_FILE` | JWKS that contains the subject-token signing `kid`. |
+| `EXPECTED_SUBJECT_AUD` | Upstream subject-token audience, for example `api://obo`. |
+| `STS_INBOUND_ASSERTION_ALGS` and `STS_SUBJECT_TOKEN_SIGNING_ALGS` | `RS256` for the current Okta classical-token lab profile. |
+| `STS_ALLOW_NON_PQC_INBOUND` | `true` for the current Okta RS256 subject-token proof. |
+| Target policy | Downstream `audience`, allowed scope, allowed actor/client, and `require_dpop` when DPoP is mandatory. |
 
 For deeper delegation and impersonation swimlanes, see
 [OBO packet flows](docs/architecture/obo-packet-flows.md). For the real Okta +
