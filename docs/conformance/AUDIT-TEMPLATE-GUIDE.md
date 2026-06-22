@@ -131,9 +131,14 @@ Test Date: 2026-06-13 15:30 UTC
 ```bash
 curl -i -X POST http://localhost:8888/token \
   -H "Content-Type: application/x-www-form-urlencoded" \
-  -d "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&\
-subject_token=$SUBJECT_TOKEN&\
-subject_token_type=urn:ietf:params:oauth:token-type:jwt"
+  --data-urlencode "grant_type=urn:ietf:params:oauth:grant-type:token-exchange" \
+  --data-urlencode "subject_token=$SUBJECT_TOKEN" \
+  --data-urlencode "subject_token_type=urn:ietf:params:oauth:token-type:access_token" \
+  --data-urlencode "requested_token_type=urn:ietf:params:oauth:token-type:access_token" \
+  --data-urlencode "audience=$TARGET_AUDIENCE" \
+  --data-urlencode "scope=$REQUESTED_SCOPE" \
+  --data-urlencode "actor_token=$ACTOR_TOKEN" \
+  --data-urlencode "actor_token_type=urn:ietf:params:oauth:token-type:jwt"
 ```
 
 **Expected Response:**
@@ -142,15 +147,17 @@ HTTP/1.1 200 OK
 Content-Type: application/json
 
 {
-  "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "access_token": "<redacted>",
+  "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
   "token_type": "Bearer",
-  "expires_in": 3600
+  "expires_in": 300,
+  "scope": "orders.read"
 }
 ```
 
 **Fill in:**
 - Actual Status: `200`
-- Actual Result: [Paste JSON response]
+- Actual Result: redacted JSON response plus decoded non-secret claims
 
 ### Negative Test
 **What it tests:** STS rejects missing subject_token  
@@ -158,8 +165,10 @@ Content-Type: application/json
 ```bash
 curl -i -X POST http://localhost:8888/token \
   -H "Content-Type: application/x-www-form-urlencoded" \
-  -d "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&\
-subject_token_type=urn:ietf:params:oauth:token-type:jwt"
+  --data-urlencode "grant_type=urn:ietf:params:oauth:grant-type:token-exchange" \
+  --data-urlencode "subject_token_type=urn:ietf:params:oauth:token-type:access_token" \
+  --data-urlencode "audience=$TARGET_AUDIENCE" \
+  --data-urlencode "scope=$REQUESTED_SCOPE"
 ```
 
 **Expected Response:**
@@ -169,13 +178,13 @@ Content-Type: application/json
 
 {
   "error": "invalid_request",
-  "error_description": "subject_token is REQUIRED per RFC 8693 §2.1"
+  "error_description": "subject_token and subject_token_type are required"
 }
 ```
 
 **Fill in:**
 - Actual Status: `400`
-- Actual Result: [Paste JSON error]
+- Actual Result: redacted JSON error
 
 ---
 
@@ -225,7 +234,7 @@ Before submitting audit evidence to a reviewer, verify:
 
 | Question | Answer |
 |----------|--------|
-| Where do I get subject_token? | From Okta: `curl -X POST $OKTA_TOKEN_ENDPOINT -d "client_id=... grant_type=client_credentials..."` |
+| Where do I get subject_token? | From the configured issuer, such as Okta. Use a fresh access token whose issuer, audience, and signing algorithm match the STS runtime config. |
 | What if STS is not running? | Start it with `mint-sts-cli serve`. Source checkout developers can use `cargo run -p mint-sts-cli -- serve`. |
 | What if a test fails? | File an issue with the failure details + RFC section. Attach redacted evidence only. |
 | Can I modify the curl commands? | Only if you document why (e.g., "Using different scopes to test boundary"). Keep RFC section intact. |
