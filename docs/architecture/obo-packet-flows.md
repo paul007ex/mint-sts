@@ -69,12 +69,15 @@ flowchart LR
     ActorContext["Actor/client context<br/>actor_token for delegation<br/>client_assertion for client auth"]
     DPoP["DPoP proof<br/>optional by default<br/>required when target policy says so<br/>htm POST<br/>htu Mint STS /token<br/>fresh jti"]
     STS["Mint STS<br/>RFC 8693 POST /token<br/>validate, downscope, sign"]
+    State["Replay/revocation state<br/>assertion replay<br/>DPoP proof replay<br/>token revocation fingerprints"]
     MintToken["Mint STS access token<br/>iss = Mint STS<br/>aud = downstream resource<br/>scope = narrowed<br/>sub preserved<br/>act.sub for delegation<br/>cnf.jkt when DPoP-bound"]
     Resource["Resource Server<br/>accepts scoped STS token"]
 
     SubjectToken --> STS
     ActorContext --> STS
     DPoP -. when present .-> STS
+    STS --> State
+    State --> STS
     STS --> MintToken
     MintToken --> Resource
 
@@ -82,10 +85,12 @@ flowchart LR
     classDef mint fill:#dcfce7,stroke:#15803d,color:#052e16
     classDef service fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
     classDef resource fill:#f3e8ff,stroke:#7e22ce,color:#3b0764
+    classDef state fill:#e5e7eb,stroke:#374151,color:#111827
     class SubjectToken,ActorContext,DPoP upstream
     class STS service
     class MintToken mint
     class Resource resource
+    class State state
 ```
 
 ## Full E2E Ownership-Band Swimlanes
@@ -148,14 +153,24 @@ sequenceDiagram
     STSToken->>STSToken: Validate grant_type, token types, issuer, audience, exp, signature
     STSToken->>STSToken: Validate actor_token for delegation or require client_assertion for impersonation
     STSToken->>STSToken: Apply target, scope, may_act, signing, and common exchange gates
-    STSToken->>STSState: Record actor/client assertion replay key
-    STSState-->>STSToken: First use accepted or replay rejected
-    opt DPoP header present
+    STSToken->>STSToken: Resolve target policy including require_dpop
+    alt Target requires DPoP and proof is missing
+        STSToken-->>GW: invalid_dpop_proof, no access token
+    else DPoP proof is malformed, mismatched, stale, duplicate, or replayed
         STSToken->>STSToken: Validate DPoP htm, htu, iat, jti, key, and signature
         STSToken->>STSState: Record DPoP proof replay key
-        STSState-->>STSToken: First proof use accepted or replay rejected
+        STSState-->>STSToken: Reject proof
+        STSToken-->>GW: invalid_dpop_proof, no access token
+    else Target permits Bearer or valid DPoP proof is present
+        STSToken->>STSState: Record actor/client assertion replay key
+        STSState-->>STSToken: First use accepted or replay rejected
+        opt Valid DPoP proof present
+            STSToken->>STSToken: Validate DPoP htm, htu, iat, jti, key, and signature
+            STSToken->>STSState: Record DPoP proof replay key
+            STSState-->>STSToken: First proof use accepted
+        end
+        STSToken->>STSSigner: Sign scoped Mint STS access token
     end
-    STSToken->>STSSigner: Sign scoped Mint STS access token
     end
 
     rect rgb(220, 252, 231)
@@ -175,6 +190,7 @@ sequenceDiagram
     autonumber
     participant GW as Agent gateway / relying party
     participant STSJWKS as Mint STS GET /jwks
+    participant Introspect as Mint STS POST /introspect
     participant RS as Resource server / API or MCP backend
     participant RSAuthz as Resource server authorization policy
 
@@ -184,9 +200,15 @@ sequenceDiagram
     end
 
     rect rgb(243, 232, 255)
-    RS->>STSJWKS: GET /jwks when STS signing keys are not cached or key id rotates
-    STSJWKS-->>RS: Public Mint STS signing keys
-    RS->>RS: Validate JWS signature, kid, iss, aud, exp, iat, scope, and token type
+    alt Local JWT validation
+        RS->>STSJWKS: GET /jwks when STS signing keys are not cached or key id rotates
+        STSJWKS-->>RS: Public Mint STS signing keys
+        RS->>RS: Validate JWS signature, kid, iss, aud, exp, iat, scope, and token type
+    else Online validation
+        RS->>Introspect: POST /introspect with STS token and client_assertion
+        Introspect-->>RS: active true plus non-secret token metadata
+        RS->>RS: Enforce issuer, audience, scope, subject, actor, and active status
+    end
     alt Delegation token
         RS->>RS: Require expected act.sub actor and preserve user sub for authorization
     else Impersonation token
@@ -278,14 +300,21 @@ sequenceDiagram
     STS->>STS: Validate subject signature, issuer, audience, expiry, token type
     STS->>STS: Validate actor assertion and subject-token binding when configured
     STS->>STS: Apply target, scope, actor/client, and may_act policy
-    STS->>State: Record actor assertion replay key and optional client assertion replay key
-    State-->>STS: First use accepted or replay rejected
-    STS->>State: Record DPoP proof replay key when DPoP header is present
-    State-->>STS: First proof use accepted or replay rejected
+    STS->>STS: Resolve target policy including require_dpop
+    alt Target requires DPoP and proof is missing or invalid
+        STS-->>RP: invalid_dpop_proof, no access token
+    else Target permits Bearer or valid DPoP proof is present
+        STS->>State: Record actor assertion replay key and optional client assertion replay key
+        State-->>STS: First use accepted or replay rejected
+        opt Valid DPoP proof present
+            STS->>State: Record DPoP proof replay key
+            State-->>STS: First proof use accepted or replay rejected
+        end
+    end
     end
     rect rgb(220, 252, 231)
     Note over STS,RP: Token swap complete: broad issuer token is not forwarded
-    STS-->>RP: STS access token with sub preserved, act.sub actor, aud target, scope narrowed
+    STS-->>RP: STS access token with token_type Bearer or DPoP, sub preserved, act.sub actor, aud target, scope narrowed, optional cnf.jkt
     end
     rect rgb(243, 232, 255)
     RP->>STSJWKS: GET /jwks when caller or backend needs public STS keys
@@ -401,14 +430,21 @@ sequenceDiagram
     STS->>STS: Validate private-key JWT client_assertion
     STS->>STS: Apply impersonation policy for client, target, and subject
     STS->>STS: Apply common target, scope, signing, and replay gates
-    STS->>State: Record client assertion replay key
-    State-->>STS: First use accepted or replay rejected
-    STS->>State: Record DPoP proof replay key when DPoP header is present
-    State-->>STS: First proof use accepted or replay rejected
+    STS->>STS: Resolve target policy including require_dpop
+    alt Target requires DPoP and proof is missing or invalid
+        STS-->>Client: invalid_dpop_proof, no access token
+    else Target permits Bearer or valid DPoP proof is present
+        STS->>State: Record client assertion replay key
+        State-->>STS: First use accepted or replay rejected
+        opt Valid DPoP proof present
+            STS->>State: Record DPoP proof replay key
+            State-->>STS: First proof use accepted or replay rejected
+        end
+    end
     end
     rect rgb(220, 252, 231)
     Note over STS,Client: Token swap complete: scoped Mint STS token has no act claim
-    STS-->>Client: STS access token with sub selected by policy, aud target, scope narrowed, no act
+    STS-->>Client: STS access token with token_type Bearer or DPoP, sub selected by policy, aud target, scope narrowed, no act, optional cnf.jkt
     end
     rect rgb(243, 232, 255)
     Client->>RS: API or MCP request with scoped STS access token
