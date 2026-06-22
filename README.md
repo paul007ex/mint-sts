@@ -23,22 +23,22 @@ business request shaping.
 ## Contents
 
 - [What It Does](#what-it-does)
-- [Developer Journey](#developer-journey)
-- [Token Exchange Flow](#token-exchange-flow)
+- [Architecture At A Glance](#architecture-at-a-glance)
 - [Okta And OBO Mapping](#okta-and-obo-mapping)
-- [REST Caller Example](#rest-caller-example)
-- [HTTP Surface](#http-surface)
-- [Token Claims](#token-claims)
-- [Workspace Layout](#workspace-layout)
-- [Packages And Install Surfaces](#packages-and-install-surfaces)
 - [Quick Start](#quick-start)
+- [REST Token Exchange](#rest-token-exchange)
+- [Python Client](#python-client)
 - [Configuration](#configuration)
 - [Docker](#docker)
 - [Kubernetes And Terraform](#kubernetes-and-terraform)
+- [HTTP Surface](#http-surface)
+- [Token Claims](#token-claims)
 - [Operator CLI](#operator-cli)
 - [Validation](#validation)
+- [Packages And Install Surfaces](#packages-and-install-surfaces)
 - [Release Shape](#release-shape)
 - [Security Boundaries](#security-boundaries)
+- [Workspace Layout](#workspace-layout)
 - [Documentation Map](#documentation-map)
 
 ## What It Does
@@ -63,59 +63,23 @@ access-token-to-access-token exchange.
 | Local packaging | Builds `mint-sts-cli` archives with checksums and SPDX SBOMs. |
 | Python package | Thin local client SDK that calls the Rust STS service over RFC 8693 HTTP. |
 
-## Developer Journey
-
-Start the Rust service, then call the RFC 8693 `/token` endpoint from a gateway,
-service, CLI, curl script, or Python client:
-
-```bash
-mint-sts-cli bootstrap-check
-mint-sts-cli serve
-```
-
-From source:
-
-```bash
-cargo run -p mint-sts-cli -- bootstrap-check
-cargo run -p mint-sts-cli -- serve
-```
-
-The caller submits a form-encoded token-exchange request:
-
-```text
-POST /token
-grant_type=urn:ietf:params:oauth:grant-type:token-exchange
-subject_token=<fresh upstream access token>
-subject_token_type=urn:ietf:params:oauth:token-type:access_token
-actor_token=<trusted actor JWT>
-actor_token_type=urn:ietf:params:oauth:token-type:jwt
-audience=api://orders
-scope=orders.read
-```
-
-Python applications use `mint_sts` as a typed HTTP client SDK for that same
-Rust service. The Python package does not run a second STS implementation,
-hold signing keys, or own replay/revocation state.
-
-## Token Exchange Flow
+## Architecture At A Glance
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant User as Subject user
-    participant AS as Identity Provider
-    participant ACT as Actor client
-    participant GW as Gateway
-    participant STS as Mint STS
-    participant RS as Resource Server
+    participant RO as Resource Owner / subject user
+    participant AS as Authorization Server / configured issuer
+    participant RP as Relying Party / gateway or actor
+    participant STS as Security Token Service / Mint STS
+    participant RS as Resource Server / API or MCP backend
 
-    User->>AS: Authenticate
-    AS-->>ACT: Subject access token
-    ACT->>GW: Request downstream access
-    GW->>STS: RFC 8693 POST /token
-    STS->>STS: Verify issuer, audience, actor/client, target, scope, replay, DPoP
-    STS-->>GW: Scoped access token
-    GW->>RS: Authorization: Bearer scoped token
+    RO->>AS: Authenticate and authorize client
+    AS-->>RP: Subject access token
+    RP->>STS: RFC 8693 POST /token with subject_token and actor context
+    STS->>STS: Validate issuer, audience, actor/client, target, scope, replay, DPoP
+    STS-->>RP: Downscoped STS access token
+    RP->>RS: Present scoped bearer or DPoP token
     RS->>STS: Optional POST /introspect
 ```
 
@@ -142,19 +106,19 @@ token and Mint STS issues the downscoped downstream token:
 ```mermaid
 sequenceDiagram
     autonumber
-    participant User as User
-    participant Okta as Okta authorization server
-    participant Gateway as Gateway or actor
-    participant STS as Mint STS
-    participant API as Resource server
+    participant RO as Resource Owner / user
+    participant AS as Authorization Server / Okta
+    participant RP as Relying Party / gateway or actor
+    participant STS as Security Token Service / Mint STS
+    participant RS as Resource Server / API or MCP backend
 
-    User->>Okta: Sign in and authorize upstream app
-    Okta-->>Gateway: Subject access token
-    Gateway->>STS: POST /token with subject_token and actor_token
-    STS->>Okta: Resolve configured issuer JWKS as needed
+    RO->>AS: Sign in and authorize upstream app
+    AS-->>RP: Subject access token
+    RP->>STS: RFC 8693 POST /token with subject_token and actor_token
+    STS->>AS: Resolve configured issuer JWKS as needed
     STS->>STS: Validate issuer, audience, actor, target, scope, replay, and DPoP
-    STS-->>Gateway: Scoped STS access token
-    Gateway->>API: Call API with scoped STS token
+    STS-->>RP: Scoped STS access token
+    RP->>RS: Call API with scoped STS token
 ```
 
 | RFC 8693 field | Mint STS usage |
@@ -177,7 +141,39 @@ minted access token. For the real Okta + installed Python SDK + DPoP proof
 swimlane, see
 [`docs/conformance/live-okta-obo-lab.md`](docs/conformance/live-okta-obo-lab.md#real-python-dpop-swimlane).
 
-## REST Caller Example
+## Quick Start
+
+Use the installed CLI when working from a release archive or packaged binary:
+
+```bash
+mint-sts-cli --help
+mint-sts-cli bootstrap-check
+mint-sts-cli serve
+```
+
+From a source checkout, the equivalent developer commands are:
+
+```bash
+rustup update stable
+cargo run -p mint-sts-cli -- --help
+cargo run -p mint-sts-cli -- bootstrap-check
+cargo run -p mint-sts-cli -- serve
+```
+
+Run deterministic tests:
+
+```bash
+cargo fmt --all --check
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+python3 scripts/security_audit_loop.py
+```
+
+`bootstrap-check` loads the same runtime configuration as `serve`, validates
+keys and trust anchors, checks replay/revocation policy, and exits before
+binding a socket.
+
+## REST Token Exchange
 
 Keep live tokens and assertions in local files and print only status, decoded
 non-secret claims, and token hash prefixes:
@@ -252,109 +248,14 @@ checked-in live-tenant proof harness. It exercises Bearer exchange,
 introspection, revocation, replay rejection, DPoP-bound exchange, DPoP rejection,
 and invalid-target rejection while redacting raw tokens and assertions.
 
-## HTTP Surface
+## Python Client
 
-| Endpoint | Purpose |
-| --- | --- |
-| `POST /token` | RFC 8693 token exchange. |
-| `GET /jwks` | Public STS signing keys. |
-| `GET /.well-known/oauth-authorization-server` | Authorization-server metadata for the STS issuer. |
-| `POST /introspect` | RFC 7662-style active/inactive validation for STS-issued access tokens. |
-| `POST /revoke` | RFC 7009-style revocation for STS-issued access tokens. |
-| `GET /livez` | Process liveness. |
-| `GET /readyz` | Runtime readiness, including configured state backends. |
-| `GET /openapi.json` | Curated OpenAPI contract. |
-| `GET /metrics` | Optional metrics when `STS_ENABLE_METRICS=true`. |
-
-Adjacent ownership:
-
-| Component | Owns |
-| --- | --- |
-| Gateway | Edge authentication, route policy, MCP protected-resource metadata and challenges, downstream request shaping. |
-| Mint STS | RFC 8693 token exchange, token validation gates, signing, JWKS, metadata, introspection, revocation, replay state, and DPoP token-endpoint proof handling. |
-| Resource server | Business authorization and validation of the scoped STS token issuer, audience, scope, `sub`, optional `act`, and optional sender constraint. |
-
-## Token Claims
-
-| Claim | Behavior |
-| --- | --- |
-| `iss` | The configured STS issuer. Must match metadata issuer. |
-| `sub` | Preserved from the validated subject token. |
-| `aud` | The resolved downstream audience/resource from target policy. |
-| `scope` | Downscoped request scope. Mint STS emits `scope`, not `scp`. |
-| `act` | Present for delegation; `act.sub` names the actor. |
-| `client_id` | Authenticated caller/client for the token endpoint request. |
-| `cnf.jkt` | Present only for DPoP-bound minted tokens. |
-| `exp`, `iat`, `jti` | Bounded issued-token lifetime and replay identifier. |
-
-## Workspace Layout
-
-| Crate | Responsibility |
-| --- | --- |
-| `sts-core` | Claim shapes, target policy, scope resolution, and core token-exchange types. |
-| `sts-exchange` | Transport-neutral exchange planning and shared authorization gates. |
-| `sts-config` | Environment/config parsing and startup policy resolution. |
-| `sts-verify` | Issuer, trust-anchor, subject-token, actor-token, and client assertion validation. |
-| `sts-dpop` | RFC 9449 DPoP proof validation and holder-key binding. |
-| `sts-replay` | Replay and revocation state abstractions and backends. |
-| `sts-jose` | JOSE/JWK/JWKS signing and verification providers. |
-| `sts-http` | HTTP routes, wire errors, bootstrap, readiness, metrics, and runtime side effects. |
-| `mint-sts-cli` | Server entrypoint, bootstrap checks, exchange client, key/JWKS inspection, and rotation helpers. |
-
-The dependency direction is checked by `scripts/check_architecture_boundaries.py`.
-Protocol policy stays outside transport glue where practical; `sts-http` should
-remain a thin runtime adapter.
-
-## Packages And Install Surfaces
-
-| Surface | Status | Primary use |
-| --- | --- | --- |
-| Rust workspace | Supported for source development and review. | `cargo test --workspace`, crate-level API work, protocol tests. |
-| `mint-sts-cli` archive | Supported local and hosted release artifact when the release workflow succeeds. | Operator/developer entry point for `serve`, `bootstrap-check`, `smoke`, inspection, rotation, and exchange helpers. |
-| HTTP server | Supported through `mint-sts-cli serve` and Docker/local runtime configuration. | RFC 8693 `/token`, JWKS, metadata, introspection, revocation, health, metrics, and OpenAPI. |
-| Docker/Kubernetes/Terraform | Reference deployment surface. | Local image builds and Kubernetes manifests/modules with explicit runtime config and secrets. |
-| Python package | Local client SDK; PyPI/TestPyPI publication is not claimed yet. | Thin client SDK that calls the running Rust STS service over RFC 8693 HTTP. |
-
-Python packaging is tracked in #324 and the client SDK is tracked in #339. The
-local package can be built and imported as `mint_sts`; `MintStsClient` wraps the
-standard RFC 8693 HTTP `/token` endpoint. It does not mint tokens, hold signing
-keys, run a replay store, validate JWTs as a trust boundary, or shell out to
-`mint-sts-cli`. PyPI and TestPyPI publication require a separate release
-decision. See [`python/README.md`](python/README.md) and
+Python applications use `mint_sts` as a typed HTTP client SDK for the running
+Rust service. The Python package does not run a second STS implementation, hold
+signing keys, or own replay/revocation state. See
+[`python/README.md`](python/README.md) and
 [`examples/python/README.md`](examples/python/README.md) for the file-backed
 client quickstart and redacted output shape.
-
-## Quick Start
-
-Use the installed CLI when working from a release archive or packaged binary:
-
-```bash
-mint-sts-cli --help
-mint-sts-cli bootstrap-check
-mint-sts-cli serve
-```
-
-From a source checkout, the equivalent developer commands are:
-
-```bash
-rustup update stable
-cargo run -p mint-sts-cli -- --help
-cargo run -p mint-sts-cli -- bootstrap-check
-cargo run -p mint-sts-cli -- serve
-```
-
-Run deterministic tests:
-
-```bash
-cargo fmt --all --check
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-python3 scripts/security_audit_loop.py
-```
-
-`bootstrap-check` loads the same runtime configuration as `serve`, validates
-keys and trust anchors, checks replay/revocation policy, and exits before
-binding a socket.
 
 ## Configuration
 
@@ -448,6 +349,41 @@ Keep `replicas=1` unless replay and revocation use a shared backend. Multi-repli
 rollout proof must show that replay, revocation, readiness, secret rotation, and
 pod logs behave correctly.
 
+## HTTP Surface
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /token` | RFC 8693 token exchange. |
+| `GET /jwks` | Public STS signing keys. |
+| `GET /.well-known/oauth-authorization-server` | Authorization-server metadata for the STS issuer. |
+| `POST /introspect` | RFC 7662-style active/inactive validation for STS-issued access tokens. |
+| `POST /revoke` | RFC 7009-style revocation for STS-issued access tokens. |
+| `GET /livez` | Process liveness. |
+| `GET /readyz` | Runtime readiness, including configured state backends. |
+| `GET /openapi.json` | Curated OpenAPI contract. |
+| `GET /metrics` | Optional metrics when `STS_ENABLE_METRICS=true`. |
+
+Adjacent ownership:
+
+| Component | Owns |
+| --- | --- |
+| Gateway | Edge authentication, route policy, MCP protected-resource metadata and challenges, downstream request shaping. |
+| Mint STS | RFC 8693 token exchange, token validation gates, signing, JWKS, metadata, introspection, revocation, replay state, and DPoP token-endpoint proof handling. |
+| Resource server | Business authorization and validation of the scoped STS token issuer, audience, scope, `sub`, optional `act`, and optional sender constraint. |
+
+## Token Claims
+
+| Claim | Behavior |
+| --- | --- |
+| `iss` | The configured STS issuer. Must match metadata issuer. |
+| `sub` | Preserved from the validated subject token. |
+| `aud` | The resolved downstream audience/resource from target policy. |
+| `scope` | Downscoped request scope. Mint STS emits `scope`, not `scp`. |
+| `act` | Present for delegation; `act.sub` names the actor. |
+| `client_id` | Authenticated caller/client for the token endpoint request. |
+| `cnf.jkt` | Present only for DPoP-bound minted tokens. |
+| `exp`, `iat`, `jti` | Bounded issued-token lifetime and replay identifier. |
+
 ## Operator CLI
 
 ```bash
@@ -507,6 +443,16 @@ Real-tenant evidence must use a real configured issuer, real authenticated
 subject token, real STS `/token` call, and redacted outputs. Fixture tokens and
 synthetic issuers are valid for deterministic tests only.
 
+## Packages And Install Surfaces
+
+| Surface | Status | Primary use |
+| --- | --- | --- |
+| Rust workspace | Supported for source development and review. | `cargo test --workspace`, crate-level API work, protocol tests. |
+| `mint-sts-cli` archive | Supported local and hosted release artifact when the release workflow succeeds. | Operator/developer entry point for `serve`, `bootstrap-check`, `smoke`, inspection, rotation, and exchange helpers. |
+| HTTP server | Supported through `mint-sts-cli serve` and Docker/local runtime configuration. | RFC 8693 `/token`, JWKS, metadata, introspection, revocation, health, metrics, and OpenAPI. |
+| Docker/Kubernetes/Terraform | Reference deployment surface. | Local image builds and Kubernetes manifests/modules with explicit runtime config and secrets. |
+| Python package | Local client SDK; PyPI/TestPyPI publication is not claimed yet. | Thin client SDK that calls the running Rust STS service over RFC 8693 HTTP. |
+
 ## Release Shape
 
 Build a local CLI archive:
@@ -551,6 +497,24 @@ delegation is used.
 Do not paste bearer tokens, subject tokens, actor assertions, client assertions,
 private keys, Authorization headers, DPoP proofs, raw JWTs, or raw replay
 identifiers into logs, tickets, issue comments, or public docs.
+
+## Workspace Layout
+
+| Crate | Responsibility |
+| --- | --- |
+| `sts-core` | Claim shapes, target policy, scope resolution, and core token-exchange types. |
+| `sts-exchange` | Transport-neutral exchange planning and shared authorization gates. |
+| `sts-config` | Environment/config parsing and startup policy resolution. |
+| `sts-verify` | Issuer, trust-anchor, subject-token, actor-token, and client assertion validation. |
+| `sts-dpop` | RFC 9449 DPoP proof validation and holder-key binding. |
+| `sts-replay` | Replay and revocation state abstractions and backends. |
+| `sts-jose` | JOSE/JWK/JWKS signing and verification providers. |
+| `sts-http` | HTTP routes, wire errors, bootstrap, readiness, metrics, and runtime side effects. |
+| `mint-sts-cli` | Server entrypoint, bootstrap checks, exchange client, key/JWKS inspection, and rotation helpers. |
+
+The dependency direction is checked by `scripts/check_architecture_boundaries.py`.
+Protocol policy stays outside transport glue where practical; `sts-http` should
+remain a thin runtime adapter.
 
 ## Documentation Map
 
