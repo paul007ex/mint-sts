@@ -15,7 +15,7 @@ Color legend:
 | --- | --- |
 | Blue | OAuth client/token-holder acquisition of an upstream subject token. |
 | Yellow | Broad upstream issuer token and caller-supplied exchange credentials. |
-| Red | Configured issuer/JWKS trust anchor loaded into Mint STS state at bootstrap. |
+| Red | Authorization Server trust material loaded into Mint STS state at bootstrap. |
 | Light blue | Mint STS validation and policy work. |
 | Green | Mint STS-issued scoped access token. |
 | Purple | Resource-server validation and protected request. |
@@ -95,9 +95,7 @@ sequenceDiagram
     actor RO as Resource Owner
     participant Browser as Browser / user agent
     participant MCP as MCP Client / agent app
-    participant ASAuth as Authorization Server /authorize
-    participant ASToken as Authorization Server /token
-    participant ASJWKS as Authorization Server JWKS
+    participant AS as Authorization Server / configured issuer
     participant RP as Agent Gateway / relying party
     participant STS as Mint STS /token
     participant STSJWKS as Mint STS /jwks
@@ -107,11 +105,11 @@ sequenceDiagram
     rect rgb(239, 246, 255)
     RO->>MCP: Start MCP tool or protected resource action
     MCP->>Browser: Launch or resume upstream login when needed
-    Browser->>ASAuth: External auth flow, for example GET /authorize with PKCE
-    ASAuth-->>Browser: Authorization code bound to redirect_uri and code_challenge
+    Browser->>AS: External auth flow, for example GET /authorize with PKCE
+    AS-->>Browser: Authorization code bound to redirect_uri and code_challenge
     Browser-->>MCP: Authorization result delivered to client app
-    MCP->>ASToken: POST /token with authorization_code and code_verifier
-    ASToken-->>MCP: Subject access token for upstream audience
+    MCP->>AS: POST issuer /token with authorization_code and code_verifier
+    AS-->>MCP: Subject access token for upstream audience
     end
     rect rgb(254, 243, 199)
     MCP->>RP: MCP/API request carrying upstream subject token
@@ -121,7 +119,7 @@ sequenceDiagram
     RP->>STS: Optional DPoP proof for sender-constrained minted token
     end
     rect rgb(254, 226, 226)
-    ASJWKS-->>STS: Configured issuer JWKS loaded into STS state at bootstrap
+    AS-->>STS: Authorization Server JWKS loaded into STS state at bootstrap
     end
     rect rgb(224, 242, 254)
     STS->>STS: Validate subject signature, issuer, audience, expiry, token type
@@ -218,9 +216,7 @@ sequenceDiagram
     actor RO as Resource Owner
     participant Browser as Browser / user agent
     participant MCP as MCP Client / agent app
-    participant ASAuth as Authorization Server /authorize
-    participant ASToken as Authorization Server /token
-    participant ASJWKS as Authorization Server JWKS
+    participant AS as Authorization Server / configured issuer
     participant Client as Agent Gateway / authenticated relying party
     participant STS as Mint STS /token
     participant State as Replay and revocation state
@@ -230,11 +226,11 @@ sequenceDiagram
     rect rgb(239, 246, 255)
     RO->>MCP: Start action that permits impersonation
     MCP->>Browser: Launch or resume upstream login when needed
-    Browser->>ASAuth: External auth flow, for example GET /authorize with PKCE
-    ASAuth-->>Browser: Authorization code
+    Browser->>AS: External auth flow, for example GET /authorize with PKCE
+    AS-->>Browser: Authorization code
     Browser-->>MCP: Authorization result delivered to client app
-    MCP->>ASToken: POST /token with authorization_code and code_verifier
-    ASToken-->>MCP: Subject access token
+    MCP->>AS: POST issuer /token with authorization_code and code_verifier
+    AS-->>MCP: Subject access token
     end
     rect rgb(254, 243, 199)
     MCP->>Client: Request to authenticated relying party with subject token
@@ -243,7 +239,7 @@ sequenceDiagram
     Client->>STS: Optional DPoP proof for sender-constrained minted token
     end
     rect rgb(254, 226, 226)
-    ASJWKS-->>STS: Configured issuer JWKS loaded into STS state at bootstrap
+    AS-->>STS: Authorization Server JWKS loaded into STS state at bootstrap
     end
     rect rgb(224, 242, 254)
     STS->>STS: Reject request if actor_token is present

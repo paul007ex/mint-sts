@@ -58,11 +58,10 @@ sequenceDiagram
     autonumber
     actor User as Resource Owner / user
     participant Browser as Browser / user agent
-    participant AS as Authorization Server issuer
+    participant AS as Authorization Server / configured issuer
     participant MCP as MCP Client / agent app
     participant RP as Agent Gateway / relying party
     participant STS as Mint STS HTTP service
-    participant Verify as Issuer JWKS or verifier cache
     participant State as Replay and revocation state
     participant RS as Resource Server API or MCP backend
 
@@ -73,7 +72,7 @@ sequenceDiagram
     MCP->>RP: MCP/API request carrying upstream subject token
     RP->>STS: POST /token with grant_type token-exchange
     Note over RP,STS: subject_token, subject_token_type access_token, actor_token, actor_token_type jwt, audience or resource, scope, optional client_assertion, optional DPoP proof
-    Verify-->>STS: Configured issuer JWKS loaded into STS state at bootstrap
+    AS-->>STS: Authorization Server JWKS loaded into STS state at bootstrap
     STS->>STS: Validate subject signature, issuer, audience, exp, actor/client auth, target, scope
     STS->>State: Record actor or client assertion replay key and optional DPoP proof key
     State-->>STS: First use accepted or replay rejected

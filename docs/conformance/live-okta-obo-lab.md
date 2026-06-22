@@ -47,20 +47,19 @@ evidence.
 ```mermaid
 sequenceDiagram
     autonumber
-    participant OktaAuth as External Okta auth context
-    participant OktaJWKS as Okta keys loaded at STS bootstrap
+    participant OktaAS as Okta Authorization Server
     participant Py as Python SDK local process
     participant STSToken as Mint STS /token 127.0.0.1:8888
     participant STSJWKS as Mint STS /jwks 127.0.0.1:8888
     participant STSState as Mint STS replay and revocation state
     participant API as Resource audience api://chat-mcp
 
-    OktaAuth-->>Py: Real subject access token is acquired before this harness
-    Note over OktaAuth,Py: Harness consumes a subject-token file and does not drive upstream authorize or code exchange
+    OktaAS-->>Py: Real subject access token is acquired before this harness
+    Note over OktaAS,Py: Harness consumes a subject-token file and does not drive upstream authorize or code exchange
     Py->>STSToken: POST /token RFC 8693 form
     Note over Py,STSToken: subject_token file, actor_token file, audience api://chat-mcp, scope chat.read
     Py->>STSToken: DPoP proof with htm POST and htu http://127.0.0.1:8888/token
-    OktaJWKS-->>STSToken: Configured issuer JWKS loaded into STS state at bootstrap
+    OktaAS-->>STSToken: Okta JWKS loaded into STS state at bootstrap
     STSToken->>STSState: Record actor assertion and DPoP proof replay keys
     STSToken->>STSToken: Validate issuer, audience, actor, target, scope, signature, DPoP, replay
     STSToken-->>Py: STS access token token_type DPoP with cnf.jkt
@@ -227,10 +226,10 @@ sequenceDiagram
     autonumber
     participant Gateway as Gateway or trusted actor
     participant STS as Mint STS
-    participant IdP as Configured issuer JWKS loaded at bootstrap
+    participant IdP as Authorization Server / configured issuer
 
     Gateway->>STS: POST /token with subject_token and actor_token
-    IdP-->>STS: Subject-token verifier uses configured keys in STS state
+    IdP-->>STS: Authorization Server JWKS loaded into STS state at bootstrap
     STS->>STS: Validate issuer, audience, actor, client, target, scope, replay
     STS-->>Gateway: Scoped STS access token
 ```

@@ -120,11 +120,10 @@ sequenceDiagram
     autonumber
     actor User as Resource Owner / user
     participant Browser as Browser / user agent
-    participant AS as Authorization Server issuer
+    participant AS as Authorization Server / configured issuer
     participant MCP as MCP Client / agent app
     participant RP as Agent Gateway / relying party
     participant STS as Mint STS token endpoint
-    participant JWKS as Issuer JWKS
     participant RS as Resource Server API or MCP backend
 
     rect rgb(239, 246, 255)
@@ -140,7 +139,7 @@ sequenceDiagram
     RP->>STS: Optional DPoP proof and optional client_assertion
     end
     rect rgb(254, 226, 226)
-    JWKS-->>STS: Configured issuer JWKS loaded into STS state at bootstrap
+    AS-->>STS: Authorization Server JWKS loaded into STS state at bootstrap
     end
     rect rgb(224, 242, 254)
     STS->>STS: Validate subject iss, aud, exp, signature, actor, target, scope, replay, DPoP
