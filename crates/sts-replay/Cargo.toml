@@ -15,7 +15,7 @@ redis-state = ["dep:redis", "dep:rustls"]
 [dependencies]
 redis = { version = "1.2.4", default-features = false, features = ["connection-manager", "tls-rustls-webpki-roots", "tokio-rustls-comp"], optional = true }
 rustls = { version = "0.23.40", default-features = false, features = ["aws_lc_rs", "std"], optional = true }
-sha2 = "0.10"
+sha2 = "0.11"
 
 [dev-dependencies]
 tokio = { version = "1.52.3", features = ["macros", "rt"] }
