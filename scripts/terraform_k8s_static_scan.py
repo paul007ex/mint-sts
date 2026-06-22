@@ -13,6 +13,7 @@ MAIN_TF = REPO / "deploy" / "terraform" / "kubernetes" / "main.tf"
 VARIABLES_TF = REPO / "deploy" / "terraform" / "kubernetes" / "variables.tf"
 VERSIONS_TF = REPO / "deploy" / "terraform" / "kubernetes" / "versions.tf"
 TERRAFORM_PLAN_REDACTED = REPO / "scripts" / "terraform_plan_redacted.py"
+QA_EXAMPLE_TFVARS = REPO / "deploy" / "terraform" / "kubernetes" / "examples" / "qa-local.example.tfvars"
 
 
 def require(text: str, needle: str, label: str, findings: list[str]) -> None:
@@ -25,6 +26,7 @@ def main() -> int:
     variables_tf = VARIABLES_TF.read_text(encoding="utf-8")
     versions_tf = VERSIONS_TF.read_text(encoding="utf-8")
     terraform_plan_redacted = TERRAFORM_PLAN_REDACTED.read_text(encoding="utf-8")
+    qa_example_tfvars = QA_EXAMPLE_TFVARS.read_text(encoding="utf-8")
     findings: list[str] = []
 
     require(versions_tf, 'provider "kubernetes"', "explicit Kubernetes provider block", findings)
@@ -58,6 +60,12 @@ def main() -> int:
         "Terraform plan redaction for Redis client key tfvar",
         findings,
     )
+    require(qa_example_tfvars, "kubernetes_config_path", "QA tfvars kubeconfig input", findings)
+    require(qa_example_tfvars, "sts_secret_revision", "QA tfvars secret revision input", findings)
+    require(qa_example_tfvars, "obo_sts_private_key_json", "QA tfvars STS private key placeholder", findings)
+    require(qa_example_tfvars, "actor_jwks_json", "QA tfvars actor JWKS placeholder", findings)
+    require(qa_example_tfvars, "idp_jwks_json", "QA tfvars IdP JWKS placeholder", findings)
+    require(qa_example_tfvars, "Do not commit", "QA tfvars secret-handling warning", findings)
     if "STS_REDIS_URL" in main_tf and "secret_key_ref" not in main_tf:
         findings.append("STS_REDIS_URL must be sourced from a Secret key ref")
 

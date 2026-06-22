@@ -54,6 +54,30 @@ apply. Pass an explicit kubeconfig path and, when needed, an explicit context:
 
 ## Example Plan
 
+For reproducible QA/local-k3d evidence, start from the checked-in example
+profile and copy it to an ignored local path:
+
+```bash
+mkdir -p .local/terraform
+cp deploy/terraform/kubernetes/examples/qa-local.example.tfvars \
+  .local/terraform/qa-local.auto.tfvars
+chmod 600 .local/terraform/qa-local.auto.tfvars
+```
+
+Edit `.local/terraform/qa-local.auto.tfvars` before running Terraform:
+
+- set `kubernetes_config_path` and, if needed, `kubernetes_config_context`
+- set the real `idp_issuer`, `expected_subject_aud`, and public HTTPS
+  `sts_issuer`
+- set the actor/client ids used by the deployment under test
+- replace the placeholder STS private JWK and JWKS JSON blocks from local secret
+  files or a secret manager
+- increment `sts_secret_revision` whenever mounted key or JWKS material changes
+
+Do not commit `.local/terraform/qa-local.auto.tfvars`. Do not put private keys,
+bearer tokens, subject tokens, assertions, Redis URLs, passwords, or tenant
+secrets in a tracked tfvars file.
+
 Do not use a single-line `.tfvars.json` file for secret-bearing plan evidence.
 Terraform diagnostics can echo the source line for an unrelated validation
 failure, including neighboring sensitive fields before Terraform sensitivity
@@ -67,6 +91,74 @@ python3 scripts/terraform_plan_redacted.py -- \
   terraform -chdir=deploy/terraform/kubernetes plan \
   -var-file=/path/to/line-isolated-sensitive.auto.tfvars
 ```
+
+Recommended QA command sequence:
+
+```bash
+terraform -chdir=deploy/terraform/kubernetes fmt -check
+terraform -chdir=deploy/terraform/kubernetes init -backend=false
+terraform -chdir=deploy/terraform/kubernetes validate
+python3 scripts/terraform_k8s_static_scan.py
+
+python3 scripts/terraform_plan_redacted.py -- \
+  terraform -chdir=deploy/terraform/kubernetes plan \
+  -input=false \
+  -var-file="$PWD/.local/terraform/qa-local.auto.tfvars" \
+  -out=/tmp/mint-sts-qa.plan
+
+terraform -chdir=deploy/terraform/kubernetes apply \
+  -input=false \
+  /tmp/mint-sts-qa.plan
+
+kubectl --kubeconfig "$KUBECONFIG" -n mint-sts rollout status deploy/mint-sts
+kubectl --kubeconfig "$KUBECONFIG" -n mint-sts get pods,svc
+```
+
+Local endpoint smoke after apply:
+
+```bash
+kubectl --kubeconfig "$KUBECONFIG" -n mint-sts port-forward svc/mint-sts 8888:8888
+curl -fsS http://127.0.0.1:8888/livez
+curl -fsS http://127.0.0.1:8888/readyz
+curl -fsS http://127.0.0.1:8888/.well-known/oauth-authorization-server
+curl -fsS http://127.0.0.1:8888/jwks
+```
+
+Runtime STS proof should use the same real-tenant harness as local and Docker
+evidence, with fresh input files generated for the forwarded token endpoint:
+
+```bash
+export MINT_STS_LIVE_STS_BASE_URL="http://127.0.0.1:8888"
+export MINT_STS_LIVE_TOKEN_ENDPOINT="$MINT_STS_LIVE_STS_BASE_URL/token"
+export MINT_STS_LIVE_AUDIENCE="api://chat-mcp"
+export MINT_STS_LIVE_SCOPE="chat.read"
+export MINT_STS_LIVE_INVALID_TARGET_AUDIENCE="api://not-allowed"
+
+python3 scripts/generate_live_okta_inputs.py \
+  --out-dir "$PWD/.secrets/live-okta-inputs" \
+  --subject-token-file "$PWD/.secrets/okta-subject.jwt" \
+  --actor-private-jwk "$PWD/.secrets/actor_private_key.json" \
+  --actor-id "chat-mcp" \
+  --client-id "chat-mcp" \
+  --sts-issuer "$MINT_STS_LIVE_STS_BASE_URL" \
+  --token-endpoint "$MINT_STS_LIVE_TOKEN_ENDPOINT"
+
+. "$PWD/.secrets/live-okta-inputs/live-okta-inputs.env"
+./scripts/real_okta_curl_e2e.sh
+```
+
+Cleanup:
+
+```bash
+terraform -chdir=deploy/terraform/kubernetes destroy \
+  -input=false \
+  -var-file="$PWD/.local/terraform/qa-local.auto.tfvars"
+rm -f /tmp/mint-sts-qa.plan
+```
+
+Keep static Terraform validation evidence separate from real cluster evidence:
+static validation proves the module shape; plan/apply/readiness/live-harness
+evidence proves the target QA cluster and tenant.
 
 ```bash
 terraform -chdir=deploy/terraform/kubernetes plan \
