@@ -13,9 +13,9 @@ Color legend:
 
 | Color | Meaning |
 | --- | --- |
-| Blue | Browser/client-side acquisition of an upstream subject token. |
+| Blue | OAuth client/token-holder acquisition of an upstream subject token. |
 | Yellow | Broad upstream issuer token and caller-supplied exchange credentials. |
-| Red | External issuer/JWKS verification dependency. |
+| Red | Configured issuer/JWKS trust anchor loaded into Mint STS state at bootstrap. |
 | Light blue | Mint STS validation and policy work. |
 | Green | Mint STS-issued scoped access token. |
 | Purple | Resource-server validation and protected request. |
@@ -39,9 +39,19 @@ Color legend:
 | --- | --- | --- |
 | Resource Owner | Subject user | User authentication with the configured issuer. |
 | Authorization Server | Okta, Entra ID, or another configured issuer | `/authorize`, issuer `/token`, issuer JWKS, upstream subject token issuance. |
-| Relying Party | Gateway, actor, or trusted application | Calls Mint STS `POST /token`; may authenticate with private-key JWT. |
+| OAuth client app | Browser SPA, CLI, desktop app, MCP app, gateway, or test harness | Obtains or holds the upstream subject token. Interactive clients may use `/authorize`; non-interactive clients may receive a token through another configured OAuth flow. |
+| Relying Party | Gateway, MCP app, actor, backend service, or trusted application | Calls Mint STS `POST /token`; may authenticate with private-key JWT. This can be the same process as the OAuth client app. |
 | Security Token Service | Mint STS | RFC 8693 token exchange, signing, JWKS, replay, revocation, introspection, DPoP token-endpoint proof validation. |
 | Resource Server | API or MCP backend | Validates the scoped STS token and authorizes business operations. |
+
+Mint STS does not require the upstream token to come from a browser. The
+diagrams show authorization-code + PKCE only as external context for one common
+interactive subject-token acquisition path. In an MCP deployment, the OAuth
+client/token holder can be an MCP client, an MCP-facing gateway, an MCP
+application, or a local test harness. The Mint STS security boundary begins when
+that caller submits `POST /token`. The checked-in live harness consumes a fresh
+real subject token file; it does not prove the upstream `/authorize` or upstream
+authorization-code `/token` legs.
 
 ## Token Swap At A Glance
 
@@ -83,7 +93,7 @@ Delegation preserves the user as `sub` and records the actor in `act.sub`.
 sequenceDiagram
     autonumber
     actor RO as Resource Owner
-    participant Browser as Browser or client app
+    participant OAuthClient as OAuth client app / browser, MCP app, or harness
     participant ASAuth as Authorization Server /authorize
     participant ASToken as Authorization Server /token
     participant ASJWKS as Authorization Server JWKS
@@ -94,10 +104,10 @@ sequenceDiagram
     participant RS as Resource Server API or MCP backend
 
     rect rgb(239, 246, 255)
-    RO->>Browser: Start sign-in for protected operation
-    Browser->>ASAuth: GET /authorize with client_id, redirect_uri, audience, scope, PKCE
-    ASAuth-->>Browser: Authorization code bound to redirect_uri and code_challenge
-    Browser-->>RP: Authorization code delivered to redirect_uri
+    RO->>OAuthClient: Start sign-in for protected operation
+    OAuthClient->>ASAuth: External auth flow, for example GET /authorize with PKCE
+    ASAuth-->>OAuthClient: Authorization code bound to redirect_uri and code_challenge
+    OAuthClient-->>RP: Authorization code delivered to redirect_uri
     RP->>ASToken: POST /token with authorization_code and code_verifier
     ASToken-->>RP: Subject access token for upstream audience
     end
@@ -108,8 +118,7 @@ sequenceDiagram
     RP->>STS: Optional DPoP proof for sender-constrained minted token
     end
     rect rgb(254, 226, 226)
-    STS->>ASJWKS: GET issuer JWKS when verifier cache requires refresh
-    ASJWKS-->>STS: Public issuer signing keys
+    ASJWKS-->>STS: Configured issuer JWKS loaded into STS state at bootstrap
     end
     rect rgb(224, 242, 254)
     STS->>STS: Validate subject signature, issuer, audience, expiry, token type
@@ -128,17 +137,19 @@ sequenceDiagram
     RP->>STSJWKS: GET /jwks when caller or backend needs public STS keys
     STSJWKS-->>RP: Public STS signing keys
     RP->>RS: API or MCP request with scoped STS access token
-    RS->>STSJWKS: GET /jwks when local verifier cache requires refresh
+    RS->>STSJWKS: GET /jwks to obtain Mint STS public keys
     STSJWKS-->>RS: Public STS signing keys
     RS->>RS: Validate iss Mint STS, signature, aud, scope, sub, act.sub, exp
     RS->>RS: If token is DPoP-bound, validate request proof and cnf.jkt match
     RS-->>RP: Protected response
     end
     rect rgb(229, 231, 235)
-    RP->>STS: Optional POST /introspect with STS-issued token
+    RP->>STS: Optional POST /introspect with STS-issued token and client_assertion
+    STS->>State: Record introspection client assertion replay key
     STS->>State: Check bounded revocation fingerprint
     STS-->>RP: active true or false plus non-secret metadata
-    RP->>STS: Optional POST /revoke for STS-issued token
+    RP->>STS: Optional POST /revoke with STS-issued token and client_assertion
+    STS->>State: Record revocation client assertion replay key
     STS->>State: Store bounded revocation fingerprint until token expiry
     end
 ```
@@ -160,7 +171,9 @@ token and does not forward the broad upstream token to the resource server.
 ```
 
 The delegation output is scoped for the downstream resource and includes
-`act.sub`.
+`act.sub`. `client_id` is the authenticated client subject when private-key JWT
+client authentication is used; otherwise delegation-only exchanges fall back to
+the actor subject.
 
 ```json
 {
@@ -200,7 +213,7 @@ token omits `act`.
 sequenceDiagram
     autonumber
     actor RO as Resource Owner
-    participant Browser as Browser or client app
+    participant OAuthClient as OAuth client app / browser, MCP app, or harness
     participant ASAuth as Authorization Server /authorize
     participant ASToken as Authorization Server /token
     participant ASJWKS as Authorization Server JWKS
@@ -211,10 +224,10 @@ sequenceDiagram
     participant RS as Resource Server API or MCP backend
 
     rect rgb(239, 246, 255)
-    RO->>Browser: Start sign-in for operation that permits impersonation
-    Browser->>ASAuth: GET /authorize with client_id, redirect_uri, audience, scope, PKCE
-    ASAuth-->>Browser: Authorization code
-    Browser-->>Client: Authorization code delivered to redirect_uri
+    RO->>OAuthClient: Start sign-in for operation that permits impersonation
+    OAuthClient->>ASAuth: External auth flow, for example GET /authorize with PKCE
+    ASAuth-->>OAuthClient: Authorization code
+    OAuthClient-->>Client: Authorization code delivered to redirect_uri
     Client->>ASToken: POST /token with authorization_code and code_verifier
     ASToken-->>Client: Subject access token
     end
@@ -224,8 +237,7 @@ sequenceDiagram
     Client->>STS: Optional DPoP proof for sender-constrained minted token
     end
     rect rgb(254, 226, 226)
-    STS->>ASJWKS: GET issuer JWKS when verifier cache requires refresh
-    ASJWKS-->>STS: Public issuer signing keys
+    ASJWKS-->>STS: Configured issuer JWKS loaded into STS state at bootstrap
     end
     rect rgb(224, 242, 254)
     STS->>STS: Reject request if actor_token is present
@@ -244,7 +256,7 @@ sequenceDiagram
     end
     rect rgb(243, 232, 255)
     Client->>RS: API or MCP request with scoped STS access token
-    RS->>STSJWKS: GET /jwks when verifier cache requires refresh
+    RS->>STSJWKS: GET /jwks to obtain Mint STS public keys
     STSJWKS-->>RS: Public STS signing keys
     RS->>RS: Validate iss Mint STS, signature, aud, scope, sub, exp, and no act requirement
     RS->>RS: If token is DPoP-bound, validate request proof and cnf.jkt match
@@ -308,7 +320,7 @@ Mint STS tokens. For scoped Mint STS tokens, validate:
 4. `scope` authorizes the operation.
 5. `sub` is present and acceptable for the operation.
 6. Delegation paths require `act.sub`; impersonation paths require no `act`.
-7. `exp`, `nbf`, and `iat` are within accepted time bounds.
+7. `exp` and `iat` are within accepted time bounds; validate `nbf` if a future token profile adds it.
 8. DPoP-bound tokens require request-proof validation and `cnf.jkt` matching.
 9. Optional introspection returns `active=true` when online validation is used.
 

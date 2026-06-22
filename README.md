@@ -106,13 +106,15 @@ Delegation keeps the user identity and makes the actor explicit:
 
 ## Okta And OBO Mapping
 
-In the common Okta-backed OBO path, Okta issues the upstream subject access
-token and Mint STS issues the downscoped downstream token:
+In the common Okta-backed OBO path, an upstream OAuth client obtains or holds a
+subject access token from Okta, then a gateway or actor calls Mint STS to obtain
+the downscoped downstream token. The upstream authorization leg is external
+context; Mint STS starts at `POST /token`.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Browser as Resource Owner browser
+    participant OAuthClient as OAuth client app / browser or MCP app
     participant AS as Authorization Server issuer
     participant RP as Relying Party gateway or actor
     participant STS as Mint STS token endpoint
@@ -120,7 +122,7 @@ sequenceDiagram
     participant RS as Resource Server API or MCP backend
 
     rect rgb(239, 246, 255)
-    Browser->>AS: GET /authorize with client_id, audience, scope, PKCE
+    OAuthClient->>AS: External auth flow such as /authorize with PKCE
     AS-->>RP: Subject access token with iss, sub, aud api://obo, scp
     end
     rect rgb(220, 252, 231)
@@ -129,8 +131,7 @@ sequenceDiagram
     RP->>STS: Optional DPoP proof and optional client_assertion
     end
     rect rgb(254, 226, 226)
-    STS->>JWKS: GET issuer JWKS when cache requires refresh
-    JWKS-->>STS: Public signing keys
+    JWKS-->>STS: Configured issuer JWKS loaded into STS state at bootstrap
     end
     rect rgb(224, 242, 254)
     STS->>STS: Validate subject iss, aud, exp, signature, actor, target, scope, replay, DPoP
@@ -140,7 +141,7 @@ sequenceDiagram
     RP->>RS: MCP or API call with Authorization scoped STS token
     end
     rect rgb(254, 249, 195)
-    RS->>STS: Optional POST /introspect
+    RS->>STS: Optional POST /introspect with token and client_assertion
     STS-->>RS: active true or false
     end
 ```

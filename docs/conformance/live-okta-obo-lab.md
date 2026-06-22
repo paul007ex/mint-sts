@@ -47,24 +47,20 @@ evidence.
 ```mermaid
 sequenceDiagram
     autonumber
-    participant OktaAuth as Okta /authorize port 443
-    participant OktaToken as Okta /token port 443
-    participant OktaJWKS as Okta /keys port 443
+    participant OktaAuth as External Okta auth context
+    participant OktaJWKS as Okta keys loaded at STS bootstrap
     participant Py as Python SDK local process
     participant STSToken as Mint STS /token 127.0.0.1:8888
     participant STSJWKS as Mint STS /jwks 127.0.0.1:8888
     participant STSState as Mint STS replay and revocation state
     participant API as Resource audience api://chat-mcp
 
-    Py->>OktaAuth: GET /authorize with client_id, audience api://obo, scope, PKCE
-    OktaAuth-->>Py: Authorization code after user authentication
-    Py->>OktaToken: POST /token with authorization_code and code_verifier
-    OktaToken-->>Py: Real subject access token aud api://obo
+    OktaAuth-->>Py: Real subject access token is acquired before this harness
+    Note over OktaAuth,Py: Harness consumes a subject-token file and does not drive upstream authorize or code exchange
     Py->>STSToken: POST /token RFC 8693 form
     Note over Py,STSToken: subject_token file, actor_token file, audience api://chat-mcp, scope chat.read
     Py->>STSToken: DPoP proof with htm POST and htu http://127.0.0.1:8888/token
-    STSToken->>OktaJWKS: GET issuer JWKS when verification cache requires refresh
-    OktaJWKS-->>STSToken: Public signing keys
+    OktaJWKS-->>STSToken: Configured issuer JWKS loaded into STS state at bootstrap
     STSToken->>STSState: Record actor assertion and DPoP proof replay keys
     STSToken->>STSToken: Validate issuer, audience, actor, target, scope, signature, DPoP, replay
     STSToken-->>Py: STS access token token_type DPoP with cnf.jkt
@@ -231,10 +227,10 @@ sequenceDiagram
     autonumber
     participant Gateway as Gateway or trusted actor
     participant STS as Mint STS
-    participant IdP as Configured issuer JWKS
+    participant IdP as Configured issuer JWKS loaded at bootstrap
 
     Gateway->>STS: POST /token with subject_token and actor_token
-    STS->>IdP: Resolve configured issuer keys as needed
+    IdP-->>STS: Subject-token verifier uses configured keys in STS state
     STS->>STS: Validate issuer, audience, actor, client, target, scope, replay
     STS-->>Gateway: Scoped STS access token
 ```
@@ -290,7 +286,8 @@ sequenceDiagram
     participant Caller as Caller
     participant STS as Mint STS
 
-    Caller->>STS: POST /introspect with STS access token
+    Caller->>STS: POST /introspect with STS access token and client_assertion
+    STS->>STS: Authenticate online client and record assertion replay key
     STS->>STS: Verify signature, expiry, revocation, and caller auth
     STS-->>Caller: active=true with token metadata
 ```
@@ -317,9 +314,10 @@ sequenceDiagram
     participant Caller as Caller
     participant STS as Mint STS
 
-    Caller->>STS: POST /revoke with STS access token
+    Caller->>STS: POST /revoke with STS access token and client_assertion
+    STS->>STS: Authenticate online client and record assertion replay key
     STS->>STS: Store bounded revoked-token fingerprint
-    Caller->>STS: POST /introspect with same STS token
+    Caller->>STS: POST /introspect with same STS token and fresh client_assertion
     STS-->>Caller: active=false
 ```
 

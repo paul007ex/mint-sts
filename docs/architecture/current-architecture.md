@@ -56,7 +56,7 @@ impersonation swimlanes live in
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Browser as Resource Owner browser
+    participant OAuthClient as OAuth client app / browser, MCP app, or harness
     participant AS as Authorization Server issuer
     participant RP as Relying Party gateway or actor
     participant STS as Mint STS HTTP service
@@ -64,24 +64,23 @@ sequenceDiagram
     participant State as Replay and revocation state
     participant RS as Resource Server API or MCP backend
 
-    Browser->>AS: GET /authorize with response_type code, client_id, audience, scope, PKCE
-    AS-->>Browser: Authorization code bound to redirect_uri and PKCE
-    Browser-->>RP: Authorization code delivered to redirect_uri
+    OAuthClient->>AS: External subject-token acquisition, for example /authorize with PKCE
+    AS-->>OAuthClient: Authorization code or upstream OAuth result
+    OAuthClient-->>RP: Subject token or authorization code delivered to caller
     RP->>AS: POST /token with code and code_verifier
     AS-->>RP: Subject access token with iss, sub, aud, scp, exp
     RP->>STS: POST /token with grant_type token-exchange
     Note over RP,STS: subject_token, subject_token_type access_token, actor_token, actor_token_type jwt, audience or resource, scope, optional client_assertion, optional DPoP proof
-    STS->>Verify: Resolve configured issuer JWKS when cache requires refresh
-    Verify-->>STS: Public key material for subject-token verification
+    Verify-->>STS: Configured issuer JWKS loaded into STS state at bootstrap
     STS->>STS: Validate subject signature, issuer, audience, exp, actor/client auth, target, scope
     STS->>State: Record actor or client assertion replay key and optional DPoP proof key
     State-->>STS: First use accepted or replay rejected
     STS-->>RP: STS access_token with token_type Bearer or DPoP and expires_in
     RP->>RS: API or MCP request with scoped STS-issued token
-    RS->>STS: Optional POST /introspect with token
+    RS->>STS: Optional POST /introspect with token and client_assertion
     STS->>State: Check bounded revocation fingerprint
     STS-->>RS: active plus issuer, subject, audience, scope, client_id, exp
-    RP->>STS: Optional POST /revoke for STS-issued token
+    RP->>STS: Optional POST /revoke with STS-issued token and client_assertion
     STS->>State: Store bounded revocation fingerprint until token expiry
 ```
 
