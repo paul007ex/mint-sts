@@ -125,6 +125,9 @@ entrypoint, waits for `/livez`, and then delegates to
 `real_okta_curl_e2e.sh`. It does not bake keys, issuers, JWKS, tenant tokens, or
 test credentials into the image.
 
+The complete local real-tenant Docker profile is documented in
+[`docs/operations/docker-real-okta-runbook.md`](../docs/operations/docker-real-okta-runbook.md).
+
 Required Docker inputs:
 
 ```bash

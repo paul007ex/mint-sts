@@ -380,6 +380,10 @@ docker run --rm -p 8888:8888 \
 The image runs as a non-root `sts` user. Key and JWKS files must be readable by
 that user or by a compatible group.
 
+For a complete real-tenant local Docker proof with fresh actor/client
+assertions, DPoP proofs, mounted secrets, and redacted expected output, see
+[`docs/operations/docker-real-okta-runbook.md`](docs/operations/docker-real-okta-runbook.md).
+
 ## Kubernetes And Terraform
 
 Reference deployment assets live under `deploy/`:
