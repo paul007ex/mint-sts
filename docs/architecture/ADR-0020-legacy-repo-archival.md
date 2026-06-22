@@ -8,11 +8,11 @@
 
 ## Context
 
-ADR-0019 makes `BreachSAFE-Quantum-Platform/qumint-sts` the canonical QuMint STS
-repo and designates the legacy `qumint` repo a source snapshot to be archived
-once validated. This ADR records the validation performed and the archival
-action, so a future reader knows the legacy tree was retired deliberately and
-that no work was stranded.
+ADR-0019 makes `paul007ex/qumint-sts` the canonical QuMint STS repository and
+designates the legacy `qumint` repo a source snapshot to be archived once
+validated. This ADR records the validation performed and the archival action, so
+a future reader knows the legacy tree was retired deliberately and that no work
+was stranded.
 
 ## Pre-archival validation (performed 2026-06-15)
 

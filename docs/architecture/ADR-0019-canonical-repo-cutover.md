@@ -1,4 +1,4 @@
-# ADR-0019: QuMint STS canonical repository and BreachSAFE cutover
+# ADR-0019: QuMint STS canonical repository cutover
 
 **Status:** Accepted (supersedes the migration-history ADRs originally numbered
 0012/0013 in the legacy `qumint` repo)
@@ -10,20 +10,18 @@
 ## Context
 
 QuMint STS began as a Rust port and is now the active STS product with its own
-issue queue, CI, worktrees, deployment docs, and architecture notes. The
-BreachSAFE Quantum Platform tree holds conceptually adjacent Rust projects
-(`breachsafe-crypto-rs`/QuCrypt, `breachsafe-pki-rs`/QuCert,
-`breachsafe-qureddy`/QuReddy), so grouping QuMint alongside them is easier to
-reason about.
+issue queue, CI, worktrees, deployment docs, and architecture notes. It was
+promoted into a dedicated canonical repository so the Rust STS could be reviewed,
+released, and operated without a two-tree sync burden.
 
 Two ADRs were authored in the legacy `qumint` repository to stage this:
 
-- The first kept `qumint` canonical and treated BreachSAFE as a sibling, to
-  avoid split-brain source control.
-- The second proposed *copying* QuMint into the BreachSAFE tree as `qumint-sts`
-  so naming could be normalized before any final cutover, with an explicit
-  migration rule: any fix or rename in one tree must be carried to the other
-  until one side is formally retired.
+- The first kept `qumint` canonical and treated the Rust STS tree as a sibling,
+  to avoid split-brain source control.
+- The second proposed copying QuMint into a dedicated `qumint-sts` tree so naming
+  could be normalized before any final cutover, with an explicit migration rule:
+  any fix or rename in one tree must be carried to the other until one side is
+  formally retired.
 
 Those ADRs lived only in the legacy repo's working tree / a stash and were never
 committed, so they would have been lost on archival. They are preserved here
@@ -32,8 +30,7 @@ transition.
 
 ## Decision
 
-`BreachSAFE-Quantum-Platform/qumint-sts` (GitHub `paul007ex/qumint-sts`) is the
-**canonical** QuMint STS repository.
+GitHub `paul007ex/qumint-sts` is the **canonical** QuMint STS repository.
 
 - The legacy `qumint` repo (GitHub `paul007ex/qumint`) is the **source
   snapshot**, retained until the copy is validated, then archived.
@@ -47,7 +44,6 @@ transition.
 
 **Positive**
 
-- BreachSAFE grouping matches how the rest of the platform is organized.
 - A single canonical source of truth; no ongoing two-tree sync burden.
 - Migration history and the carry-fixes rule are preserved in-tree.
 

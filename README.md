@@ -1,8 +1,11 @@
 # QuMint STS
 
-**post-quantum OAuth 2.1 Security Token Service (RFC 8693 token exchange)**
+**OAuth 2.0 Security Token Service for RFC 8693 token exchange**
 
-Mints narrowed, scoped OBO tokens with `act` delegation claim. PQC-first (ML-DSA-65 default). Drop-in RFC 8693 STS for the `QuAuthz` AS or any OIDC upstream (Okta, etc.).
+QuMint STS mints narrowed, scoped OBO tokens with the RFC 8693 `act`
+delegation claim. The default Cargo build is a lightweight classical RS256
+profile. Post-quantum ML-DSA support is explicit and feature-gated with
+`--features pqc`; it is not silently pulled into the default Rust build.
 
 ## Workspace shape
 
@@ -23,6 +26,9 @@ The current Python implementation remains the behavior oracle until the Rust con
 
 - [Rust product surface](docs/reference/product-surface.md) maps endpoints, claims,
   config, errors, and Python-oracle reference docs to current Rust behavior.
+- [Current architecture](docs/architecture/current-architecture.md) gives a
+  detailed STS orientation: product boundary, runtime flow, crate ownership,
+  signing profiles, and gateway/MCP integration boundaries.
 - [Okta, OBO, and MCP docs plan](docs/explanation/okta-mcp-obo-plan.md) separates
   OIDC login, Okta-documented OBO, and Rust token exchange.
 - [obo-lab contract coverage plan](docs/requirements/obo-lab-contract-coverage.md)
@@ -55,15 +61,13 @@ same checks and starts the Axum server only after they pass.
 Required environment includes `IDP_ISSUER` or `OKTA_ISSUER`,
 `EXPECTED_SUBJECT_AUD`, `ACTOR_IDS` or `GATEWAY_ACTOR_ID`,
 `OBO_STS_KEY_FILE`, `ACTOR_JWKS_FILE`, and either `IDP_JWKS_FILE` or
-`IDP_JWKS_URI`/OIDC discovery. The default `OBO_STS_KEY_FILE` content is an
-RFC 9964 AKP ML-DSA private JWK for `STS_SIGNING_ALG=ML-DSA-65`.
-Classical RS256 remains available only as an explicit compatibility mode by
-setting `STS_SIGNING_ALG=RS256`, `STS_PQC_PREFERRED=false`, and
-`STS_ALLOW_NON_PQC=true`. Inbound actor and `private_key_jwt` assertions default
-to `ML-DSA-65` as well; RS256 inbound assertion compatibility requires
-`STS_INBOUND_PQC_PREFERRED=false`, `STS_ALLOW_NON_PQC_INBOUND=true`, and
-`STS_INBOUND_ASSERTION_ALGS=RS256`. `STS_HTTP_ADDR` defaults to
-`127.0.0.1:8888`.
+`IDP_JWKS_URI`/OIDC discovery. The signing profile is explicit runtime
+configuration, not a hidden source default. The classical profile uses an RSA
+private JWK or PEM signing key with `STS_SIGNING_ALG=RS256`,
+`STS_PQC_PREFERRED=false`, and `STS_ALLOW_NON_PQC=true`. The PQC profile
+requires a PQC-enabled build, an RFC 9964 AKP ML-DSA private JWK, and
+`STS_SIGNING_ALG=ML-DSA-65` or another supported ML-DSA algorithm. `STS_HTTP_ADDR`
+defaults to `127.0.0.1:8888`.
 
 ## Install and package locally
 
@@ -160,29 +164,30 @@ Reference Kubernetes raw manifests and a Terraform Kubernetes module live under
 `deploy/`. They mount config and secrets at runtime, keep `replicas=1` until
 shared replay is configured, and expect TLS termination at ingress.
 
-The default signing runtime is PQC ML-DSA-65. Default Cargo builds include the
-OpenSSL-backed `pqc-openssl-unstable` feature, and unset `STS_SIGNING_ALG`
-selects `ML-DSA-65(default)`. Startup requires an RFC 9964 AKP private JWK seed
-file with matching public material. The published JWKS contains only public
-`AKP` members (`kty`, `kid`, `use`, `alg`, `pub`) and never `priv`. This path
-uses OpenSSL 3.5+ ML-DSA through `openssl-rs` and is not a FIPS-validation claim.
+## Signing profiles
 
-Builds made with `--no-default-features` or deployments with an RSA/PEM signing
-key fail closed under the default selector. They do not silently fall back to
-RS256. To run classical compatibility mode, configure it explicitly:
+The default Rust build is classical RS256 only. This keeps the lightweight
+library, CLI, and CI path free of the optional OpenSSL/ML-DSA dependency.
+Run the classical profile with explicit signing and inbound assertion policy:
 
 ```bash
 STS_SIGNING_ALG=RS256
 STS_PQC_PREFERRED=false
 STS_ALLOW_NON_PQC=true
+STS_INBOUND_PQC_PREFERRED=false
+STS_ALLOW_NON_PQC_INBOUND=true
+STS_INBOUND_ASSERTION_ALGS=RS256
+STS_SUBJECT_TOKEN_SIGNING_ALGS=RS256
 ```
 
 PQC preference is STS/resource-server policy, not OAuth-standard client
 negotiation. Token requests must not contain a caller-selected minted-token
-signing algorithm. The default runtime is already PQC-preferred with non-PQC
-fallback disabled:
+signing algorithm. To run the PQC profile, build with `--features pqc`, provide
+an RFC 9964 AKP private JWK seed file with matching public material, and
+configure PQC policy explicitly:
 
 ```bash
+STS_SIGNING_ALG=ML-DSA-65
 STS_PQC_PREFERRED=true
 STS_ALLOW_NON_PQC=false
 STS_PQC_PREFERRED_ALGS=ML-DSA-65,ML-DSA-87,ML-DSA-44
@@ -190,6 +195,10 @@ STS_INBOUND_PQC_PREFERRED=true
 STS_ALLOW_NON_PQC_INBOUND=false
 STS_INBOUND_ASSERTION_ALGS=ML-DSA-65
 ```
+
+The published JWKS contains only public `AKP` members (`kty`, `kid`, `use`,
+`alg`, `pub`) and never `priv`. ML-DSA support uses OpenSSL 3.5+ through
+`openssl-rs`; it is not a FIPS-validation claim.
 
 Target policy can express downstream verification capability:
 

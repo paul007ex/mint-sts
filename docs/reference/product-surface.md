@@ -18,7 +18,7 @@ the Rust repo has copied every Python document.
 | Delegation | Shipped: subject `sub` is preserved and actor is recorded in `act.sub`. | `crates/sts-core/src/lib.rs`; ledger R-068/R-070 | `claims.md`; `rfc8693-mapping.md` |
 | Impersonation | Shipped as opt-in policy path; minted token omits `act`. | ledger R-069/R-094 through R-101 | `configuration.md`; `rfc8693-mapping.md` |
 | DPoP | Shipped for token-endpoint proof validation and minted `cnf.jkt`; resource-server proof validation is out of scope. | `crates/sts-dpop`; ledger R-107 through R-120 | Python DPoP tests |
-| PQC | Shipped as the default OpenSSL-backed ML-DSA signing path with PQC-preferred target policy, ML-DSA inbound actor/client assertion verification, and no silent downgrade. Not FIPS validated. | README; ledger R-082/R-082A/R-130; issues #72/#73/#74/#78/#131/#135 | Python PQC intent docs |
+| PQC | Shipped as an explicit feature-gated ML-DSA signing path with PQC-preferred target policy, ML-DSA inbound actor-token and client-assertion verification, and no silent downgrade. The default Rust build remains a lightweight classical RS256 profile. Not FIPS validated. | README; ledger R-082/R-082A/R-130; issues #72/#73/#74/#78/#131/#135/#320 | Python PQC intent docs |
 | Metrics | Shipped opt-in `/metrics`; disabled by default. | README; ledger R-044 | Python transport docs |
 | Release artifacts | Shipped as source tags, hosted/local `qumint-sts-cli` archives, and local Docker build. Homebrew, GHCR, `cargo-binstall`, and crates.io are not shipped in this phase. | README; `.github/workflows/release.yml`; `scripts/package_release.sh`; Dockerfile | No direct Python equivalent |
 
@@ -47,9 +47,9 @@ the Rust repo has copied every Python document.
 | Client JWKS | `CLIENT_JWKS_FILE` | Required client trust anchor; it does not silently fall back to the actor JWKS. |
 | Target policy | target policy env/file support in `sts-config` | Deny-by-default if no target permits the requested target. |
 | Metrics | `STS_ENABLE_METRICS=true` | Opt-in only. |
-| Signing key | `OBO_STS_KEY_FILE` | File-backed RFC 9964 AKP ML-DSA default; explicit RS256 compatibility and KMS/HSM tracked separately in #43. |
+| Signing key | `OBO_STS_KEY_FILE` | File-backed RSA is the default/classical profile. RFC 9964 AKP ML-DSA is available only when built and configured with the explicit PQC profile. KMS/HSM is tracked separately. |
 | PQC signing policy | `STS_PQC_PREFERRED`, `STS_ALLOW_NON_PQC`, `STS_PQC_PREFERRED_ALGS`, target `accepted_token_signing_algs`, target `pqc_required` | Product policy only; not OAuth-standard client negotiation. |
-| PQC inbound assertion policy | `STS_INBOUND_PQC_PREFERRED`, `STS_ALLOW_NON_PQC_INBOUND`, `STS_INBOUND_ASSERTION_ALGS` | Actor assertions and `private_key_jwt` client assertions default to `ML-DSA-65`; RS256 inbound compatibility must be explicit and metadata advertises the enforced allowlist. |
+| PQC inbound assertion policy | `STS_INBOUND_PQC_PREFERRED`, `STS_ALLOW_NON_PQC_INBOUND`, `STS_INBOUND_ASSERTION_ALGS` | Classical/default deployments allow RS256 explicitly. PQC deployments must opt into ML-DSA assertion algorithms and reject non-PQC inbound assertions unless fallback is deliberately enabled. Metadata advertises the enforced allowlist. |
 | Subject-token signing policy | `STS_SUBJECT_TOKEN_SIGNING_ALGS` | IdP subject-token JWS algorithms are deployment-owned and advertised separately from client/actor assertion algorithms. |
 | Replay and revocation stores | Explicit `STS_REPLAY_BACKEND` and `STS_REVOCATION_BACKEND`; supported values include memory, file, and feature-gated Redis/Valkey. File-backed shared state uses `STS_REPLAY_DIR` and `STS_REVOCATION_DIR`. | Memory is valid only for single-process/local operation. Production HA still depends on shared state, readiness, and rollout proof. |
 
@@ -88,9 +88,11 @@ the Rust repo has copied every Python document.
   sessions.
 - Do not imply `/revoke` provides refresh-token family revocation. Current revocation is scoped to
   STS-issued access tokens and is observable through `/introspect`.
-- Do not claim KMS/HSM key custody until #43 lands.
-- Do not claim JWE, ML-KEM, encrypt/decrypt endpoints, PQC key rotation, or PQC VPN
-  readiness from ML-DSA sign/JWKS/verify alone.
+- Do not claim KMS/HSM key custody until concrete provider work lands.
+- Do not claim JWE, ML-KEM, encrypt/decrypt endpoints, or PQC VPN readiness from
+  ML-DSA sign/JWKS/verify alone.
+- Do not claim PQC is the default profile. Classical RS256 is the default
+  lightweight profile; PQC is explicit.
 - Do not claim production multi-replica replay/revocation safety without shared state,
   durability validation, and deployment guardrails.
 - Do not claim a hosted live-tenant run unless the run used configured real tenant values and

@@ -95,8 +95,8 @@ instead of trusting prose.
 **Share it?** ⚠️ **YES — the tool, not the data.** The ledger *format* + the CI
 *checker* are identical for qumint-sts, QuCert (X.509/PKIX MUSTs), the future
 vault. The ledger *contents* stay per-repo. This is the same split already proven
-by `breachsafe-common/release/` (shared script, per-repo invocation). Candidate
-home: `breachsafe-common/conformance/` — a `check_rfc_ledger.py` + a ledger
+by shared release tooling (shared script, per-repo invocation). Candidate
+home: a neutral conformance tooling package with `check_rfc_ledger.py` and a ledger
 schema, vendored per repo.
 
 ### Layer 4 — Differential testing of the two exchange paths (STS-local)
@@ -115,7 +115,7 @@ shared invariant (exactly #228) fails automatically.
 |---|---|---|
 | 1 Centralized gates | ❌ | `qumint-sts` — `sts-exchange` crate (Phase 4); interim `sts-http/src/exchange/gates.rs` (Phase 2) |
 | 2 Coverage matrix | ❌ (pattern→skill) | `qumint-sts` tests |
-| 3 RFC-MUST traceability | ⚠️ **tool yes / data no** | tool → `breachsafe-common/conformance/`; ledger → each repo |
+| 3 RFC-MUST traceability | ⚠️ **tool yes / data no** | tool → shared conformance tooling; ledger → each repo |
 | 4 Differential testing | ❌ | `qumint-sts` tests |
 
 Only **Layer 3's tooling** is genuinely cross-cutting — and it's a strong fit
@@ -146,7 +146,7 @@ Structure prevents the bug; process catches what structure misses. Candidates
 
 ## Open questions for the discussion
 
-1. Does Layer 3 tooling go in `breachsafe-common` now, or wait until a 2nd
+1. Does Layer 3 tooling become shared now, or wait until a 2nd
    consumer (QuCert) actually needs it? (YAGNI vs. set-the-pattern-early.)
 2. Is the gate-centralization (Layer 1) worth doing **independently of** the full
    ADR-0021 file-split, since it has security value on its own?
@@ -157,7 +157,7 @@ Structure prevents the bug; process catches what structure misses. Candidates
 
 ## Status
 
-No code, tests, CI, or `breachsafe-common` changes are made by this ADR. It is
+No code, tests, CI, or shared tooling changes are made by this ADR. It is
 the input to the re-arch discussion. ADR-0021 (file decomposition) and this doc
 are complementary: 0021 is *where code lives*, 0022 is *what guarantees the
 structure enforces*.

@@ -88,7 +88,7 @@ launch mechanics and file path conventions, but not policy.
 ## Consequences
 
 - `sts-http` can keep shrinking toward a true gateway.
-- `breachsafe-common` stays a tooling repo instead of becoming a runtime repo.
+- Shared tooling stays tooling-only instead of becoming a runtime dependency.
 - `QuGateway` remains an architectural role, not a promise that the gateway
   implementation already exists as a separate product.
 - The repo can expose crypto and validation as a service without mixing transport
@@ -101,4 +101,3 @@ launch mechanics and file path conventions, but not policy.
 - [ADR-0014: Container image and registry publication](ADR-0014-container-image-and-registry-publication.md)
 - [ADR-0018: Delivery readiness scorecard by path](ADR-0018-delivery-readiness-scorecard.md)
 - issue #238
-

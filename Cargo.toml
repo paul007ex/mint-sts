@@ -14,7 +14,7 @@ resolver = "2"
 
 [workspace.package]
 authors = ["Paul Volosen <paulvolosen@gmail.com>"]
-description = "QuMint STS — post-quantum OAuth 2.1 Security Token Service (RFC 8693 token exchange)"
+description = "QuMint STS - OAuth 2.0 Security Token Service for RFC 8693 token exchange"
 edition = "2024"
 license = "LicenseRef-Elastic-2.0"
 license-file = "LICENSE"

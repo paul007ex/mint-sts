@@ -16,7 +16,7 @@ Token minting is stateless, but replay and revocation are not:
 In-memory stores are correct only inside one process. A multi-replica fleet must
 share both replay and revocation state, or it silently weakens security:
 
-- the same actor/client assertion can be accepted once per replica;
+- the same actor token or client assertion can be accepted once per replica;
 - the same DPoP proof can be accepted once per replica;
 - a token revoked on one replica remains active on replicas that did not see the
   revoke.

@@ -25,7 +25,23 @@ Rename the project to **QuMint STS**.
 
 ### What QuMint STS is (hold this picture)
 
-An open-source, vendor-neutral, post-quantum-first analogue of AWS STS `AssumeRole` for the OAuth/OIDC world. A user logs in once and gets a broad token from an AS (e.g. `QuAuthz`); an actor (an AI agent, a gateway) needs to call one downstream service on the user's behalf; `QuMint STS` mints a token narrowed to that one audience and one scope set, stamped with `act` so every call is attributable to *both* the user and the actor. Standards-based (RFC 8693), PQC-first (ML-DSA-65 default), stateless.
+An open-source, vendor-neutral analogue of AWS STS `AssumeRole` for the
+OAuth/OIDC world. A user logs in once and gets a broad token from an AS (e.g.
+`QuAuthz`); an actor (an AI agent, a gateway) needs to call one downstream
+service on the user's behalf; `QuMint STS` mints a token narrowed to that one
+audience and one scope set, stamped with `act` so every call is attributable to
+*both* the user and the actor.
+
+The standards base is RFC 8693 token exchange. The current default/classical
+profile is RS256 for lightweight operation. The post-quantum profile is explicit
+ML-DSA and requires a PQC-enabled build plus matching runtime configuration.
+
+```mermaid
+flowchart LR
+    AS[Authorization Server] -->|subject token| Actor[Actor / Gateway]
+    Actor -->|POST /token<br/>RFC 8693| STS[QuMint STS]
+    STS -->|scoped token<br/>sub=user, act.sub=actor| RS[Resource server]
+```
 
 ### Relationship to the `Qu*` family
 
