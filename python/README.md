@@ -4,13 +4,16 @@ This directory contains the Python packaging lane for Mint Secure Token Service
 (STS). The package name target is `mint-sts`; the import name is `mint_sts`.
 
 The Python package is a client SDK for applications that call a running Rust
-Mint STS service. It is not a Python STS implementation, not a subprocess
-wrapper around `cargo` or `mint-sts-cli`, and not an HTTP server wrapper.
+Mint STS service. The Rust service remains the token-exchange engine, signing
+boundary, replay/revocation authority, DPoP validator, and policy evaluator.
+Python callers submit RFC 8693 form fields to `POST /token` and receive the
+STS response as typed Python objects.
 
 ## Current Status
 
 The package exposes a thin HTTP client SDK for a running Rust Mint STS service.
-It does not implement an STS in Python.
+It does not implement an STS in Python, start a local server, or shell out to
+`cargo` or `mint-sts-cli`.
 
 Editable local development:
 
@@ -86,20 +89,26 @@ print(response.access_token)
 The client can send the RFC 8693 request fields exposed by the Rust service:
 
 ```python
+from mint_sts import ACCESS_TOKEN_TYPE, JWT_TOKEN_TYPE
+
 response = client.exchange_token(
     subject_token=subject_token,
-    subject_token_type=JWT_TOKEN_TYPE,
+    subject_token_type=ACCESS_TOKEN_TYPE,
     actor_token=actor_token,
     actor_token_type=JWT_TOKEN_TYPE,
     client_assertion=client_assertion,
     client_assertion_type="urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
     dpop_proof=dpop_proof,
     audience="api://orders",
-    resource="https://api.example.com/orders",
     scope="orders.read",
-    requested_token_type=JWT_TOKEN_TYPE,
+    requested_token_type=ACCESS_TOKEN_TYPE,
 )
 ```
+
+Use either `audience` or `resource` for target selection unless the specific
+test is intentionally proving the mismatch rejection path. Mint STS issues
+access tokens for the current profile, so `requested_token_type` should be
+`ACCESS_TOKEN_TYPE` when it is supplied.
 
 DPoP handling is deliberately narrow in Python: the SDK forwards a caller-owned
 `DPoP` proof header. Proof creation, proof validation, replay checks, and

@@ -31,11 +31,16 @@ Optional RFC 8693 and DPoP inputs:
 
 ```bash
 export MINT_STS_RESOURCE="https://api.example.com/orders"
-export MINT_STS_REQUESTED_TOKEN_TYPE="urn:ietf:params:oauth:token-type:jwt"
+export MINT_STS_REQUESTED_TOKEN_TYPE="urn:ietf:params:oauth:token-type:access_token"
 export MINT_STS_DPOP_PROOF_FILE="/path/to/dpop-proof.jwt"
 export MINT_STS_CLIENT_ASSERTION_FILE="/path/to/client-assertion.jwt"
 export MINT_STS_CLIENT_ASSERTION_TYPE="urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 ```
+
+Use either `MINT_STS_AUDIENCE` or `MINT_STS_RESOURCE` for the normal positive
+path unless the test is intentionally proving audience/resource mismatch
+rejection. The current Mint STS profile issues access tokens, so
+`MINT_STS_REQUESTED_TOKEN_TYPE` should be the access-token type when supplied.
 
 The example prints only redacted evidence:
 
