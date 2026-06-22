@@ -4,9 +4,9 @@ Use this guide to run a redacted curl pass against Mint Secure Token Service
 (STS) and map the result back to `rfc8693-token-exchange-matrix.csv`.
 
 This is a tester workflow for the supported Mint STS RFC 8693 profile:
-access-token-to-access-token exchange, target downscoping, optional DPoP sender
-constraint, delegation through `actor_token`, and private-key JWT client
-authentication when configured.
+access-token-to-access-token exchange, target downscoping, request-selected or
+target-required DPoP sender constraint, delegation through `actor_token`, and
+private-key JWT client authentication when configured.
 
 ## Contents
 
@@ -15,7 +15,7 @@ authentication when configured.
 3. [Set Variables](#set-variables)
 4. [Positive Delegation Exchange](#positive-delegation-exchange)
 5. [Negative RFC 8693 Checks](#negative-rfc-8693-checks)
-6. [Optional DPoP-Bound Exchange](#optional-dpop-bound-exchange)
+6. [DPoP-Bound And DPoP-Required Exchange](#dpop-bound-and-dpop-required-exchange)
 7. [Evidence Rules](#evidence-rules)
 8. [Troubleshooting](#troubleshooting)
 
@@ -30,6 +30,12 @@ You need:
 - A trusted actor JWT when testing delegation.
 - A client assertion JWT when the STS client-auth policy requires
   private-key JWT.
+
+For Okta-backed OBO evidence, first confirm the tenant-to-Mint STS mapping in
+[`live-okta-obo-lab.md`](live-okta-obo-lab.md#okta-tenant-prerequisites):
+issuer, subject-token audience, issuer JWKS, upstream scopes, actor/client
+identity, target policy, and `require_dpop` policy must all match the deployment
+under test.
 
 Keep raw tokens in local files and do not commit them:
 
@@ -264,7 +270,7 @@ curl -i -sS -X POST "$STS_TOKEN_ENDPOINT" \
 
 Expected: HTTP 400 with `{"error":"invalid_scope", ...}`.
 
-## Optional DPoP-Bound Exchange
+## DPoP-Bound And DPoP-Required Exchange
 
 DPoP is RFC 9449, not RFC 8693, but Mint STS supports token-endpoint DPoP proof
 validation and minted-token `cnf.jkt` binding. DPoP support is always available

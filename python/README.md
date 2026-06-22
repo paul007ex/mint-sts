@@ -98,7 +98,8 @@ python examples/python/token_exchange.py
 ```
 
 For DPoP-bound token exchange, add a proof generated for the exact token
-endpoint:
+endpoint. When the requested target has `require_dpop=true`, this proof is
+required and the Rust STS rejects the exchange without it:
 
 ```bash
 export MINT_STS_DPOP_PROOF_FILE="$PWD/.secrets/dpop-proof.jwt"
@@ -184,7 +185,8 @@ access tokens for the current profile, so `requested_token_type` should be
 
 DPoP handling is deliberately narrow in Python: the SDK forwards a caller-owned
 `DPoP` proof header. Proof creation, proof validation, replay checks, and
-`cnf.jkt` binding remain owned by the caller and the Rust STS service.
+`cnf.jkt` binding remain owned by the caller and the Rust STS service. Target
+policy can require that a caller supplies DPoP for selected audiences.
 
 Runnable example:
 

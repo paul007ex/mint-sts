@@ -66,9 +66,9 @@ should accept.
 flowchart LR
     SubjectToken["Subject access token<br/>iss = configured issuer<br/>aud = api://obo<br/>scope = upstream app scopes"]
     ActorContext["Actor/client context<br/>actor_token for delegation<br/>client_assertion for client auth"]
-    DPoP["Optional DPoP proof<br/>htm POST<br/>htu Mint STS /token<br/>fresh jti"]
+    DPoP["DPoP proof<br/>optional by default<br/>required when target policy says so<br/>htm POST<br/>htu Mint STS /token<br/>fresh jti"]
     STS["Mint STS<br/>RFC 8693 POST /token<br/>validate, downscope, sign"]
-    MintToken["Mint STS access token<br/>iss = Mint STS<br/>aud = downstream resource<br/>scope = narrowed<br/>sub preserved<br/>act.sub for delegation<br/>optional cnf.jkt"]
+    MintToken["Mint STS access token<br/>iss = Mint STS<br/>aud = downstream resource<br/>scope = narrowed<br/>sub preserved<br/>act.sub for delegation<br/>cnf.jkt when DPoP-bound"]
     Resource["Resource Server<br/>accepts scoped STS token"]
 
     SubjectToken --> STS
@@ -130,7 +130,7 @@ sequenceDiagram
     App->>GW: MCP/API request with upstream subject token
     GW->>GW: Select target audience/resource and requested scope
     GW->>GW: Prepare actor_token for delegation or client_assertion for impersonation
-    GW->>GW: Optionally prepare DPoP proof for htm POST and htu Mint STS /token
+    GW->>GW: Prepare DPoP proof when sender-constrained issuance or target policy requires it
     GW->>STSToken: POST /token grant_type=urn:ietf:params:oauth:grant-type:token-exchange
     Note over GW,STSToken: subject_token, subject_token_type=access_token, audience/resource, scope
     alt Delegation
@@ -159,9 +159,9 @@ sequenceDiagram
 
     rect rgb(220, 252, 231)
     alt Delegation output
-        STSToken-->>GW: access_token token_type Bearer or DPoP, sub preserved, act.sub actor, aud target, scope narrowed, optional cnf.jkt
+        STSToken-->>GW: access_token token_type Bearer or DPoP, sub preserved, act.sub actor, aud target, scope narrowed, cnf.jkt when DPoP-bound
     else Impersonation output
-        STSToken-->>GW: access_token token_type Bearer or DPoP, sub selected by policy, no act, aud target, scope narrowed, optional cnf.jkt
+        STSToken-->>GW: access_token token_type Bearer or DPoP, sub selected by policy, no act, aud target, scope narrowed, cnf.jkt when DPoP-bound
     end
     Note over GW,STSToken: Broad upstream subject token is not forwarded downstream
     end
@@ -179,7 +179,7 @@ sequenceDiagram
 
     rect rgb(220, 252, 231)
     GW->>RS: Protected request with Authorization: Bearer or DPoP scoped Mint STS token
-    Note over GW,RS: Token has iss=Mint STS, aud=resource target, narrowed scope, sub, optional act.sub, optional cnf.jkt
+    Note over GW,RS: Token has iss=Mint STS, aud=resource target, narrowed scope, sub, act.sub for delegation, cnf.jkt when DPoP-bound
     end
 
     rect rgb(243, 232, 255)
@@ -267,7 +267,7 @@ sequenceDiagram
     RP->>STS: POST /token grant_type token-exchange
     Note over RP,STS: subject_token, subject_token_type access_token, actor_token, actor_token_type jwt, audience or resource, scope
     RP->>STS: Optional client_assertion for OAuth client authentication
-    RP->>STS: Optional DPoP proof for sender-constrained minted token
+    RP->>STS: DPoP proof when sender-constrained issuance or target policy requires it
     end
     rect rgb(254, 226, 226)
     STS->>AS: Load configured issuer JWKS/trust material at bootstrap
@@ -388,7 +388,7 @@ sequenceDiagram
     MCP->>Client: Request to authenticated relying party with subject token
     Client->>STS: POST /token grant_type token-exchange
     Note over Client,STS: subject_token, subject_token_type access_token, audience or resource, scope, client_assertion
-    Client->>STS: Optional DPoP proof for sender-constrained minted token
+    Client->>STS: DPoP proof when sender-constrained issuance or target policy requires it
     end
     rect rgb(254, 226, 226)
     STS->>AS: Load configured issuer JWKS/trust material at bootstrap

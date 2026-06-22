@@ -136,7 +136,7 @@ sequenceDiagram
     MCP->>RP: MCP/API request carrying upstream subject token
     RP->>STS: POST /token grant_type token-exchange
     Note over RP,STS: subject_token from issuer, actor_token for delegation, audience api://chat-mcp, scope chat.read
-    RP->>STS: Optional DPoP proof and optional client_assertion
+    RP->>STS: DPoP proof when sender-constrained or target policy requires it, plus optional client_assertion
     end
     rect rgb(254, 226, 226)
     STS->>AS: Load configured issuer JWKS/trust material at bootstrap
@@ -146,7 +146,7 @@ sequenceDiagram
     STS->>STS: Validate subject iss, aud, exp, signature, actor, target, scope, replay, DPoP
     end
     rect rgb(220, 252, 231)
-    STS-->>RP: access_token with iss Mint STS, sub preserved, aud api://chat-mcp, act.sub, optional cnf.jkt
+    STS-->>RP: access_token with iss Mint STS, sub preserved, aud api://chat-mcp, act.sub, cnf.jkt when DPoP-bound
     RP->>RS: MCP or API call with Authorization scoped STS token
     end
     rect rgb(254, 249, 195)
@@ -342,7 +342,7 @@ Required runtime inputs include:
 | `ACTOR_IDS` or `GATEWAY_ACTOR_ID` | Authorized actor identities. |
 | `ACTOR_JWKS_FILE` | Actor-token trust anchor. |
 | `CLIENT_JWKS_FILE` | Client-auth trust anchor when client authentication is required. |
-| `TARGET_POLICY_JSON` or target-policy file/env inputs | Downstream audiences, scopes, actor/client bindings, and optional `require_dpop` target hardening. |
+| `TARGET_POLICY_JSON` or target-policy file/env inputs | Downstream audiences, scopes, actor/client bindings, and `require_dpop` target hardening. |
 
 Common local settings:
 

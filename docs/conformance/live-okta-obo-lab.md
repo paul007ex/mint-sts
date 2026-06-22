@@ -13,17 +13,18 @@ this file, logs, issue comments, or evidence artifacts.
 ## Contents
 
 1. [Protocol Map](#protocol-map)
-2. [Real Python DPoP Swimlane](#real-python-dpop-swimlane)
-3. [Generate Fresh Lab Inputs](#generate-fresh-lab-inputs)
-4. [Leg 1: User Authenticates To Okta](#leg-1-user-authenticates-to-okta)
-5. [Leg 2: Actor Calls Mint STS](#leg-2-actor-calls-mint-sts)
-6. [Leg 3: Introspect The Minted Token](#leg-3-introspect-the-minted-token)
-7. [Leg 4: Revoke And Recheck](#leg-4-revoke-and-recheck)
-8. [Leg 5: Negative Paths](#leg-5-negative-paths)
-9. [Leg 6: Optional DPoP-Bound Exchange](#leg-6-optional-dpop-bound-exchange)
-10. [Checked-In Harness](#checked-in-harness)
-11. [Observed Redacted Evidence](#observed-redacted-evidence)
-12. [Evidence Template](#evidence-template)
+2. [Okta Tenant Prerequisites](#okta-tenant-prerequisites)
+3. [Real Python DPoP Swimlane](#real-python-dpop-swimlane)
+4. [Generate Fresh Lab Inputs](#generate-fresh-lab-inputs)
+5. [Leg 1: User Authenticates To Okta](#leg-1-user-authenticates-to-okta)
+6. [Leg 2: Actor Calls Mint STS](#leg-2-actor-calls-mint-sts)
+7. [Leg 3: Introspect The Minted Token](#leg-3-introspect-the-minted-token)
+8. [Leg 4: Revoke And Recheck](#leg-4-revoke-and-recheck)
+9. [Leg 5: Negative Paths](#leg-5-negative-paths)
+10. [Leg 6: DPoP-Bound And DPoP-Required Exchange](#leg-6-dpop-bound-and-dpop-required-exchange)
+11. [Checked-In Harness](#checked-in-harness)
+12. [Observed Redacted Evidence](#observed-redacted-evidence)
+13. [Evidence Template](#evidence-template)
 
 ## Protocol Map
 
@@ -35,7 +36,56 @@ this file, logs, issue comments, or evidence artifacts.
 | Discovery | RFC 8414-style authorization-server metadata | Mint STS publishes metadata for the configured `OBO_STS_ISSUER`. |
 | Introspection | RFC 7662-style online validation | `/introspect` returns active/inactive state for STS-issued access tokens. |
 | Revocation | RFC 7009-style revocation | `/revoke` stores a bounded fingerprint so later introspection returns inactive. |
-| DPoP | RFC 9449 | A valid token-endpoint DPoP proof can bind the minted access token with `cnf.jkt`. |
+| DPoP | RFC 9449 | A valid token-endpoint DPoP proof can bind the minted access token with `cnf.jkt`; target policy can require that binding with `require_dpop=true`. |
+
+## Okta Tenant Prerequisites
+
+Real OBO evidence starts with a subject access token issued by the same Okta
+Authorization Server that Mint STS is configured to trust. A token from a
+different issuer, audience, signing key, or scope set is tenant-configuration
+evidence, not Mint STS product evidence.
+
+Minimum tenant and runtime mapping:
+
+| Okta / deployment input | Mint STS setting or evidence field | Requirement |
+| --- | --- | --- |
+| Okta custom Authorization Server issuer | `IDP_ISSUER` or `OKTA_ISSUER` | Must exactly match the subject token `iss`, for example `https://trial-5395738.okta.com/oauth2/aus13u46is3QfakEx698`. |
+| Okta issuer JWKS | `IDP_JWKS_URI` or `IDP_JWKS_FILE` | Must contain the public signing key for the subject token `kid`; Mint STS loads this trust material at bootstrap. |
+| Gateway/OBO resource audience | `EXPECTED_SUBJECT_AUD` | Must match the subject token `aud`; this lab uses `api://obo`. |
+| Upstream scopes | subject token `scope` / `scp` | Must include the app/OBO scopes needed by the gateway path, usually `openid profile email` plus the configured API scope. |
+| Downstream MCP/API audience | `TARGET_POLICY_JSON` and `MINT_STS_LIVE_AUDIENCE` | Must name the Mint STS output audience, for example `api://chat-mcp`, not the upstream Okta subject-token audience. |
+| Downstream scope | target `allowed_scopes` and `MINT_STS_LIVE_SCOPE` | Must allow the requested scope, for example `chat.read`. |
+| Actor identity | `ACTOR_IDS` / `GATEWAY_ACTOR_ID` | Actor assertion `iss` / `sub` must resolve to an allowed actor such as `chat-mcp`. |
+| Trusted actor issuer, when used | `TRUSTED_ACTOR_ISSUERS_JSON` | Must permit the actor issuer, subject, signing `kid`, and subject-token binding policy. |
+| Client authentication, when required | `CLIENT_IDS`, `CLIENT_JWKS_FILE` | Client assertion `iss` / `sub` must match an allowed client and the assertion `kid` must be in the client JWKS. |
+| Assertion audience | generated actor/client assertions | Token-exchange assertions use the Mint STS issuer or exact `/token` endpoint; introspection and revocation assertions use their exact endpoint URLs. |
+| DPoP-required targets | target policy `require_dpop` | If `true`, the token exchange must include a fresh valid `DPoP` header and resource servers must validate request DPoP proofs against `cnf.jkt`. |
+
+Example target-policy shape for the lab:
+
+```json
+{
+  "api://chat-mcp": {
+    "allowed_scopes": ["chat.read"],
+    "default_scopes": ["chat.read"],
+    "allowed_actors": ["chat-mcp"],
+    "allowed_clients": ["chat-mcp"],
+    "require_dpop": false
+  }
+}
+```
+
+Subject-token acquisition must be interactive or otherwise tied to a real test
+user/account in the configured Okta tenant. Reauthenticate when the token is
+missing, expired, near expiry, wrong-audience, or issued by the wrong
+Authorization Server. Do not replace a bad live token with a synthetic fixture
+and call the result release evidence.
+
+When using Authorization Code + PKCE, request the Okta audience and scopes that
+produce the expected gateway/OBO subject token. Safe values to record in
+evidence are issuer, audience, scopes, `kid`, expiration, and SHA-256 prefixes;
+raw access tokens, refresh tokens, authorization codes, cookies, and client
+secrets must stay out of docs, logs, and issue comments.
 
 ## Real Python DPoP Swimlane
 
@@ -206,7 +256,7 @@ configuration:
 
 ```bash
 export OKTA_ISSUER="https://trial-5395738.okta.com/oauth2/default"
-export EXPECTED_SUBJECT_AUD="api://default"
+export EXPECTED_SUBJECT_AUD="api://obo"
 export MINT_STS_LIVE_SUBJECT_TOKEN_FILE="$PWD/.secrets/okta-subject.jwt"
 ```
 
@@ -353,7 +403,7 @@ invalid_target_status=400
 invalid_target_error=invalid_target
 ```
 
-## Leg 6: Optional DPoP-Bound Exchange
+## Leg 6: DPoP-Bound And DPoP-Required Exchange
 
 ```mermaid
 sequenceDiagram
@@ -377,7 +427,9 @@ export MINT_STS_LIVE_DPOP_MISMATCH_PROOF_FILE="$PWD/.secrets/dpop-wrong-htu.jwt"
 ```
 
 The positive proof must use `htm=POST`, `htu=$MINT_STS_LIVE_TOKEN_ENDPOINT`, a
-fresh `jti`, and the holder public JWK. Expected evidence:
+fresh `jti`, and the holder public JWK. If target policy sets
+`require_dpop=true`, the same token exchange without the `DPoP` header must fail
+closed with `invalid_dpop_proof`. Expected evidence:
 
 ```text
 dpop_exchange_status=200

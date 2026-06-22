@@ -22,7 +22,7 @@ This directory contains active engineering and release tooling for Mint STS.
 | `redis_tls_fixture_test.sh` | Heavy optional Redis/Valkey TLS fixture proof for shared replay/revocation state. |
 | `check_python_package.py` | Builds the local Python wheel, runs package metadata checks, installs it into a clean venv, and runs Python client tests without publishing to PyPI/TestPyPI. |
 | `generate_live_okta_inputs.py` | Generates fresh file-backed actor assertions, client assertions, and DPoP proofs for the real Okta live harness without printing raw tokens or assertions. |
-| `real_okta_curl_e2e.sh` | Optional real-tenant curl harness for Bearer token exchange and caller-supplied DPoP proof exchange. Requires real configured subject/actor inputs and prints only redacted evidence. |
+| `real_okta_curl_e2e.sh` | Real-tenant curl harness for Bearer-allowed targets and caller-supplied DPoP proof exchange. Requires real configured subject/actor inputs and prints only redacted evidence. |
 
 Historical lab/parity scripts that are not current release tooling belong under
 ignored `archive/old-state/`, not in this active directory.
@@ -117,8 +117,10 @@ fresh client assertion per token-exchange path as needed:
 DPoP proof files must be fresh proofs for the exact token endpoint unless the
 path is intentionally testing mismatch. The positive proof must carry
 `htm=POST`, `htu=$MINT_STS_LIVE_TOKEN_ENDPOINT`, a fresh `jti`, and a public
-JWK in the header. The mismatch proof should intentionally use the wrong `htm`
-or `htu` and must be paired with an otherwise fresh actor assertion.
+JWK in the header. Targets configured with `require_dpop=true` must reject the
+same exchange when this header is absent. The mismatch proof should
+intentionally use the wrong `htm` or `htu` and must be paired with an otherwise
+fresh actor assertion.
 
 Set `MINT_STS_LIVE_ALLOW_PARTIAL=true` only for local debugging. Release
 evidence must run all positive and negative paths.
