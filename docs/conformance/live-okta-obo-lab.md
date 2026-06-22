@@ -97,30 +97,68 @@ evidence.
 ```mermaid
 sequenceDiagram
     autonumber
-    participant OktaAS as Okta Authorization Server
-    participant Py as Python SDK local process
-    participant STSToken as Mint STS /token 127.0.0.1:8888
-    participant STSJWKS as Mint STS /jwks 127.0.0.1:8888
-    participant STSState as Mint STS replay and revocation state
-    participant API as Resource audience api://chat-mcp
+    participant RO as Resource Owner or subject user
+    participant OktaAS as Okta Authorization Server and issuer
+    participant Py as Python SDK caller
+    participant Runtime as Mint STS runtime config
+    participant Policy as Target policy api://chat-mcp
+    participant Health as Mint STS health endpoints
+    participant STSToken as Mint STS POST /token
+    participant STSJWKS as Mint STS GET /jwks
+    participant STSState as Replay and revocation state
+    participant RS as Resource Server boundary
 
-    OktaAS-->>Py: Real subject access token is acquired before this harness
-    Note over OktaAS,Py: Harness consumes a subject-token file and does not drive upstream authorize or code exchange
+    rect rgb(219, 234, 254)
+    RO->>OktaAS: Authenticate and authorize upstream app or gateway
+    OktaAS-->>Py: Real subject access token already stored in local 0600 file
+    Note over OktaAS,Py: Harness consumes the subject-token file, upstream authorize and code exchange are tenant prerequisites
+    end
+
+    rect rgb(254, 226, 226)
+    Runtime->>OktaAS: Load configured issuer metadata or JWKS at startup
+    OktaAS-->>Runtime: Public signing keys for subject-token kid
+    Runtime->>Runtime: Load actor JWKS, client JWKS, STS signing key, STS public JWKS
+    Runtime->>Policy: Load target audience, allowed scopes, actors, clients, require_dpop
+    Note over Runtime,Policy: Current DPoP-required proof uses audience api://chat-mcp, scope chat.read, actor chat-mcp, client chat-mcp
+    end
+
+    rect rgb(243, 232, 255)
+    Py->>Health: GET /livez
+    Health-->>Py: 200 process alive
+    Py->>Health: GET /readyz
+    Health-->>Py: 200 configured dependencies and state usable
+    end
+
+    rect rgb(220, 252, 231)
     Py->>STSToken: POST /token RFC 8693 form
-    Note over Py,STSToken: subject_token file, actor_token file, audience api://chat-mcp, scope chat.read
+    Note over Py,STSToken: grant_type token-exchange, subject_token file, actor_token file, client_assertion file, audience api://chat-mcp, scope chat.read
     Py->>STSToken: DPoP proof with htm POST and htu http://127.0.0.1:8888/token
-    STSToken->>OktaAS: Load configured Okta issuer JWKS/trust material at bootstrap
-    OktaAS-->>STSToken: Public issuer signing keys
-    STSToken->>STSState: Record actor assertion and DPoP proof replay keys
-    STSToken->>STSToken: Validate issuer, audience, actor, target, scope, signature, DPoP, replay
-    STSToken-->>Py: STS access token token_type DPoP with cnf.jkt
+    STSToken->>Runtime: Validate Okta issuer, subject audience, actor/client trust, signing key, target policy
+    STSToken->>Policy: Check allowed scope, allowed actor, allowed client, require_dpop=true
+    STSToken->>STSState: Record actor assertion replay key
+    STSToken->>STSState: Record client assertion replay key when client auth is configured
+    STSToken->>STSState: Record DPoP proof replay key
+    STSToken->>STSToken: Validate signature, exp, target, scope, DPoP htm, htu, iat, key, replay
+    STSToken-->>Py: 200 access_token token_type DPoP, aud api://chat-mcp, scope chat.read, act.sub chat-mcp, cnf.jkt present
+    end
+
+    rect rgb(254, 249, 195)
     Py->>STSJWKS: GET /jwks
     STSJWKS-->>Py: Mint STS public signing keys
-    Py-->>API: Authorization would target api://chat-mcp with scoped STS token
+    Py-->>RS: Boundary only in this harness: resource call would send scoped STS token and fresh request DPoP proof
+    RS->>STSJWKS: Resource server validates Mint STS signing key when integrated
+    RS->>RS: Resource server validates aud, scope, act, exp, and cnf.jkt to request-proof match when integrated
+    end
+
+    rect rgb(255, 237, 213)
+    Py->>STSToken: POST /token for same DPoP-required target without DPoP header
+    STSToken->>Policy: require_dpop=true for api://chat-mcp
+    STSToken-->>Py: 400 invalid_dpop_proof and no access token
     Py->>STSToken: Replay same DPoP proof
     STSToken-->>Py: 400 invalid_dpop_proof
     Py->>STSToken: Send proof with wrong htu
     STSToken-->>Py: 400 invalid_dpop_proof
+    end
 ```
 
 Concrete locations from the June 22, 2026 proof:
@@ -138,12 +176,31 @@ Concrete locations from the June 22, 2026 proof:
 | Resource audience | `api://chat-mcp` |
 | Requested scope | `chat.read` |
 
+Runtime and policy values that must line up for this diagram:
+
+| Runtime or policy field | Example value or source | Why it matters |
+| --- | --- | --- |
+| `OKTA_ISSUER` / `IDP_ISSUER` | `https://trial-5395738.okta.com/oauth2/aus13u46is3QfakEx698` | Must equal the subject token `iss`. |
+| `EXPECTED_SUBJECT_AUD` | `api://obo` | Must equal the upstream subject-token audience trusted for OBO. |
+| `IDP_JWKS_URI` or `IDP_JWKS_FILE` | Okta issuer JWKS | Must contain the subject-token signing `kid`. |
+| `ACTOR_IDS` / `GATEWAY_ACTOR_ID` | `chat-mcp` | Actor assertion identity accepted for delegation. |
+| `CLIENT_IDS` and `CLIENT_JWKS_FILE` | `chat-mcp` and local client JWKS | Client assertion identity and signing key accepted for client auth. |
+| `TARGET_POLICY_JSON` audience | `api://chat-mcp` | Output `aud` for the minted STS token. |
+| `TARGET_POLICY_JSON` scopes | `chat.read` | Scope Mint STS may issue for this target. |
+| `TARGET_POLICY_JSON` actors and clients | `chat-mcp` | Actor/client allowed to mint for this target. |
+| `TARGET_POLICY_JSON` `require_dpop` | `true` for DPoP-required proof | Missing `DPoP` must fail with `invalid_dpop_proof`. |
+| `STS_SIGNING_PROVIDER` | `file` for this local proof | Identifies the signing backend used by Mint STS. |
+| `OBO_STS_KEY_FILE` | local private signing key path | Holds the STS signing key; do not print contents. |
+| `STS_SIGNING_PUBLIC_JWKS_FILE` | local public JWKS path | Publishes public signing keys through `/jwks`. |
+| `STS_ALLOW_NON_PQC_INBOUND` | `true` for Okta RS256 subject tokens | Allows the classical Okta subject token used by this lab. |
+
 The positive and negative cases expected from this proof are:
 
 | Case | Expected result |
 | --- | --- |
 | Bearer exchange | `200`, `token_type=Bearer`, `cnf.jkt` absent |
 | DPoP exchange | `200`, `token_type=DPoP`, `cnf.jkt` present |
+| Missing DPoP for `require_dpop=true` target | `400 invalid_dpop_proof`, no access token |
 | Introspection before revoke | `200`, `active=true` |
 | Revocation | `200` |
 | Introspection after revoke | `200`, `active=false` |
@@ -151,6 +208,10 @@ The positive and negative cases expected from this proof are:
 | DPoP proof replay | `400 invalid_dpop_proof` |
 | DPoP wrong `htu` | `400 invalid_dpop_proof` |
 | Invalid target audience | `400 invalid_target` |
+
+The Bearer exchange row applies to a target policy that permits Bearer. For the
+DPoP-required path in this diagram, `require_dpop=true` changes the no-DPoP
+request from a Bearer success into `invalid_dpop_proof`.
 
 Safe evidence for the Python SDK pass:
 
