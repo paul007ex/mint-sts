@@ -26,9 +26,9 @@ pub use issuance::{
     DelegationIssuanceInput, ImpersonationIssuanceInput, IssuancePlan, IssuedTokenPayloadInput,
     ReplayRecord, VerifiedActorInput, VerifiedExchangeActor, VerifiedExchangeIssuanceInput,
     VerifiedSubjectInput, actor_assertion_replay_key, assertion_audience_candidates,
-    configured_exchange_mode, delegation_client_id, delegation_issuance_plan,
-    impersonation_issuance_plan, issued_token_exp, issued_token_payload, usable_issued_lifetime,
-    verified_exchange_issuance_plan,
+    client_assertion_replay_key, configured_exchange_mode, delegation_client_id,
+    delegation_issuance_plan, impersonation_issuance_plan, issued_token_exp, issued_token_payload,
+    usable_issued_lifetime, verified_exchange_issuance_plan,
 };
 pub use mode::{ConfiguredExchangeMode, EffectiveExchangeMode, effective_exchange_mode};
 pub use planner::{

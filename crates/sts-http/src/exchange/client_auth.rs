@@ -176,7 +176,7 @@ pub(super) async fn record_client_assertion_replay(
     let jti = client_assertion_jti(claims)?;
     state
         .replay
-        .check_and_record(&format!("ca:{}:{jti}", claims.sub), claims.exp, now)
+        .check_and_record(&client_assertion_replay_key(&claims.sub, jti), claims.exp, now)
         .await
         .map_err(map_client_assertion_replay_error)
 }

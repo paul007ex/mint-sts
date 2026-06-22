@@ -39,9 +39,9 @@ use sts_exchange::{
     EffectiveExchangeMode, ExchangeError, ExchangeErrorKind, ExchangePlanner, IssuancePlan,
     ReplayRecord, SigningDecision, StsEndpoints, SubjectScope, VerifiedActorInput,
     VerifiedExchangeActor, VerifiedExchangeIssuanceInput, VerifiedSubjectInput,
-    assertion_audience_candidates, delegation_client_id, validate_actor_identity,
-    validate_impersonation_policy, validate_may_act, validate_target_actor_binding,
-    validate_target_client_binding, verified_exchange_issuance_plan,
+    assertion_audience_candidates, client_assertion_replay_key, delegation_client_id,
+    validate_actor_identity, validate_impersonation_policy, validate_may_act,
+    validate_target_actor_binding, validate_target_client_binding, verified_exchange_issuance_plan,
 };
 #[cfg(feature = "pqc-openssl-unstable")]
 use sts_jose::MlDsaJoseSigner;

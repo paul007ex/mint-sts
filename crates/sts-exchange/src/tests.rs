@@ -402,7 +402,10 @@ fn delegation_issuance_plan_builds_payload_and_actor_replay_record() {
     assert_eq!(plan.payload.amr, vec!["pwd".to_string(), "mfa".to_string()]);
     assert_eq!(
         plan.replay_records,
-        vec![ReplayRecord { key: "act:chat-mcp:chat-mcp:actor-jti".to_string(), expires_at: 150 }]
+        vec![ReplayRecord {
+            key: actor_assertion_replay_key("chat-mcp", "chat-mcp", "actor-jti"),
+            expires_at: 150,
+        }]
     );
 }
 
@@ -495,7 +498,11 @@ fn verified_exchange_issuance_plan_delegation_preserves_actor_and_replay_plan() 
     assert_eq!(
         plan.replay_records,
         vec![ReplayRecord {
-            key: "act:https://gateway.example.com/actors:agentgateway:actor-jti".to_string(),
+            key: actor_assertion_replay_key(
+                "https://gateway.example.com/actors",
+                "agentgateway",
+                "actor-jti",
+            ),
             expires_at: 150,
         }]
     );
@@ -577,17 +584,40 @@ fn assertion_audience_candidates_preserve_issuer_and_endpoint() {
 
 #[test]
 fn actor_assertion_replay_key_namespaces_issuer_subject_and_jti() {
-    assert_eq!(
-        actor_assertion_replay_key(
-            "https://agentgateway.example.com/actors",
-            "chat-mcp",
-            "actor-jti-1",
-        ),
-        "act:https://agentgateway.example.com/actors:chat-mcp:actor-jti-1"
+    let key = actor_assertion_replay_key(
+        "https://agentgateway.example.com/actors",
+        "chat-mcp",
+        "actor-jti-1",
     );
+    assert!(key.starts_with("act:v1:"));
+    assert_eq!(key.len(), "act:v1:".len() + 64);
     assert_ne!(
         actor_assertion_replay_key("https://gateway-a.example/actors", "chat-mcp", "actor-jti-1"),
         actor_assertion_replay_key("https://gateway-b.example/actors", "chat-mcp", "actor-jti-1")
+    );
+}
+
+#[test]
+fn actor_assertion_replay_key_is_collision_safe_for_delimiters() {
+    assert_ne!(
+        actor_assertion_replay_key("a:b", "c", "d"),
+        actor_assertion_replay_key("a", "b:c", "d")
+    );
+    assert_ne!(
+        actor_assertion_replay_key("a", "b:c", "d"),
+        actor_assertion_replay_key("a", "b", "c:d")
+    );
+}
+
+#[test]
+fn client_assertion_replay_key_is_bounded_and_collision_safe_for_delimiters() {
+    let key = client_assertion_replay_key("client-a", "jti-1");
+    assert!(key.starts_with("ca:v1:"));
+    assert_eq!(key.len(), "ca:v1:".len() + 64);
+    assert_ne!(key, client_assertion_replay_key("client-b", "jti-1"));
+    assert_ne!(
+        client_assertion_replay_key("client:a", "jti"),
+        client_assertion_replay_key("client", "a:jti")
     );
 }
 
