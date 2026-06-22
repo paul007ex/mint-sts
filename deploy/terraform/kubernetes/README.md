@@ -39,6 +39,7 @@ terraform -chdir=deploy/terraform/kubernetes fmt -check
 terraform -chdir=deploy/terraform/kubernetes init -backend=false
 terraform -chdir=deploy/terraform/kubernetes validate
 python3 scripts/terraform_k8s_static_scan.py
+python3 scripts/terraform_plan_redacted.py --self-test
 ```
 
 `kubernetes_config_path` is required for `plan` and `apply`. This reference
@@ -52,6 +53,20 @@ apply. Pass an explicit kubeconfig path and, when needed, an explicit context:
 ```
 
 ## Example Plan
+
+Do not use a single-line `.tfvars.json` file for secret-bearing plan evidence.
+Terraform diagnostics can echo the source line for an unrelated validation
+failure, including neighboring sensitive fields before Terraform sensitivity
+redaction helps. Prefer HCL tfvars with one variable per line, heredocs for JSON,
+or secret-manager injection. For issue comments, CI logs, and release evidence,
+run plan commands through the redacting wrapper and review the raw output only in
+an approved secret-handling location:
+
+```bash
+python3 scripts/terraform_plan_redacted.py -- \
+  terraform -chdir=deploy/terraform/kubernetes plan \
+  -var-file=/path/to/line-isolated-sensitive.auto.tfvars
+```
 
 ```bash
 terraform -chdir=deploy/terraform/kubernetes plan \
@@ -83,6 +98,8 @@ terraform -chdir=deploy/terraform/kubernetes plan \
 
 Do not paste real bearer tokens, assertions, private JWK members, Authorization
 headers, raw JWTs, raw `jti` values, or tenant secrets into issue evidence.
+Do not attach raw Terraform failure output when secret tfvars are involved; attach
+only redacted output from `scripts/terraform_plan_redacted.py`.
 
 For multi-replica production validation, set both shared-state backends to
 `redis` and pass a TLS Redis/Valkey URL through sensitive tfvars or a secret

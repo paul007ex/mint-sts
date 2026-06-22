@@ -375,6 +375,14 @@ def build_report(args: argparse.Namespace) -> tuple[dict[str, Any], Path, Path]:
             False,
         ),
         (
+            "terraform-plan-redaction",
+            "Redaction guard for Terraform diagnostics from secret-bearing tfvars.",
+            ["python3", "scripts/terraform_plan_redacted.py", "--self-test"],
+            True,
+            False,
+            False,
+        ),
+        (
             "kubernetes-manifest-lint",
             "Deterministic raw Kubernetes manifest lint.",
             ["cargo", "test", "-p", "sts-http", "--test", "k8s_manifest_lint"],
@@ -403,7 +411,7 @@ def build_report(args: argparse.Namespace) -> tuple[dict[str, Any], Path, Path]:
         [
             evidence_gate(
                 "terraform-plan-evidence",
-                "Terraform plan/apply evidence using real deployment inputs.",
+                "Redacted Terraform plan/apply evidence using real deployment inputs.",
                 evidence_path(args, "terraform_plan_evidence", "MINT_STS_TERRAFORM_PLAN_EVIDENCE"),
                 True,
             ),

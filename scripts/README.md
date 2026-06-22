@@ -15,6 +15,7 @@ This directory contains active engineering and release tooling for Mint STS.
 | `generate_release_sbom.py` | Generates SPDX SBOM metadata for release archives. |
 | `install_supply_chain_tools.sh` | Installs pinned supply-chain audit tools for strict local/CI gates. |
 | `terraform_k8s_static_scan.py` | Static guard for Terraform-authored Kubernetes resources. |
+| `terraform_plan_redacted.py` | Runs Terraform plan/validation commands through a redacting output wrapper for secret-bearing tfvars evidence. |
 | `kind_k8s_e2e.sh` | Heavy optional kind-based Kubernetes smoke/evidence path. |
 | `redis_tls_fixture_test.sh` | Heavy optional Redis/Valkey TLS fixture proof for shared replay/revocation state. |
 | `check_python_package.py` | Builds the local Python wheel, runs package metadata checks, installs it into a clean venv, and runs Python client tests without publishing to PyPI/TestPyPI. |

@@ -150,9 +150,23 @@ scripts/docker_smoke.sh mint-sts:local
 terraform -chdir=deploy/terraform/kubernetes fmt -check
 terraform -chdir=deploy/terraform/kubernetes init -backend=false
 terraform -chdir=deploy/terraform/kubernetes validate
+python3 scripts/terraform_plan_redacted.py --self-test
 cargo test -p sts-http --test k8s_manifest_lint
 ```
 
 Supply-chain signing, SBOMs, and provenance are tracked in #46. The readiness
 report is the release-candidate summary; the command logs and external evidence
 files are the supporting detail.
+
+When collecting Terraform plan/apply evidence with secret-bearing variables,
+never use a single-line `.tfvars.json` file and never paste raw Terraform failure
+output into issue comments or release artifacts. Terraform diagnostics can echo
+variable-file source context, including neighboring sensitive values. Use
+line-isolated HCL tfvars, keep raw logs in the approved secret-handling store,
+and publish only output produced through:
+
+```bash
+python3 scripts/terraform_plan_redacted.py -- \
+  terraform -chdir=deploy/terraform/kubernetes plan \
+  -var-file=/path/to/line-isolated-sensitive.auto.tfvars
+```

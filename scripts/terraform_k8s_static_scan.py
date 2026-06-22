@@ -12,6 +12,7 @@ REPO = Path(__file__).resolve().parents[1]
 MAIN_TF = REPO / "deploy" / "terraform" / "kubernetes" / "main.tf"
 VARIABLES_TF = REPO / "deploy" / "terraform" / "kubernetes" / "variables.tf"
 VERSIONS_TF = REPO / "deploy" / "terraform" / "kubernetes" / "versions.tf"
+TERRAFORM_PLAN_REDACTED = REPO / "scripts" / "terraform_plan_redacted.py"
 
 
 def require(text: str, needle: str, label: str, findings: list[str]) -> None:
@@ -23,6 +24,7 @@ def main() -> int:
     main_tf = MAIN_TF.read_text(encoding="utf-8")
     variables_tf = VARIABLES_TF.read_text(encoding="utf-8")
     versions_tf = VERSIONS_TF.read_text(encoding="utf-8")
+    terraform_plan_redacted = TERRAFORM_PLAN_REDACTED.read_text(encoding="utf-8")
     findings: list[str] = []
 
     require(versions_tf, 'provider "kubernetes"', "explicit Kubernetes provider block", findings)
@@ -44,6 +46,18 @@ def main() -> int:
     require(main_tf, '"redis_url"                = var.sts_redis_url', "Secret-backed Redis URL", findings)
     require(variables_tf, "allowed_actors", "target-policy actor binding validation", findings)
     require(variables_tf, "allowed_clients", "target-policy client binding validation", findings)
+    require(
+        terraform_plan_redacted,
+        "obo_sts_private_key_json",
+        "Terraform plan redaction for STS private key tfvar",
+        findings,
+    )
+    require(
+        terraform_plan_redacted,
+        "sts_redis_tls_client_key_pem",
+        "Terraform plan redaction for Redis client key tfvar",
+        findings,
+    )
     if "STS_REDIS_URL" in main_tf and "secret_key_ref" not in main_tf:
         findings.append("STS_REDIS_URL must be sourced from a Secret key ref")
 
