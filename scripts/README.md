@@ -47,6 +47,17 @@ assertions, client assertions, or DPoP proofs. It calls a running Mint STS with
 `curl`, stores raw responses only in a `0700` temporary directory, and prints
 status codes, decoded claim summaries, and SHA-256 prefixes.
 
+The normal security audit loop runs the harness self-test without tenant
+credentials:
+
+```bash
+MINT_STS_LIVE_SELF_TEST=true ./scripts/real_okta_curl_e2e.sh
+```
+
+That self-test proves the release harness fails closed if a fresh minted token
+introspects inactive before revocation or remains active after revocation. It
+does not replace a real tenant run.
+
 Required release-evidence inputs:
 
 ```bash

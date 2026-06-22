@@ -213,6 +213,10 @@ def run_once(args: argparse.Namespace) -> bool:
         ("architecture-boundaries", ["scripts/check_architecture_boundaries.py"]),
         ("rfc8693-matrix", ["python3", "scripts/check_rfc8693_matrix.py"]),
         ("docker-profiles", ["python3", "scripts/check_docker_profiles.py"]),
+        (
+            "real-okta-harness-self-test",
+            ["env", "MINT_STS_LIVE_SELF_TEST=true", "scripts/real_okta_curl_e2e.sh"],
+        ),
     ]
 
     for label, command in required_commands:

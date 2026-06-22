@@ -383,6 +383,36 @@ skip_or_fail() {
   fi
 }
 
+run_self_test() {
+  local test_dir
+  test_dir="$(mktemp -d "${TMPDIR:-/tmp}/mint-sts-real-okta-self-test.XXXXXX")"
+  trap 'rm -rf "$test_dir"' RETURN
+
+  printf '{"active":true,"iss":"https://sts.example","aud":"api://orders","scope":"orders.read","client_id":"chat-mcp","act":{"sub":"chat-mcp"}}\n' \
+    >"$test_dir/active.json"
+  printf '{"active":false}\n' >"$test_dir/inactive.json"
+
+  assert_introspection_active "self_test_before_revoke" "$test_dir/active.json" "true"
+  assert_introspection_active "self_test_after_revoke" "$test_dir/inactive.json" "false"
+
+  if assert_introspection_active "self_test_must_fail_inactive_before_revoke" "$test_dir/inactive.json" "true" >/dev/null 2>&1; then
+    echo "self_test_result=fail reason=inactive_before_revoke_was_accepted" >&2
+    return 1
+  fi
+  if assert_introspection_active "self_test_must_fail_active_after_revoke" "$test_dir/active.json" "false" >/dev/null 2>&1; then
+    echo "self_test_result=fail reason=active_after_revoke_was_accepted" >&2
+    return 1
+  fi
+
+  echo "self_test_result=pass"
+}
+
+if [[ "${MINT_STS_LIVE_SELF_TEST:-false}" == "true" ]]; then
+  need python3
+  run_self_test
+  exit 0
+fi
+
 need curl
 need python3
 
