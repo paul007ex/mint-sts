@@ -143,6 +143,28 @@ PY
   chmod 600 "$header_file"
 }
 
+normalize_compact_file() {
+  local label="$1"
+  local input_file="$2"
+  local output_file="$3"
+  python3 - "$label" "$input_file" "$output_file" <<'PY'
+import sys
+from pathlib import Path
+
+label, input_file, output_file = sys.argv[1:4]
+raw = Path(input_file).read_text(encoding="utf-8")
+value = raw.strip()
+if not value:
+    raise SystemExit(f"{label}: input file is empty after trimming surrounding whitespace")
+if any(ch.isspace() for ch in value):
+    raise SystemExit(f"{label}: compact JWT/proof contains embedded whitespace")
+Path(output_file).write_text(value, encoding="utf-8")
+Path(output_file).chmod(0o600)
+if raw != value:
+    print(f"{label}_input_normalized=true")
+PY
+}
+
 summarize_introspection() {
   local label="$1"
   local response_file="$2"
@@ -355,7 +377,7 @@ build_exchange_args() {
   local client_assertion_file="${3:-}"
   exchange_args=(
     --data-urlencode "grant_type=$TOKEN_EXCHANGE_GRANT_TYPE"
-    --data-urlencode "subject_token@$MINT_STS_LIVE_SUBJECT_TOKEN_FILE"
+    --data-urlencode "subject_token@$subject_token_file"
     --data-urlencode "subject_token_type=$subject_token_type"
     --data-urlencode "requested_token_type=$requested_token_type"
     --data-urlencode "audience=$audience"
@@ -387,6 +409,22 @@ run_self_test() {
   local test_dir
   test_dir="$(mktemp -d "${TMPDIR:-/tmp}/mint-sts-real-okta-self-test.XXXXXX")"
   trap 'rm -rf "$test_dir"' RETURN
+
+  printf '  header.payload.signature\n\n' >"$test_dir/compact-with-newline.jwt"
+  normalize_compact_file "self_test_compact" \
+    "$test_dir/compact-with-newline.jwt" \
+    "$test_dir/compact-normalized.jwt"
+  if [[ "$(cat "$test_dir/compact-normalized.jwt")" != "header.payload.signature" ]]; then
+    echo "self_test_result=fail reason=compact_normalization_failed" >&2
+    return 1
+  fi
+  printf 'header.payload\n.signature\n' >"$test_dir/compact-embedded-newline.jwt"
+  if normalize_compact_file "self_test_embedded" \
+      "$test_dir/compact-embedded-newline.jwt" \
+      "$test_dir/compact-embedded-normalized.jwt" >/dev/null 2>&1; then
+    echo "self_test_result=fail reason=embedded_whitespace_was_accepted" >&2
+    return 1
+  fi
 
   printf '{"active":true,"iss":"https://sts.example","aud":"api://orders","scope":"orders.read","client_id":"chat-mcp","act":{"sub":"chat-mcp"}}\n' \
     >"$test_dir/active.json"
@@ -440,6 +478,9 @@ else
 fi
 mkdir -p "$workdir"
 chmod 700 "$workdir"
+compact_dir="$workdir/compact-inputs"
+mkdir -p "$compact_dir"
+chmod 700 "$compact_dir"
 
 cleanup() {
   if [[ "${MINT_STS_LIVE_KEEP_WORKDIR:-false}" != "true" && "$created_workdir" == "true" ]]; then
@@ -448,8 +489,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-subject_hash="$(sha256_prefix <"$MINT_STS_LIVE_SUBJECT_TOKEN_FILE")"
-actor_hash="$(sha256_prefix <"$MINT_STS_LIVE_ACTOR_TOKEN_FILE")"
+subject_token_file="$compact_dir/subject-token.jwt"
+actor_token_file="$compact_dir/actor-token.jwt"
+normalize_compact_file "subject_token" "$MINT_STS_LIVE_SUBJECT_TOKEN_FILE" "$subject_token_file"
+normalize_compact_file "actor_token" "$MINT_STS_LIVE_ACTOR_TOKEN_FILE" "$actor_token_file"
+subject_hash="$(sha256_prefix <"$subject_token_file")"
+actor_hash="$(sha256_prefix <"$actor_token_file")"
 
 echo "real_okta_curl_e2e=starting"
 echo "sts_base_url=$sts_base_url"
@@ -467,13 +512,19 @@ check_get_json "jwks" "$jwks_endpoint" "$workdir/jwks.json"
 
 if [[ -n "${MINT_STS_LIVE_CLIENT_ASSERTION_FILE:-}" ]]; then
   require_file MINT_STS_LIVE_CLIENT_ASSERTION_FILE
-  echo "client_assertion_sha256_prefix=$(sha256_prefix <"$MINT_STS_LIVE_CLIENT_ASSERTION_FILE")"
+  client_assertion_file="$compact_dir/client-token.jwt"
+  normalize_compact_file "client_assertion" \
+    "$MINT_STS_LIVE_CLIENT_ASSERTION_FILE" \
+    "$client_assertion_file"
+  echo "client_assertion_sha256_prefix=$(sha256_prefix <"$client_assertion_file")"
+else
+  client_assertion_file=""
 fi
 
 build_exchange_args \
-  "$MINT_STS_LIVE_ACTOR_TOKEN_FILE" \
+  "$actor_token_file" \
   "$MINT_STS_LIVE_AUDIENCE" \
-  "${MINT_STS_LIVE_CLIENT_ASSERTION_FILE:-}"
+  "$client_assertion_file"
 bearer_args=("${exchange_args[@]}")
 bearer_response="$workdir/bearer-response.json"
 curl_exchange "bearer_exchange" "$bearer_response" "${bearer_args[@]}"
@@ -484,12 +535,16 @@ chmod 600 "$bearer_token_file"
 
 if [[ -n "${MINT_STS_LIVE_INTROSPECT_CLIENT_ASSERTION_FILE:-}" ]]; then
   require_file MINT_STS_LIVE_INTROSPECT_CLIENT_ASSERTION_FILE
+  introspect_client_assertion_file="$compact_dir/client-introspect.jwt"
+  normalize_compact_file "introspect_client_assertion" \
+    "$MINT_STS_LIVE_INTROSPECT_CLIENT_ASSERTION_FILE" \
+    "$introspect_client_assertion_file"
   introspect_response="$workdir/introspect-response.json"
   post_lifecycle \
     "introspection_before_revoke" \
     "$introspection_endpoint" \
     "$bearer_token_file" \
-    "$MINT_STS_LIVE_INTROSPECT_CLIENT_ASSERTION_FILE" \
+    "$introspect_client_assertion_file" \
     "$introspect_response"
   assert_introspection_active "introspection_before_revoke" "$introspect_response" "true"
   summarize_introspection "introspection_before_revoke" "$introspect_response"
@@ -500,19 +555,27 @@ fi
 if [[ -n "${MINT_STS_LIVE_REVOKE_CLIENT_ASSERTION_FILE:-}" && -n "${MINT_STS_LIVE_INTROSPECT_AFTER_REVOKE_CLIENT_ASSERTION_FILE:-}" ]]; then
   require_file MINT_STS_LIVE_REVOKE_CLIENT_ASSERTION_FILE
   require_file MINT_STS_LIVE_INTROSPECT_AFTER_REVOKE_CLIENT_ASSERTION_FILE
+  revoke_client_assertion_file="$compact_dir/client-revoke.jwt"
+  introspect_after_revoke_client_assertion_file="$compact_dir/client-introspect-after-revoke.jwt"
+  normalize_compact_file "revoke_client_assertion" \
+    "$MINT_STS_LIVE_REVOKE_CLIENT_ASSERTION_FILE" \
+    "$revoke_client_assertion_file"
+  normalize_compact_file "introspect_after_revoke_client_assertion" \
+    "$MINT_STS_LIVE_INTROSPECT_AFTER_REVOKE_CLIENT_ASSERTION_FILE" \
+    "$introspect_after_revoke_client_assertion_file"
   revoke_response="$workdir/revoke-response.json"
   post_lifecycle \
     "revocation" \
     "$revocation_endpoint" \
     "$bearer_token_file" \
-    "$MINT_STS_LIVE_REVOKE_CLIENT_ASSERTION_FILE" \
+    "$revoke_client_assertion_file" \
     "$revoke_response"
   after_revoke_response="$workdir/introspect-after-revoke-response.json"
   post_lifecycle \
     "introspection_after_revoke" \
     "$introspection_endpoint" \
     "$bearer_token_file" \
-    "$MINT_STS_LIVE_INTROSPECT_AFTER_REVOKE_CLIENT_ASSERTION_FILE" \
+    "$introspect_after_revoke_client_assertion_file" \
     "$after_revoke_response"
   assert_introspection_active "introspection_after_revoke" "$after_revoke_response" "false"
   summarize_introspection "introspection_after_revoke" "$after_revoke_response"
@@ -527,15 +590,29 @@ dpop_response="$workdir/dpop-response.json"
 if [[ -n "${MINT_STS_LIVE_DPOP_PROOF_FILE:-}" ]]; then
   require_file MINT_STS_LIVE_DPOP_ACTOR_TOKEN_FILE
   require_file MINT_STS_LIVE_DPOP_PROOF_FILE
-  build_exchange_args \
+  dpop_actor_token_file="$compact_dir/actor-dpop.jwt"
+  dpop_proof_file="$compact_dir/dpop-proof.jwt"
+  normalize_compact_file "dpop_actor_token" \
     "$MINT_STS_LIVE_DPOP_ACTOR_TOKEN_FILE" \
+    "$dpop_actor_token_file"
+  normalize_compact_file "dpop_proof" "$MINT_STS_LIVE_DPOP_PROOF_FILE" "$dpop_proof_file"
+  if [[ -n "${MINT_STS_LIVE_DPOP_CLIENT_ASSERTION_FILE:-}" ]]; then
+    dpop_client_assertion_file="$compact_dir/client-dpop.jwt"
+    normalize_compact_file "dpop_client_assertion" \
+      "$MINT_STS_LIVE_DPOP_CLIENT_ASSERTION_FILE" \
+      "$dpop_client_assertion_file"
+  else
+    dpop_client_assertion_file="$client_assertion_file"
+  fi
+  build_exchange_args \
+    "$dpop_actor_token_file" \
     "$MINT_STS_LIVE_AUDIENCE" \
-    "${MINT_STS_LIVE_DPOP_CLIENT_ASSERTION_FILE:-${MINT_STS_LIVE_CLIENT_ASSERTION_FILE:-}}"
+    "$dpop_client_assertion_file"
   dpop_args=("${exchange_args[@]}")
   dpop_header_file="$workdir/dpop-header.txt"
-  write_dpop_header_file "$MINT_STS_LIVE_DPOP_PROOF_FILE" "$dpop_header_file"
-  echo "dpop_proof_sha256_prefix=$(sha256_prefix <"$MINT_STS_LIVE_DPOP_PROOF_FILE")"
-  echo "dpop_actor_token_sha256_prefix=$(sha256_prefix <"$MINT_STS_LIVE_DPOP_ACTOR_TOKEN_FILE")"
+  write_dpop_header_file "$dpop_proof_file" "$dpop_header_file"
+  echo "dpop_proof_sha256_prefix=$(sha256_prefix <"$dpop_proof_file")"
+  echo "dpop_actor_token_sha256_prefix=$(sha256_prefix <"$dpop_actor_token_file")"
   echo "dpop_proof_contract=htm_POST_htu_token_endpoint_fresh_jti_public_jwk"
   curl_exchange "dpop_exchange" "$dpop_response" \
     -H "@$dpop_header_file" \
@@ -544,10 +621,22 @@ if [[ -n "${MINT_STS_LIVE_DPOP_PROOF_FILE:-}" ]]; then
 
   if [[ -n "${MINT_STS_LIVE_DPOP_REPLAY_ACTOR_TOKEN_FILE:-}" ]]; then
     require_file MINT_STS_LIVE_DPOP_REPLAY_ACTOR_TOKEN_FILE
-    build_exchange_args \
+    dpop_replay_actor_token_file="$compact_dir/actor-dpop-replay.jwt"
+    normalize_compact_file "dpop_replay_actor_token" \
       "$MINT_STS_LIVE_DPOP_REPLAY_ACTOR_TOKEN_FILE" \
+      "$dpop_replay_actor_token_file"
+    if [[ -n "${MINT_STS_LIVE_DPOP_REPLAY_CLIENT_ASSERTION_FILE:-}" ]]; then
+      dpop_replay_client_assertion_file="$compact_dir/client-dpop-replay.jwt"
+      normalize_compact_file "dpop_replay_client_assertion" \
+        "$MINT_STS_LIVE_DPOP_REPLAY_CLIENT_ASSERTION_FILE" \
+        "$dpop_replay_client_assertion_file"
+    else
+      dpop_replay_client_assertion_file="$client_assertion_file"
+    fi
+    build_exchange_args \
+      "$dpop_replay_actor_token_file" \
       "$MINT_STS_LIVE_AUDIENCE" \
-      "${MINT_STS_LIVE_DPOP_REPLAY_CLIENT_ASSERTION_FILE:-${MINT_STS_LIVE_CLIENT_ASSERTION_FILE:-}}"
+      "$dpop_replay_client_assertion_file"
     dpop_replay_args=("${exchange_args[@]}")
     curl_expect_oauth_error "dpop_proof_replay" "invalid_dpop_proof" "$workdir/dpop-replay-response.json" \
       -H "@$dpop_header_file" \
@@ -559,13 +648,29 @@ if [[ -n "${MINT_STS_LIVE_DPOP_PROOF_FILE:-}" ]]; then
   if [[ -n "${MINT_STS_LIVE_DPOP_MISMATCH_PROOF_FILE:-}" && -n "${MINT_STS_LIVE_DPOP_MISMATCH_ACTOR_TOKEN_FILE:-}" ]]; then
     require_file MINT_STS_LIVE_DPOP_MISMATCH_PROOF_FILE
     require_file MINT_STS_LIVE_DPOP_MISMATCH_ACTOR_TOKEN_FILE
-    build_exchange_args \
+    dpop_mismatch_actor_token_file="$compact_dir/actor-dpop-mismatch.jwt"
+    dpop_mismatch_proof_file="$compact_dir/dpop-wrong-htu.jwt"
+    normalize_compact_file "dpop_mismatch_actor_token" \
       "$MINT_STS_LIVE_DPOP_MISMATCH_ACTOR_TOKEN_FILE" \
+      "$dpop_mismatch_actor_token_file"
+    normalize_compact_file "dpop_mismatch_proof" \
+      "$MINT_STS_LIVE_DPOP_MISMATCH_PROOF_FILE" \
+      "$dpop_mismatch_proof_file"
+    if [[ -n "${MINT_STS_LIVE_DPOP_MISMATCH_CLIENT_ASSERTION_FILE:-}" ]]; then
+      dpop_mismatch_client_assertion_file="$compact_dir/client-dpop-mismatch.jwt"
+      normalize_compact_file "dpop_mismatch_client_assertion" \
+        "$MINT_STS_LIVE_DPOP_MISMATCH_CLIENT_ASSERTION_FILE" \
+        "$dpop_mismatch_client_assertion_file"
+    else
+      dpop_mismatch_client_assertion_file="$client_assertion_file"
+    fi
+    build_exchange_args \
+      "$dpop_mismatch_actor_token_file" \
       "$MINT_STS_LIVE_AUDIENCE" \
-      "${MINT_STS_LIVE_DPOP_MISMATCH_CLIENT_ASSERTION_FILE:-${MINT_STS_LIVE_CLIENT_ASSERTION_FILE:-}}"
+      "$dpop_mismatch_client_assertion_file"
     dpop_mismatch_args=("${exchange_args[@]}")
     dpop_mismatch_header_file="$workdir/dpop-mismatch-header.txt"
-    write_dpop_header_file "$MINT_STS_LIVE_DPOP_MISMATCH_PROOF_FILE" "$dpop_mismatch_header_file"
+    write_dpop_header_file "$dpop_mismatch_proof_file" "$dpop_mismatch_header_file"
     curl_expect_oauth_error "dpop_proof_mismatch" "invalid_dpop_proof" "$workdir/dpop-mismatch-response.json" \
       -H "@$dpop_mismatch_header_file" \
       "${dpop_mismatch_args[@]}"
@@ -582,10 +687,22 @@ fi
 
 if [[ -n "${MINT_STS_LIVE_INVALID_TARGET_AUDIENCE:-}" && -n "${MINT_STS_LIVE_INVALID_TARGET_ACTOR_TOKEN_FILE:-}" ]]; then
   require_file MINT_STS_LIVE_INVALID_TARGET_ACTOR_TOKEN_FILE
-  build_exchange_args \
+  invalid_target_actor_token_file="$compact_dir/actor-invalid-target.jwt"
+  normalize_compact_file "invalid_target_actor_token" \
     "$MINT_STS_LIVE_INVALID_TARGET_ACTOR_TOKEN_FILE" \
+    "$invalid_target_actor_token_file"
+  if [[ -n "${MINT_STS_LIVE_INVALID_TARGET_CLIENT_ASSERTION_FILE:-}" ]]; then
+    invalid_target_client_assertion_file="$compact_dir/client-invalid-target.jwt"
+    normalize_compact_file "invalid_target_client_assertion" \
+      "$MINT_STS_LIVE_INVALID_TARGET_CLIENT_ASSERTION_FILE" \
+      "$invalid_target_client_assertion_file"
+  else
+    invalid_target_client_assertion_file="$client_assertion_file"
+  fi
+  build_exchange_args \
+    "$invalid_target_actor_token_file" \
     "$MINT_STS_LIVE_INVALID_TARGET_AUDIENCE" \
-    "${MINT_STS_LIVE_INVALID_TARGET_CLIENT_ASSERTION_FILE:-${MINT_STS_LIVE_CLIENT_ASSERTION_FILE:-}}"
+    "$invalid_target_client_assertion_file"
   invalid_target_args=("${exchange_args[@]}")
   curl_expect_oauth_error "invalid_target" "invalid_target" "$workdir/invalid-target-response.json" "${invalid_target_args[@]}"
 else

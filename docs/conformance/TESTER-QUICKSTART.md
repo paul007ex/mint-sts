@@ -85,6 +85,12 @@ export ACTOR_TOKEN_FILE=".local/tokens/actor-token.jwt"
 export CLIENT_ASSERTION_FILE=".local/tokens/client-assertion.jwt"
 ```
 
+Each file-backed compact JWT must contain one token. The checked-in live harness
+normalizes surrounding whitespace into private temporary files before submission
+and rejects embedded whitespace. If you run the manual curl commands directly,
+make sure `sub_tok_hash` in the actor token was computed over the exact compact
+subject-token bytes sent in `subject_token@$SUBJECT_TOKEN_FILE`.
+
 The positive delegation path uses:
 
 - `subject_token`: the user or workload token accepted by the configured IdP.

@@ -150,7 +150,7 @@ Fresh actor assertions use:
 | `kid` | Actor signing key id present in `ACTOR_JWKS_FILE`; default is `<actor-id>-key-1`. |
 | `iat` / `nbf` / `exp` | Short lifetime; helper default is 300 seconds and max is 600 seconds. |
 | `jti` | Fresh random value per assertion. |
-| `sub_tok_hash` | `base64url(SHA-256(subject_token))`. |
+| `sub_tok_hash` | `base64url(SHA-256(subject_token))` over the exact compact subject-token bytes submitted to STS. |
 
 Fresh client assertions use:
 
@@ -205,6 +205,13 @@ export MINT_STS_LIVE_SUBJECT_TOKEN_FILE="$PWD/.secrets/okta-subject.jwt"
 Release evidence must use a real authenticated subject token. Deterministic
 fixtures are valid for unit and contract tests only.
 
+When using curl file fields such as
+`--data-urlencode "subject_token@$MINT_STS_LIVE_SUBJECT_TOKEN_FILE"`, the file
+must contain one compact token. The checked-in live harness copies compact
+JWT/proof inputs into private normalized files before submission, strips
+surrounding whitespace such as a final newline, rejects embedded whitespace, and
+prints hashes from the exact submitted bytes.
+
 ## Leg 2: Actor Calls Mint STS
 
 ```mermaid
@@ -225,7 +232,7 @@ OAuth client authentication. When actor subject binding is enabled, the actor
 assertion includes:
 
 ```text
-sub_tok_hash = base64url(SHA-256(subject_token))
+sub_tok_hash = base64url(SHA-256(exact_compact_subject_token_submitted_to_sts))
 ```
 
 The request shape is:

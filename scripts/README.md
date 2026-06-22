@@ -79,6 +79,11 @@ prints only safe metadata and SHA-256 prefixes. It does not generate or refresh
 the Okta subject token. The actor/client signing key must match the JWKS files
 configured in `ACTOR_JWKS_FILE` and `CLIENT_JWKS_FILE`.
 
+The live harness normalizes file-backed compact JWT/proof inputs into its
+private work directory before calling curl. Surrounding whitespace such as a
+final newline is stripped; embedded whitespace is rejected. The printed
+SHA-256 prefixes are computed from the exact normalized bytes submitted to STS.
+
 Required release-evidence inputs:
 
 ```bash
