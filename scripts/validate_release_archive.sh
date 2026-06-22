@@ -1,19 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -lt 1 || $# -gt 2 ]]; then
-  echo "usage: $0 <archive.tar.gz> [--include-license]" >&2
+if [[ $# -ne 1 ]]; then
+  echo "usage: $0 <archive.tar.gz>" >&2
   exit 2
 fi
 
 archive="$1"
-include_license=false
-if [[ "${2:-}" == "--include-license" ]]; then
-  include_license=true
-elif [[ -n "${2:-}" ]]; then
-  echo "unknown option: ${2}" >&2
-  exit 2
-fi
 
 if [[ ! -f "$archive" ]]; then
   echo "archive not found: $archive" >&2
@@ -31,15 +24,10 @@ tar -tzf "$archive" | sed 's#/$##' | sort >"$tmp_dir/actual"
 cat >"$tmp_dir/expected" <<EOF
 $expected_dir
 $expected_dir/INSTALL.md
+$expected_dir/LICENSE
 $expected_dir/README.md
 $expected_dir/mint-sts-cli
 EOF
-
-if "$include_license"; then
-  printf '%s\n' "$expected_dir/LICENSE" >>"$tmp_dir/expected"
-fi
-
-sort -o "$tmp_dir/expected" "$tmp_dir/expected"
 
 if ! diff -u "$tmp_dir/expected" "$tmp_dir/actual"; then
   echo "release archive contents do not match expected layout" >&2
@@ -61,7 +49,7 @@ if [[ ! -s "$extract_dir/$expected_dir/INSTALL.md" ]]; then
   exit 1
 fi
 
-if "$include_license" && [[ ! -s "$extract_dir/$expected_dir/LICENSE" ]]; then
+if [[ ! -s "$extract_dir/$expected_dir/LICENSE" ]]; then
   echo "LICENSE missing or empty in archive" >&2
   exit 1
 fi

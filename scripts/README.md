@@ -28,9 +28,10 @@ ignored `archive/old-state/`, not in this active directory.
 ## CLI Archive Packaging
 
 `package_release.sh` builds the host `mint-sts-cli` archive with
-`cargo build --locked --release`. The archive name uses the current Rust host
-triple. If `TARGET_TRIPLE` is set to a different value, the script fails instead
-of producing an archive label that does not match the compiled binary.
+`cargo build --locked --release`. The archive contains only the binary,
+`README.md`, `INSTALL.md`, and `LICENSE`. The archive name uses the current Rust
+host triple. If `TARGET_TRIPLE` is set to a different value, the script fails
+instead of producing an archive label that does not match the compiled binary.
 
 The script runs `mint-sts-cli --help` and `mint-sts-cli smoke` before packaging.
 `smoke` requires runtime configuration such as `IDP_JWKS_FILE`; without that

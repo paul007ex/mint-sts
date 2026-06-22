@@ -61,12 +61,12 @@ TEST_SOURCE_MAX_LINES = 4_000
 SOURCE_LINE_LIMITS = {
     "crates/sts-http/src/exchange.rs": (
         240,
-        "#237: transport-neutral sts-exchange extraction must shrink this file",
+        "#237: sts-http token route remains runtime side-effect glue after sts-exchange extraction",
     ),
 }
 
 ACCEPTED_ARCHITECTURE_DEBT = {
-    "#237": "sts-http still owns RFC 8693 exchange orchestration until sts-exchange extraction",
+    "#237": "sts-http still owns verifier/replay/DPoP/signing side-effect orchestration",
 }
 
 

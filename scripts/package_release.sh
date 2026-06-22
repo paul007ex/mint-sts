@@ -87,11 +87,7 @@ archive="$dist_dir/$archive_base.tar.gz"
 rm -f "$archive"
 tar -C "$dist_dir" -czf "$archive" "$archive_base"
 
-if [[ -f LICENSE ]]; then
-  scripts/validate_release_archive.sh "$archive" --include-license
-else
-  scripts/validate_release_archive.sh "$archive"
-fi
+scripts/validate_release_archive.sh "$archive"
 
 sbom="$dist_dir/$archive_base.spdx.json"
 python3 scripts/generate_release_sbom.py --archive "$archive" --output "$sbom" >/tmp/mint-sts-cli-package-sbom.log
