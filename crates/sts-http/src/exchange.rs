@@ -75,8 +75,8 @@ async fn token_inner(
     let request = form.into_exchange_request();
     let planner = state.exchange_planner().map_err(HttpError::from)?;
     planner.validate_request(&request).map_err(HttpError::from)?;
-    let target = planner.resolve_target(&request).map_err(HttpError::from)?;
-    audit_context.target = Some(target.clone());
+    let target_for_audit = planner.resolve_target(&request).map_err(HttpError::from)?;
+    audit_context.target = Some(target_for_audit.clone());
     let mode = planner.effective_mode(&request, empty_actor_token_supplied);
     audit_context.mode = mode.label();
     let client_claims = authenticate_client_if_present(&state, &request, mode)?;
@@ -85,25 +85,26 @@ async fn token_inner(
 
     let verified_subject = verify_subject_exchange(&state, &request.subject_token)?;
 
-    let scope = planner
-        .resolve_scope(
+    let plan = planner
+        .plan(
             &request,
             SubjectScope {
                 scope: verified_subject.claims.scope.as_deref(),
                 scp: verified_subject.claims.scp.as_ref(),
             },
-            &target,
+            empty_actor_token_supplied,
         )
         .map_err(HttpError::from)?;
-    let signing_decision = planner.signing_decision(&target).map_err(HttpError::from)?;
-    audit_context.scope = Some(scope.clone());
+    debug_assert_eq!(plan.mode, mode);
+    debug_assert_eq!(plan.target, target_for_audit);
+    audit_context.scope = Some(plan.scope.clone());
     audit_context.subject_sub = Some(verified_subject.sub.clone());
     let exchange = VerifiedExchange {
         subject_claims: verified_subject.claims,
         subject_sub: verified_subject.sub,
-        target,
-        scope,
-        signing_decision,
+        target: plan.target,
+        scope: plan.scope,
+        signing_decision: plan.signing_decision,
         client_claims,
         dpop_binding,
     };
