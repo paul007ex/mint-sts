@@ -164,8 +164,12 @@ impl ExchangePlannerBuilder {
         self
     }
 
-    pub fn pqc_preferred_algs(mut self, value: impl IntoIterator<Item = String>) -> Self {
-        self.pqc_preferred_algs = Some(value.into_iter().collect());
+    pub fn pqc_preferred_algs<I, S>(mut self, value: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.pqc_preferred_algs = Some(value.into_iter().map(Into::into).collect());
         self
     }
 

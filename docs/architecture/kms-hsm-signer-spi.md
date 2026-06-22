@@ -1,8 +1,9 @@
 # KMS/HSM Signer SPI
 
-This page supports issue #43. The current implementation includes the JOSE-level
-external signer trait boundary. Runtime AWS KMS, Google Cloud KMS, and
-PKCS#11/HSM providers remain future provider implementations.
+This page supports the signer-provider and key-custody architecture work tracked
+by issue #222 and release-evidence issue #250. The current implementation
+includes JOSE-level external signer trait boundaries. Runtime AWS KMS, Google
+Cloud KMS, and PKCS#11/HSM providers remain future provider implementations.
 
 ## Current Boundary
 
@@ -24,10 +25,10 @@ providers. External providers do not move key custody into `sts-http`, and
 provider selection must not silently fall back to the file signer when provider
 calls fail.
 
-## Implemented Provider Boundary
+## Implemented Trait Boundary
 
-`sts-jose` includes external provider boundaries that keep JOSE serialization in
-Rust but delegate the private signing operation:
+`sts-jose` includes external provider traits that keep JOSE serialization in Rust
+but delegate the private signing operation:
 
 - `alg`: initially `RS256`;
 - `kid`: configured expected key ID;
@@ -37,8 +38,9 @@ Rust but delegate the private signing operation:
 - `verify_claims`: verifies the compact JWS against `public_jwks()` just like local
   signers.
 
-Unit tests exercise this boundary with in-process test fixtures. Those fixtures
-are not runtime signing providers and are not deployable custody options.
+Unit tests exercise this boundary with in-process fixture providers. Those
+fixtures are not runtime signing providers and are not deployable custody
+options.
 
 ## Provider Examples To Evaluate
 
@@ -63,9 +65,9 @@ Provider credentials should come from the cloud runtime identity or a mounted
 credential file managed by the deployment, never from command-line arguments or
 issue evidence.
 
-Only `file` is implemented today. `aws-kms`, `gcp-kms`, and `pkcs11` must fail
-closed until their providers are implemented and tested against the selected
-algorithm family.
+Only `file` is implemented as a runtime provider today. `aws-kms`, `gcp-kms`,
+and `pkcs11` must fail closed until their providers are implemented and tested
+against the selected algorithm family.
 
 ## Implemented Tests
 

@@ -266,6 +266,62 @@ fn configured_exchange_mode_maps_runtime_config_values() {
     );
 }
 
+#[test]
+fn exchange_planner_builder_accepts_string_like_algorithm_inputs() {
+    let planner_result = ExchangePlanner::builder()
+        .max_token_len(128)
+        .token_exchange_mode(ConfiguredExchangeMode::Both)
+        .target_policy(target_policy())
+        .signer_alg("ML-DSA-65")
+        .pqc_preferred(true)
+        .pqc_preferred_algs(["ML-DSA-65", "ML-DSA-87"])
+        .allow_non_pqc(false)
+        .subject_scope_bound_required(true)
+        .build();
+    assert!(planner_result.is_ok(), "complete explicit config should build");
+    let Ok(planner) = planner_result else {
+        return;
+    };
+
+    let plan_result = planner.plan(
+        &valid_request(),
+        SubjectScope { scope: Some("read write"), scp: None },
+        false,
+    );
+    assert!(plan_result.is_ok(), "valid request should plan: {plan_result:?}");
+    let Ok(plan) = plan_result else {
+        return;
+    };
+    assert_eq!(plan.mode, EffectiveExchangeMode::Delegation);
+    assert_eq!(plan.target, "api://target");
+    assert_eq!(plan.scope, "read");
+    assert_eq!(
+        plan.signing_decision,
+        SigningDecision {
+            alg: "ML-DSA-65".to_string(),
+            pqc_fallback: false,
+            pqc_fallback_reason: None,
+        }
+    );
+}
+
+#[test]
+fn exchange_planner_builder_requires_explicit_security_knobs() {
+    let error = ExchangePlanner::builder()
+        .max_token_len(128)
+        .token_exchange_mode(ConfiguredExchangeMode::Both)
+        .target_policy(target_policy())
+        .signer_alg("RS256")
+        .pqc_preferred(false)
+        .pqc_preferred_algs(["ML-DSA-65"])
+        .allow_non_pqc(true)
+        .build()
+        .expect_err("missing subject-scope policy must fail closed");
+
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidTarget);
+    assert_eq!(error.description(), "subject_scope_bound_required is required");
+}
+
 // #179: RFC 8693 §4.3 / RFC 9068 §2.2 — the minted client_id names the OAuth
 // client that requested the token. When a distinct client authenticated via
 // client_assertion, the minted client_id is that client (NOT the actor); the
@@ -752,7 +808,7 @@ fn exchange_planner_rejects_empty_target_policy() {
         .target_policy(TargetPolicy::empty())
         .signer_alg("RS256")
         .pqc_preferred(false)
-        .pqc_preferred_algs(Vec::new())
+        .pqc_preferred_algs(Vec::<String>::new())
         .allow_non_pqc(true)
         .subject_scope_bound_required(true)
         .build()
@@ -769,7 +825,7 @@ fn exchange_planner_builds_transport_neutral_exchange_plan() {
         .target_policy(target_policy())
         .signer_alg("RS256")
         .pqc_preferred(false)
-        .pqc_preferred_algs(Vec::new())
+        .pqc_preferred_algs(Vec::<String>::new())
         .allow_non_pqc(true)
         .subject_scope_bound_required(true)
         .build();
