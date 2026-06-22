@@ -10,14 +10,14 @@ authentication when configured.
 
 ## Contents
 
-- [Prerequisites](#prerequisites)
-- [Start The STS](#start-the-sts)
-- [Set Variables](#set-variables)
-- [Positive Delegation Exchange](#positive-delegation-exchange)
-- [Negative RFC 8693 Checks](#negative-rfc-8693-checks)
-- [Optional DPoP-Bound Exchange](#optional-dpop-bound-exchange)
-- [Evidence Rules](#evidence-rules)
-- [Troubleshooting](#troubleshooting)
+1. [Prerequisites](#prerequisites)
+2. [Start The STS](#start-the-sts)
+3. [Set Variables](#set-variables)
+4. [Positive Delegation Exchange](#positive-delegation-exchange)
+5. [Negative RFC 8693 Checks](#negative-rfc-8693-checks)
+6. [Optional DPoP-Bound Exchange](#optional-dpop-bound-exchange)
+7. [Evidence Rules](#evidence-rules)
+8. [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 

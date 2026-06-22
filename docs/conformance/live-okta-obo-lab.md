@@ -12,18 +12,18 @@ this file, logs, issue comments, or evidence artifacts.
 
 ## Contents
 
-- [Protocol Map](#protocol-map)
-- [Real Python DPoP Swimlane](#real-python-dpop-swimlane)
-- [Generate Fresh Lab Inputs](#generate-fresh-lab-inputs)
-- [Leg 1: User Authenticates To Okta](#leg-1-user-authenticates-to-okta)
-- [Leg 2: Actor Calls Mint STS](#leg-2-actor-calls-mint-sts)
-- [Leg 3: Introspect The Minted Token](#leg-3-introspect-the-minted-token)
-- [Leg 4: Revoke And Recheck](#leg-4-revoke-and-recheck)
-- [Leg 5: Negative Paths](#leg-5-negative-paths)
-- [Leg 6: Optional DPoP-Bound Exchange](#leg-6-optional-dpop-bound-exchange)
-- [Checked-In Harness](#checked-in-harness)
-- [Observed Redacted Evidence](#observed-redacted-evidence)
-- [Evidence Template](#evidence-template)
+1. [Protocol Map](#protocol-map)
+2. [Real Python DPoP Swimlane](#real-python-dpop-swimlane)
+3. [Generate Fresh Lab Inputs](#generate-fresh-lab-inputs)
+4. [Leg 1: User Authenticates To Okta](#leg-1-user-authenticates-to-okta)
+5. [Leg 2: Actor Calls Mint STS](#leg-2-actor-calls-mint-sts)
+6. [Leg 3: Introspect The Minted Token](#leg-3-introspect-the-minted-token)
+7. [Leg 4: Revoke And Recheck](#leg-4-revoke-and-recheck)
+8. [Leg 5: Negative Paths](#leg-5-negative-paths)
+9. [Leg 6: Optional DPoP-Bound Exchange](#leg-6-optional-dpop-bound-exchange)
+10. [Checked-In Harness](#checked-in-harness)
+11. [Observed Redacted Evidence](#observed-redacted-evidence)
+12. [Evidence Template](#evidence-template)
 
 ## Protocol Map
 
@@ -47,22 +47,34 @@ evidence.
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Okta as Okta tenant port 443
+    participant OktaAuth as Okta /authorize port 443
+    participant OktaToken as Okta /token port 443
+    participant OktaJWKS as Okta /keys port 443
     participant Py as Python SDK local process
-    participant STS as Mint STS 127.0.0.1:8888
+    participant STSToken as Mint STS /token 127.0.0.1:8888
+    participant STSJWKS as Mint STS /jwks 127.0.0.1:8888
+    participant STSState as Mint STS replay and revocation state
     participant API as Resource audience api://chat-mcp
 
-    Okta-->>Py: Real subject access token aud api://obo
-    Py->>STS: POST /token RFC 8693 form
-    Note right of Py: subject_token file, actor_token file, optional DPoP proof file
-    STS->>Okta: GET issuer JWKS
-    STS->>STS: Validate issuer, audience, actor, target, scope, replay, DPoP
-    STS-->>Py: STS access token token_type DPoP with cnf.jkt
-    Py-->>API: Authorization would target api://chat-mcp
-    Py->>STS: Replay same DPoP proof
-    STS-->>Py: invalid_dpop_proof
-    Py->>STS: Send proof with wrong htu
-    STS-->>Py: invalid_dpop_proof
+    Py->>OktaAuth: GET /authorize with client_id, audience api://obo, scope, PKCE
+    OktaAuth-->>Py: Authorization code after user authentication
+    Py->>OktaToken: POST /token with authorization_code and code_verifier
+    OktaToken-->>Py: Real subject access token aud api://obo
+    Py->>STSToken: POST /token RFC 8693 form
+    Note over Py,STSToken: subject_token file, actor_token file, audience api://chat-mcp, scope chat.read
+    Py->>STSToken: DPoP proof with htm POST and htu http://127.0.0.1:8888/token
+    STSToken->>OktaJWKS: GET issuer JWKS when verification cache requires refresh
+    OktaJWKS-->>STSToken: Public signing keys
+    STSToken->>STSState: Record actor assertion and DPoP proof replay keys
+    STSToken->>STSToken: Validate issuer, audience, actor, target, scope, signature, DPoP, replay
+    STSToken-->>Py: STS access token token_type DPoP with cnf.jkt
+    Py->>STSJWKS: GET /jwks
+    STSJWKS-->>Py: Mint STS public signing keys
+    Py-->>API: Authorization would target api://chat-mcp with scoped STS token
+    Py->>STSToken: Replay same DPoP proof
+    STSToken-->>Py: 400 invalid_dpop_proof
+    Py->>STSToken: Send proof with wrong htu
+    STSToken-->>Py: 400 invalid_dpop_proof
 ```
 
 Concrete locations from the June 22, 2026 proof:

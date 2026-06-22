@@ -74,12 +74,13 @@ sequenceDiagram
     participant STS as Security Token Service / Mint STS
     participant RS as Resource Server / API or MCP backend
 
-    RO->>AS: Authenticate and authorize client
-    AS-->>RP: Subject access token
-    RP->>STS: RFC 8693 POST /token with subject_token and actor context
+    RO->>AS: GET /authorize and authenticate
+    AS-->>RP: Subject access token for configured audience
+    RP->>STS: POST /token with RFC 8693 form body
+    Note over RP,STS: grant_type, subject_token, subject_token_type, audience/resource, scope, actor_token, optional client_assertion, optional DPoP proof
     STS->>STS: Validate issuer, audience, actor/client, target, scope, replay, DPoP
-    STS-->>RP: Downscoped STS access token
-    RP->>RS: Present scoped bearer or DPoP token
+    STS-->>RP: STS-issued access_token response
+    RP->>RS: API or MCP call with scoped bearer or DPoP token
     RS->>STS: Optional POST /introspect
 ```
 
@@ -106,19 +107,53 @@ token and Mint STS issues the downscoped downstream token:
 ```mermaid
 sequenceDiagram
     autonumber
-    participant RO as Resource Owner / user
-    participant AS as Authorization Server / Okta
-    participant RP as Relying Party / gateway or actor
-    participant STS as Security Token Service / Mint STS
-    participant RS as Resource Server / API or MCP backend
+    participant Browser as Resource Owner browser
+    participant AS as Authorization Server issuer
+    participant RP as Relying Party gateway or actor
+    participant STS as Mint STS token endpoint
+    participant JWKS as Issuer JWKS
+    participant RS as Resource Server API or MCP backend
 
-    RO->>AS: Sign in and authorize upstream app
-    AS-->>RP: Subject access token
-    RP->>STS: RFC 8693 POST /token with subject_token and actor_token
-    STS->>AS: Resolve configured issuer JWKS as needed
-    STS->>STS: Validate issuer, audience, actor, target, scope, replay, and DPoP
-    STS-->>RP: Scoped STS access token
-    RP->>RS: Call API with scoped STS token
+    Browser->>AS: GET /authorize with client_id, audience, scope, PKCE
+    AS-->>RP: Subject access token with iss, sub, aud api://obo, scp
+    RP->>STS: POST /token grant_type token-exchange
+    Note over RP,STS: subject_token from issuer, actor_token for delegation, audience api://chat-mcp, scope chat.read
+    RP->>STS: Optional DPoP proof and optional client_assertion
+    STS->>JWKS: GET issuer JWKS when cache requires refresh
+    JWKS-->>STS: Public signing keys
+    STS->>STS: Validate subject iss, aud, exp, signature, actor, target, scope, replay, DPoP
+    STS-->>RP: access_token with iss Mint STS, sub preserved, aud api://chat-mcp, act.sub, optional cnf.jkt
+    RP->>RS: MCP or API call with Authorization scoped STS token
+    RS->>STS: Optional POST /introspect
+    STS-->>RS: active true or false
+```
+
+The upstream issuer token and downstream STS token intentionally have different
+claim shapes:
+
+```json
+{
+  "incoming_subject_token": {
+    "iss": "https://issuer.example.com/oauth2/default",
+    "sub": "00u-example-user",
+    "aud": "api://obo",
+    "scp": ["openid", "profile", "email"],
+    "cid": "spa-or-gateway-client"
+  },
+  "mint_sts_access_token": {
+    "iss": "https://sts.example.com",
+    "sub": "00u-example-user",
+    "aud": "api://chat-mcp",
+    "scope": "chat.read",
+    "act": {
+      "sub": "chat-mcp"
+    },
+    "client_id": "chat-mcp",
+    "cnf": {
+      "jkt": "base64url-jwk-thumbprint-when-dpop-bound"
+    }
+  }
+}
 ```
 
 | RFC 8693 field | Mint STS usage |

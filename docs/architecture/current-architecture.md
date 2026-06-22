@@ -6,18 +6,18 @@ the STS boundary.
 
 ## Table of contents
 
-- [Product boundary](#product-boundary)
-- [Runtime flow](#runtime-flow)
-- [Crate ownership](#crate-ownership)
-- [RFC 8693 exchange semantics](#rfc-8693-exchange-semantics)
-- [Signing profile](#signing-profile)
-- [Replay and revocation state](#replay-and-revocation-state)
-- [HTTP surface](#http-surface)
-- [CLI surface](#cli-surface)
-- [Docker and Kubernetes](#docker-and-kubernetes)
-- [Gateway and MCP integration](#gateway-and-mcp-integration)
-- [Release evidence expectations](#release-evidence-expectations)
-- [Boundary ownership](#boundary-ownership)
+1. [Product boundary](#product-boundary)
+2. [Runtime flow](#runtime-flow)
+3. [Crate ownership](#crate-ownership)
+4. [RFC 8693 exchange semantics](#rfc-8693-exchange-semantics)
+5. [Signing profile](#signing-profile)
+6. [Replay and revocation state](#replay-and-revocation-state)
+7. [HTTP surface](#http-surface)
+8. [CLI surface](#cli-surface)
+9. [Docker and Kubernetes](#docker-and-kubernetes)
+10. [Gateway and MCP integration](#gateway-and-mcp-integration)
+11. [Release evidence expectations](#release-evidence-expectations)
+12. [Boundary ownership](#boundary-ownership)
 
 ## Product boundary
 
@@ -51,29 +51,59 @@ It does not own:
 
 ```mermaid
 sequenceDiagram
-    participant U as User subject
-    participant AS as Authorization Server
-    participant A as Actor client
-    participant STS as Mint STS
-    participant RS as Resource server
+    autonumber
+    participant Browser as Resource Owner browser
+    participant AS as Authorization Server issuer
+    participant RP as Relying Party gateway or actor
+    participant STS as Mint STS HTTP service
+    participant Verify as Issuer JWKS or verifier cache
+    participant State as Replay and revocation state
+    participant RS as Resource Server API or MCP backend
 
-    U->>AS: Authenticate
-    AS-->>A: Subject access token
-    A->>STS: POST /token with subject_token, actor_token, and optional client_assertion
-    STS->>STS: Verify issuer, audience, actor, client, target, scope, replay
-    STS-->>A: Scoped access token
-    A->>RS: Authorization: Bearer scoped token
-    RS->>STS: Optional /introspect
-    STS-->>RS: active true/false
+    Browser->>AS: GET /authorize with response_type code, client_id, audience, scope, PKCE
+    AS-->>Browser: Authorization code bound to redirect_uri and PKCE
+    Browser-->>RP: Authorization code delivered to redirect_uri
+    RP->>AS: POST /token with code and code_verifier
+    AS-->>RP: Subject access token with iss, sub, aud, scp, exp
+    RP->>STS: POST /token with grant_type token-exchange
+    Note over RP,STS: subject_token, subject_token_type access_token, actor_token, actor_token_type jwt, audience or resource, scope, optional client_assertion, optional DPoP proof
+    STS->>Verify: Resolve configured issuer JWKS when cache requires refresh
+    Verify-->>STS: Public key material for subject-token verification
+    STS->>STS: Validate subject signature, issuer, audience, exp, actor/client auth, target, scope
+    STS->>State: Record actor or client assertion replay key and optional DPoP proof key
+    State-->>STS: First use accepted or replay rejected
+    STS-->>RP: STS access_token with token_type Bearer or DPoP and expires_in
+    RP->>RS: API or MCP request with scoped STS-issued token
+    RS->>STS: Optional POST /introspect with token
+    STS->>State: Check bounded revocation fingerprint
+    STS-->>RS: active plus issuer, subject, audience, scope, client_id, exp
+    RP->>STS: Optional POST /revoke for STS-issued token
+    STS->>State: Store bounded revocation fingerprint until token expiry
 ```
 
 The issued delegation token preserves the user as `sub` and records the actor in
 `act.sub`.
 
+Incoming subject-token claims are issuer-owned. Mint STS validates them but does
+not forward the broad subject token to the resource server:
+
+```json
+{
+  "iss": "https://trial-5395738.okta.com/oauth2/example",
+  "sub": "00u-example-user",
+  "aud": "api://obo",
+  "scp": ["openid", "profile", "email"],
+  "cid": "0oa-example-client"
+}
+```
+
+The Mint STS-issued token is narrower, names Mint STS as issuer, preserves the
+subject, selects the downstream audience, and records delegation actor context:
+
 ```json
 {
   "iss": "https://sts.example",
-  "sub": "user@example.com",
+  "sub": "00u-example-user",
   "aud": "api://databricks-mcp",
   "scope": "databricks.read",
   "act": {
