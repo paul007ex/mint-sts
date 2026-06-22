@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Mint Secure Token Service (STS)</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f7f8fa;
+        --panel: #ffffff;
+        --ink: #172033;
+        --muted: #5d667a;
+        --line: #d9dee8;
+        --accent: #0f766e;
+        --accent-2: #3056d3;
+        --warn: #9a5b00;
+        --code: #101828;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 16px/1.55 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+
+      a {
+        color: var(--accent-2);
+        text-decoration: none;
+      }
+
+      a:hover {
+        text-decoration: underline;
+      }
+
+      header {
+        background: #ffffff;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .wrap {
+        width: min(1160px, calc(100% - 32px));
+        margin: 0 auto;
+      }
+
+      .hero {
+        display: grid;
+        grid-template-columns: minmax(0, 1.1fr) minmax(320px, 0.9fr);
+        gap: 32px;
+        padding: 56px 0 42px;
+        align-items: center;
+      }
+
+      .eyebrow {
+        margin: 0 0 10px;
+        color: var(--accent);
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 0;
+        text-transform: uppercase;
+      }
+
+      h1 {
+        margin: 0 0 16px;
+        font-size: clamp(36px, 6vw, 64px);
+        line-height: 1.02;
+        letter-spacing: 0;
+      }
+
+      .lead {
+        max-width: 760px;
+        margin: 0;
+        color: var(--muted);
+        font-size: 20px;
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 24px;
+      }
+
+      .button {
+        display: inline-flex;
+        align-items: center;
+        min-height: 40px;
+        padding: 8px 14px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--panel);
+        color: var(--ink);
+        font-weight: 650;
+      }
+
+      .button.primary {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: #ffffff;
+      }
+
+      .diagram {
+        padding: 18px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel);
+      }
+
+      .lane {
+        display: grid;
+        grid-template-columns: 1fr 28px 1fr;
+        align-items: center;
+        gap: 10px;
+        margin: 10px 0;
+      }
+
+      .node {
+        min-height: 48px;
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: #fbfcff;
+        font-weight: 650;
+      }
+
+      .node span {
+        display: block;
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 500;
+      }
+
+      .arrow {
+        color: var(--accent);
+        font-size: 24px;
+        text-align: center;
+      }
+
+      main {
+        padding: 34px 0 60px;
+      }
+
+      section {
+        margin: 34px 0;
+      }
+
+      h2 {
+        margin: 0 0 14px;
+        font-size: 26px;
+        letter-spacing: 0;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 14px;
+      }
+
+      .card {
+        min-height: 132px;
+        padding: 18px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel);
+      }
+
+      .card h3 {
+        margin: 0 0 8px;
+        font-size: 18px;
+      }
+
+      .card p {
+        margin: 0;
+        color: var(--muted);
+      }
+
+      .table {
+        overflow-x: auto;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel);
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+
+      th,
+      td {
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--line);
+        text-align: left;
+        vertical-align: top;
+      }
+
+      tr:last-child td {
+        border-bottom: 0;
+      }
+
+      th {
+        background: #f1f4f8;
+        font-size: 13px;
+        text-transform: uppercase;
+      }
+
+      code,
+      pre {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+
+      pre {
+        overflow-x: auto;
+        margin: 0;
+        padding: 16px;
+        border-radius: 8px;
+        background: var(--code);
+        color: #f8fafc;
+      }
+
+      .callout {
+        padding: 14px 16px;
+        border-left: 4px solid var(--warn);
+        background: #fff8eb;
+        color: #4e3300;
+      }
+
+      footer {
+        padding: 24px 0;
+        border-top: 1px solid var(--line);
+        color: var(--muted);
+      }
+
+      @media (max-width: 860px) {
+        .hero,
+        .grid {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap hero">
+        <div>
+          <p class="eyebrow">OAuth 2.0 Token Exchange</p>
+          <h1>Mint Secure Token Service</h1>
+          <p class="lead">
+            A Rust Security Token Service for RFC 8693 token exchange: validate
+            a subject token and actor/client context, then mint a narrower
+            downstream access token with optional DPoP sender constraint.
+          </p>
+          <div class="actions">
+            <a class="button primary" href="../README.md">Read README</a>
+            <a class="button" href="architecture/current-architecture.md">Architecture</a>
+            <a class="button" href="operations/production-runbook.md">Runbook</a>
+            <a class="button" href="conformance/README.md">Conformance</a>
+          </div>
+        </div>
+        <div class="diagram" aria-label="Token exchange flow">
+          <div class="lane">
+            <div class="node">Identity Provider<span>subject token</span></div>
+            <div class="arrow">→</div>
+            <div class="node">Gateway / Client<span>actor context</span></div>
+          </div>
+          <div class="lane">
+            <div class="node">Gateway / Client<span>RFC 8693 POST /token</span></div>
+            <div class="arrow">→</div>
+            <div class="node">Mint STS<span>validate, DPoP, downscope, sign</span></div>
+          </div>
+          <div class="lane">
+            <div class="node">Mint STS<span>scoped access token</span></div>
+            <div class="arrow">→</div>
+            <div class="node">Resource Server<span>validate issuer, audience, scope</span></div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <section>
+        <h2>Protocol Surface</h2>
+        <div class="grid">
+          <article class="card">
+            <h3>RFC 8693 Token Exchange</h3>
+            <p>Form-encoded <code>POST /token</code> exchanges broad subject context for scoped downstream access.</p>
+          </article>
+          <article class="card">
+            <h3>Delegation And Impersonation</h3>
+            <p>Delegation preserves <code>sub</code> and records <code>act.sub</code>. Impersonation is policy controlled.</p>
+          </article>
+          <article class="card">
+            <h3>DPoP Binding</h3>
+            <p>Token-endpoint proofs are validated and minted access tokens can carry <code>cnf.jkt</code>.</p>
+          </article>
+          <article class="card">
+            <h3>Online Validation</h3>
+            <p>Authenticated introspection and revocation support STS-issued access-token lifecycle control.</p>
+          </article>
+        </div>
+      </section>
+
+      <section>
+        <h2>HTTP Endpoints</h2>
+        <div class="table">
+          <table>
+            <thead>
+              <tr><th>Endpoint</th><th>Purpose</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>POST /token</code></td><td>RFC 8693 token exchange.</td></tr>
+              <tr><td><code>GET /jwks</code></td><td>Public STS signing keys.</td></tr>
+              <tr><td><code>GET /.well-known/oauth-authorization-server</code></td><td>Authorization-server metadata.</td></tr>
+              <tr><td><code>POST /introspect</code></td><td>Authenticated online validation for STS-issued tokens.</td></tr>
+              <tr><td><code>POST /revoke</code></td><td>Revocation for STS-issued access tokens.</td></tr>
+              <tr><td><code>GET /livez</code> / <code>GET /readyz</code></td><td>Operational health and readiness.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section>
+        <h2>Run Locally</h2>
+        <pre><code>cargo run -p mint-sts-cli -- --help
+cargo run -p mint-sts-cli -- bootstrap-check
+cargo run -p mint-sts-cli -- serve</code></pre>
+        <p>
+          Python packaging is tracked as a thin PyO3/maturin adapter over the
+          Rust core. It is not claimed until wheel install, import, and smoke
+          tests exist.
+        </p>
+      </section>
+
+      <section>
+        <h2>Documentation</h2>
+        <div class="grid">
+          <article class="card">
+            <h3><a href="reference/product-surface.md">Product Surface</a></h3>
+            <p>Endpoint, claim, config, error, and non-goal inventory.</p>
+          </article>
+          <article class="card">
+            <h3><a href="architecture/shared-replay-backend.md">Replay State</a></h3>
+            <p>Replay and revocation state model for multi-replica operation.</p>
+          </article>
+          <article class="card">
+            <h3><a href="operations/release-security.md">Release Security</a></h3>
+            <p>Checksums, SBOMs, attestations, and release evidence.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="callout">
+        Mint STS does not own browser login, consent, protected-resource
+        metadata, gateway route policy, or resource-server business
+        authorization. Those concerns stay outside the STS boundary.
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        Mint Secure Token Service (STS). Source-available under the Elastic License 2.0.
+      </div>
+    </footer>
+  </body>
+</html>

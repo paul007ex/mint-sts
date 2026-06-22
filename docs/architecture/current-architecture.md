@@ -51,10 +51,10 @@ It does not own:
 
 ```mermaid
 sequenceDiagram
-    participant U as User / subject
+    participant U as User subject
     participant AS as Authorization Server
-    participant A as Actor / client
-    participant STS as Mint Secure Token Service (STS)
+    participant A as Actor client
+    participant STS as Mint STS
     participant RS as Resource server
 
     U->>AS: Authenticate
@@ -195,8 +195,8 @@ cannot reliably reject replay or observe revocation performed by another pod.
 
 ```mermaid
 flowchart LR
-    Pod1[STS pod A] --> State[(Shared replay/revocation state)]
-    Pod2[STS pod B] --> State
+    Pod1["STS pod A"] --> State["Shared replay and revocation state"]
+    Pod2["STS pod B"] --> State
     State --> Pod1
     State --> Pod2
 ```
@@ -262,10 +262,10 @@ The supported integration is gateway-driven token exchange:
 
 ```mermaid
 flowchart LR
-    Client[MCP client] -->|subject token| Gateway[agentgateway / gateway]
-    Gateway -->|RFC 8693 POST /token| STS[Mint Secure Token Service (STS)]
+    Client["MCP client"] -->|subject token| Gateway["agentgateway or gateway"]
+    Gateway -->|RFC 8693 token endpoint| STS["Mint Secure Token Service"]
     STS -->|scoped token with sub and act| Gateway
-    Gateway -->|one downstream bearer token| Backend[MCP backend / resource server]
+    Gateway -->|one downstream bearer token| Backend["MCP backend or resource server"]
 ```
 
 Gateway-owned behavior:

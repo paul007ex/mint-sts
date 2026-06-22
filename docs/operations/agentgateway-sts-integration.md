@@ -73,7 +73,7 @@ sequenceDiagram
   actor User as User
   participant GW as agentgateway
   participant MCP as MCP backend
-  participant STS as Mint Secure Token Service (STS)
+  participant STS as Mint STS
   participant RS as Resource server
 
   User->>GW: MCP initialize/list/call with Okta subject token

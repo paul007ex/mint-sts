@@ -10,10 +10,10 @@ OAuth 2.0 Security Token Service for RFC 8693 token exchange.
 
 Mint Secure Token Service (STS) exchanges a validated subject token and
 authorized actor/client context for a narrower downstream access token. It is
-small by design: token exchange, signing, replay, revocation, introspection,
-JWKS, and authorization-server metadata are in scope; gateway routing, MCP
-protected-resource metadata, browser login, consent, and resource-server
-business authorization are out of scope.
+small by design: token exchange, DPoP sender-constrained tokens, signing,
+replay, revocation, introspection, JWKS, and authorization-server metadata are
+in scope; gateway routing, MCP protected-resource metadata, browser login,
+consent, and resource-server business authorization are out of scope.
 
 ## Contents
 
@@ -43,29 +43,32 @@ access-token-to-access-token exchange.
 | Delegation | Preserves the user as `sub` and records the actor in `act.sub`. |
 | Impersonation | Supported only through explicit policy; minted token omits `act`. |
 | Downscoping | Resolves target audience/resource and narrows scopes by policy. |
-| DPoP | Validates token-endpoint DPoP proofs and can bind minted tokens with `cnf.jkt`. |
+| DPoP proof validation | Validates token-endpoint DPoP proofs for method, URI, nonce/replay, key, and timing. |
+| Sender-constrained tokens | Can bind minted access tokens to the DPoP public-key thumbprint with `cnf.jkt`. |
 | Client authentication | Supports private-key JWT for token, introspection, and revocation callers. |
+| Discovery metadata | Publishes authorization-server metadata for the configured STS issuer. |
 | JWKS | Publishes public STS signing keys at `/jwks`. |
 | Introspection | Implements authenticated online validation for STS-issued access tokens. |
 | Revocation | Revokes STS-issued access tokens by bounded token fingerprint. |
 | Replay control | Supports in-memory, file-backed, and feature-gated Redis/Valkey state. |
 | Local packaging | Builds `mint-sts-cli` archives with checksums and SPDX SBOMs. |
+| Python package | Tracked as planned PyO3/maturin work; not claimed until wheel/import/smoke tests exist. |
 
 ## Token Exchange Flow
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant User as Subject / User
+    participant User as Subject user
     participant AS as Identity Provider
-    participant Actor as Actor / Client
+    participant ACT as Actor client
     participant GW as Gateway
     participant STS as Mint STS
     participant RS as Resource Server
 
     User->>AS: Authenticate
-    AS-->>Actor: Subject access token
-    Actor->>GW: Request downstream access
+    AS-->>ACT: Subject access token
+    ACT->>GW: Request downstream access
     GW->>STS: RFC 8693 POST /token
     STS->>STS: Verify issuer, audience, actor/client, target, scope, replay, DPoP
     STS-->>GW: Scoped access token
@@ -337,6 +340,11 @@ Tagged release workflows publish hosted `mint-sts-cli` archives, SPDX SBOMs,
 checksums, and GitHub artifact attestations when the workflow succeeds. GHCR,
 Homebrew, `cargo-binstall`, crates.io, PyPI, and Windows installers are not
 claimed for this phase.
+
+Python support is tracked as a thin PyO3/maturin adapter over the Rust core. It
+should expose installed-package usage for Python developers without teaching
+`cargo run`, but it is not part of the supported surface until the wheel,
+import, and smoke-test path lands.
 
 ## Security Boundaries
 
