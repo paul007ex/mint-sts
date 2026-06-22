@@ -12,21 +12,30 @@ license = { file = "LICENSE" }
 authors = [
   { name = "Paul Volosen", email = "paulvolosen@gmail.com" },
 ]
+keywords = ["oauth", "sts", "token-exchange", "rfc8693", "security"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",
   "Programming Language :: Rust",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
+  "Typing :: Typed",
   "Topic :: Security",
 ]
 
 [project.urls]
+Homepage = "https://github.com/paul007ex/mint-sts"
 Repository = "https://github.com/paul007ex/mint-sts"
+Source = "https://github.com/paul007ex/mint-sts"
 Issues = "https://github.com/paul007ex/mint-sts/issues"
+Changelog = "https://github.com/paul007ex/mint-sts/blob/main/CHANGELOG.md"
 
 [tool.maturin]
 manifest-path = "crates/mint-sts-py/Cargo.toml"
 module-name = "mint_sts._native"
 python-source = "python"
 features = ["pyo3/extension-module"]
+
+[tool.pytest.ini_options]
+testpaths = ["python/tests"]
+addopts = ["--import-mode=importlib"]
