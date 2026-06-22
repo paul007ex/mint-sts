@@ -149,7 +149,7 @@ remain a thin runtime adapter.
 | `mint-sts-cli` archive | Supported local and hosted release artifact when the release workflow succeeds. | Operator/developer entry point for `serve`, `bootstrap-check`, `smoke`, inspection, rotation, and exchange helpers. |
 | HTTP server | Supported through `mint-sts-cli serve` and Docker/local runtime configuration. | RFC 8693 `/token`, JWKS, metadata, introspection, revocation, health, metrics, and OpenAPI. |
 | Docker/Kubernetes/Terraform | Reference deployment surface. | Local image builds and Kubernetes manifests/modules with explicit runtime config and secrets. |
-| Python package | PyPI-forward, not published or supported yet. | Thin client SDK that calls the running Rust STS service over RFC 8693 HTTP. |
+| Python package | Local client SDK; PyPI/TestPyPI publication is not claimed yet. | Thin client SDK that calls the running Rust STS service over RFC 8693 HTTP. |
 
 Python packaging is tracked in #324 and the client SDK is tracked in #339. The
 local package can be built and imported as `mint_sts`; `MintStsClient` wraps the
@@ -362,10 +362,9 @@ checksums, and GitHub artifact attestations when the workflow succeeds. GHCR,
 Homebrew, `cargo-binstall`, crates.io, PyPI, and Windows installers are not
 claimed for this phase.
 
-Python support is tracked as a client SDK over the Rust STS service. It is
-PyPI-forward but not published or supported yet. The current local package
-submits standards-shaped RFC 8693 requests to a running Mint STS endpoint.
-Public PyPI/TestPyPI publication is a separate release decision.
+Python support is a client SDK over the Rust STS service. The current local
+package submits standards-shaped RFC 8693 requests to a running Mint STS
+endpoint. Public PyPI/TestPyPI publication is a separate release decision.
 
 ## Security Boundaries
 

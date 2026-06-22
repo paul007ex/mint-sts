@@ -19,7 +19,7 @@ marketing page.
 | Impersonation | Shipped as opt-in policy path; minted token omits `act`. | `crates/sts-http/tests/http_contract.rs` | Policy-controlled path. |
 | DPoP | Shipped for token-endpoint proof validation and minted `cnf.jkt`; resource-server proof validation is out of scope. | `crates/sts-dpop`; `crates/sts-http/tests/http_contract.rs` | RFC 9449 sender constraint. |
 | Metrics | Shipped opt-in `/metrics`; disabled by default. | README; HTTP contract tests | Operational surface only. |
-| Release artifacts | Shipped as source tags, hosted/local `mint-sts-cli` archives, and local Docker build. Homebrew, GHCR, `cargo-binstall`, crates.io, PyPI, and Windows installers are not shipped in this phase. | README; `.github/workflows/release.yml`; `scripts/package_release.sh`; Dockerfile | Distribution claim boundary. |
+| Release artifacts | Source tags and local `mint-sts-cli` archives are current. Hosted archives are produced only after the release workflow succeeds and are currently blocked by #326. Local Docker build is supported; Homebrew, GHCR, `cargo-binstall`, crates.io, PyPI, and Windows installers are not shipped in this phase. | README; `.github/workflows/release.yml`; `scripts/package_release.sh`; Dockerfile | Distribution claim boundary. |
 | Python package | Local thin client SDK with import name `mint_sts` that calls the running Rust STS service over RFC 8693 HTTP; PyPI and TestPyPI publication are not claimed yet. | #324; #339; README; `python/README.md` | PyPI-forward package lane; Rust remains the STS service and security boundary. |
 
 ## Claims Vocabulary
@@ -66,15 +66,14 @@ marketing page.
 | Revocation 200 | Empty/safe success response from `/revoke` | Valid, already revoked, malformed, and unknown tokens all avoid token-existence disclosure. |
 
 
-## Non-Goals
+## Boundary Contract
 
-- Do not document Rust as a full OAuth Authorization Server. It does not ship `/authorize`,
-  dynamic registration, refresh-token issuance, login, consent, ID tokens, UserInfo, or browser
-  sessions.
-- Do not imply `/revoke` provides refresh-token family revocation. Current revocation is scoped to
-  STS-issued access tokens and is observable through `/introspect`.
-- Do not claim KMS/HSM key custody, JWE, encrypt/decrypt endpoints, or VPN readiness until concrete provider work lands.
-- Do not claim production multi-replica replay/revocation safety without shared state,
-  durability validation, and deployment guardrails.
-- Do not claim a hosted live-tenant run unless the run used configured real tenant values and
-  redacted all bearer tokens and private material.
+| Area | Owning surface |
+| --- | --- |
+| OAuth login, consent, browser sessions, refresh tokens, ID tokens, UserInfo, and dynamic registration | Authorization server or identity provider, not Mint STS. |
+| STS-issued access-token revocation | Mint STS `/revoke`, observable through Mint STS `/introspect`. |
+| Refresh-token family revocation | Identity provider or authorization server. |
+| KMS/HSM key custody | Future signing provider work; the current shipped runtime uses the file signing provider. |
+| JWE and encrypt/decrypt APIs | Future cryptographic service work, not the current STS token-exchange surface. |
+| Multi-replica replay/revocation safety | Mint STS with configured shared state and deployment proof. Memory-backed state is a single-process/local mode. |
+| Hosted live-tenant evidence | Release evidence that uses configured real tenant values and redacts bearer tokens, assertions, private keys, Authorization headers, raw JWTs, and raw replay identifiers. |

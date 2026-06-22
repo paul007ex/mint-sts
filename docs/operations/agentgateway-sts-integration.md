@@ -203,10 +203,9 @@ not contain raw credentials.
 ## Known Blockers
 
 - #291 tracks the canonical `gateway_exchange` single-token contract.
-- #265 tracks the observed OSS `agentgateway` upstream 401 after edge auth in
-  the older passthrough/server-driven path.
-- #264 tracks the lab-side endpoint-vs-issuer audience split; the Mint Secure Token Service (STS)
-  regression guard is already in the product repo.
 - #279 tracks managed TLS/credentialed Redis/Valkey proof for shared state.
-- #271/#243 track real Okta/MCP acceptance evidence.
+- #271 tracks the consolidated real-tenant acceptance evidence pack.
 - #250 tracks Docker, Terraform/Kubernetes, and TEE delivery evidence.
+- Agentgateway implementation, route configuration, MCP protected-resource
+  metadata, and backend scoped-token validation remain tracked in the
+  agentgateway/MCP issues rather than in `sts-http`.

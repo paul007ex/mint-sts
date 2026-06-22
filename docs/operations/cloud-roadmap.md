@@ -12,15 +12,15 @@ deployment features.
 | #44 shared replay backend | Implemented for memory, file, and feature-gated Redis/Valkey | Memory replay remains correct only for single-process/local operation; file-backed replay is available with `STS_REPLAY_BACKEND=file` and `STS_REPLAY_DIR` on shared POSIX/RWX storage; Redis/Valkey replay is available only in binaries built with `redis-state`. | Production proof still requires the target environment's managed Redis or Valkey endpoint evidence. |
 | #88 shared revocation backend | Implemented for memory, file, and feature-gated Redis/Valkey | Memory revocation remains correct only for single-process/local operation; file-backed revocation is available with `STS_REVOCATION_BACKEND=file` and `STS_REVOCATION_DIR`; Redis/Valkey revocation is available only in binaries built with `redis-state`. | Production proof still requires the target environment's managed Redis or Valkey endpoint evidence. |
 | #262 Redis/Valkey shared state | Implemented, feature-gated | Redis-protocol replay and revocation backend, readiness gating, fail-closed startup for lightweight binaries, secret-backed credentials, private CA/mTLS file support, and cross-replica proof are implemented. | Managed Redis/Valkey proof for the target environment remains tracked separately from the local TLS fixture. |
-| #42 Helm or Terraform reference deployment | Roadmap | Local Docker build and local smoke script. | Minimal deploy reference with mounted config/secrets, health guidance, TLS/ingress notes, and render/lint/smoke validation. |
+| #42 Terraform/Kubernetes reference deployment | Implemented as reference deployment | Raw Kubernetes manifests and Terraform Kubernetes module provide mounted config/secrets, probes, rollout guardrails, Redis/Valkey options, and static validation. | Production proof still requires environment-specific plan/apply evidence, real tenant configuration, and failure-domain HA evidence when HA is claimed. |
 
 ## Dependency Order
 
 1. Define and test KMS/HSM key-custody boundary (#43).
 2. Harden and require shared replay/revocation backends for multi-replica correctness
    (#261/#262/#44/#88/#241).
-3. Add Helm/Terraform reference once key custody and state backends are explicit enough
-   to avoid teaching an unsafe deployment pattern (#42).
+3. Keep the Terraform/Kubernetes reference evidence current as state backends,
+   key custody, and deployment claims evolve (#42/#223/#250).
 
 ## Non-Claims
 

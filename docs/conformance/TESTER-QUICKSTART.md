@@ -119,8 +119,11 @@ curl -fsS -X POST "$STS_TOKEN_ENDPOINT" \
   --data-urlencode "actor_token_type=urn:ietf:params:oauth:token-type:jwt" \
   --data-urlencode "client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer" \
   --data-urlencode "client_assertion=$(<"$CLIENT_ASSERTION_FILE")" \
-  | tee .local/evidence/token-response.redacted.json \
-  | jq '{issued_token_type, token_type, expires_in, scope, signing_alg_selected, pqc_fallback}'
+  > .local/tokens/token-response.raw.json
+
+jq '{issued_token_type, token_type, expires_in, scope, signing_alg_selected, pqc_fallback}' \
+  .local/tokens/token-response.raw.json \
+  | tee .local/evidence/token-response.summary.json
 ```
 
 If the deployment allows actor-token-only delegation, omit the two
@@ -130,7 +133,7 @@ private-key JWT.
 Decode claims for evidence without storing the raw minted token:
 
 ```bash
-jq -r '.access_token' .local/evidence/token-response.redacted.json > .local/tokens/sts-access-token.jwt
+jq -r '.access_token' .local/tokens/token-response.raw.json > .local/tokens/sts-access-token.jwt
 python3 - <<'PY'
 import base64, hashlib, json, pathlib
 
@@ -143,7 +146,7 @@ def decode(segment: str) -> dict:
 
 header = decode(header_b64)
 payload = decode(payload_b64)
-print(json.dumps({
+summary = {
     "token_sha256_prefix": hashlib.sha256(token.encode()).hexdigest()[:16],
     "alg": header.get("alg"),
     "typ": header.get("typ"),
@@ -154,7 +157,8 @@ print(json.dumps({
     "act_sub": (payload.get("act") or {}).get("sub"),
     "client_id": payload.get("client_id"),
     "cnf_present": "cnf" in payload,
-}, indent=2))
+}
+print(json.dumps(summary, indent=2))
 PY
 ```
 

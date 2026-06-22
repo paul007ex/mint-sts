@@ -193,7 +193,7 @@ STS_REVOCATION_DIR=/var/lib/mint-sts/revocation
 The file backend requires a real shared POSIX/RWX volume when more than one
 replica participates. Per-pod volumes are not shared state.
 
-Future Redis/Valkey production mode:
+Feature-gated Redis/Valkey shared-state mode:
 
 ```text
 # binary built with Cargo feature: redis-state

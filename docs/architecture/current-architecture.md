@@ -17,7 +17,7 @@ the STS boundary.
 - [Docker and Kubernetes](#docker-and-kubernetes)
 - [Gateway and MCP integration](#gateway-and-mcp-integration)
 - [Release evidence expectations](#release-evidence-expectations)
-- [Non-goals](#non-goals)
+- [Boundary ownership](#boundary-ownership)
 
 ## Product boundary
 
@@ -307,13 +307,13 @@ Accepted evidence categories are separate:
 
 Skipped release-required gates must be recorded as skipped, not passing.
 
-## Non-goals
+## Boundary ownership
 
-- Mint Secure Token Service (STS) is not a full OAuth authorization server.
-- Mint Secure Token Service (STS) is not an MCP gateway or protected-resource metadata service.
-- Mint Secure Token Service (STS) does not issue refresh tokens or ID tokens.
-- Mint Secure Token Service (STS) does not provide user consent.
-- Mint Secure Token Service (STS) does not claim KMS/HSM key custody until provider work lands.
-- Mint Secure Token Service (STS) does not claim JWE, encrypt/decrypt endpoints, VPN readiness, or KMS/HSM key custody.
-- Mint Secure Token Service (STS) does not claim hosted/public release readiness from a local
-  `--skip-heavy` readiness run.
+| Capability | Owner |
+| --- | --- |
+| OAuth authorization server login, consent, browser sessions, refresh tokens, ID tokens, and UserInfo | Identity provider or authorization server. |
+| MCP protected-resource metadata, challenges, route policy, and backend forwarding | Gateway and MCP/resource-server layer. |
+| RFC 8693 token exchange, claim shaping, signing, replay, revocation, introspection, and JWKS | Mint STS. |
+| KMS/HSM key custody | Future signing-provider work; the current runtime uses the file signing provider. |
+| JWE, encrypt/decrypt APIs, VPN posture, and unrelated platform security services | Separate product surfaces. |
+| Hosted/public release readiness | Successful release workflow artifacts plus release-mode evidence; local `--skip-heavy` runs are local engineering checks. |
