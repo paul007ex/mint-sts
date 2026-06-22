@@ -20,6 +20,7 @@ use sts_config::{
     ConfigSource, ImpersonationPolicyEntry, ImpersonationSelector, TokenExchangeMode,
     TrustedActorIssuer,
 };
+use sts_core::ACCESS_TOKEN_TYPE;
 use sts_jose::RsaJoseSigner;
 use sts_replay::{ReplayStore, RevocationStore};
 use tower::ServiceExt;

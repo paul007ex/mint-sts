@@ -1,6 +1,7 @@
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sts_config::TokenExchangeMode;
-use sts_core::{ActClaim, MintedClaims, build_act, build_scoped_payload};
+use sts_core::{ACCESS_TOKEN_TYPE, ActClaim, MintedClaims, build_act, build_scoped_payload};
 
 use crate::{ConfiguredExchangeMode, ExchangeError, SigningDecision};
 
@@ -102,6 +103,29 @@ pub struct IssuancePlan {
     pub expires_in: i64,
     pub signing_decision: SigningDecision,
     pub replay_records: Vec<ReplayRecord>,
+}
+
+/// OAuth token response body for this STS token-exchange profile.
+///
+/// HTTP adapters still own headers and JSON rendering. Signing backends still
+/// own producing `access_token`. This type only captures the protocol response
+/// shape once a runtime has signed the issued claims.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenExchangeResponse {
+    pub access_token: String,
+    pub issued_token_type: String,
+    pub token_type: String,
+    pub expires_in: i64,
+    pub scope: String,
+    /// Safe STS-selected minted-token signing algorithm; not caller-controlled.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub signing_alg_selected: String,
+    /// True only when explicit policy allowed non-PQC fallback under PQC preference.
+    #[serde(default)]
+    pub pqc_fallback: bool,
+    /// Sanitized fallback reason suitable for logs, metrics, and canaries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pqc_fallback_reason: Option<String>,
 }
 
 /// Convert deployment config into the transport-neutral exchange mode.
@@ -301,6 +325,27 @@ pub fn usable_issued_lifetime(exp: i64, now: i64) -> Result<i64, ExchangeError> 
         ));
     }
     Ok(exp.saturating_sub(now))
+}
+
+/// Build the protocol response body after the runtime signs issued claims.
+///
+/// `token_type` is caller-provided because sender-constraint selection belongs
+/// to the runtime that validated DPoP or other proof material.
+pub fn token_exchange_response(
+    access_token: String,
+    token_type: impl Into<String>,
+    plan: IssuancePlan,
+) -> TokenExchangeResponse {
+    TokenExchangeResponse {
+        access_token,
+        issued_token_type: ACCESS_TOKEN_TYPE.to_string(),
+        token_type: token_type.into(),
+        expires_in: plan.expires_in,
+        scope: plan.scope,
+        signing_alg_selected: plan.signing_decision.alg,
+        pqc_fallback: plan.signing_decision.pqc_fallback,
+        pqc_fallback_reason: plan.signing_decision.pqc_fallback_reason.map(ToString::to_string),
+    }
 }
 
 /// Audience candidates accepted for OAuth JWT assertions sent to STS endpoints.

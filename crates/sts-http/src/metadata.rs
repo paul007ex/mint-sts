@@ -31,24 +31,7 @@ pub struct AuthorizationServerMetadata {
     pub dpop_signing_alg_values_supported: Vec<String>,
 }
 
-/// OAuth token response for RFC 8693 token exchange.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TokenResponse {
-    pub access_token: String,
-    pub issued_token_type: String,
-    pub token_type: String,
-    pub expires_in: i64,
-    pub scope: String,
-    /// Safe STS-selected minted-token signing algorithm; not caller-controlled.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub signing_alg_selected: String,
-    /// True only when explicit policy allowed non-PQC fallback under PQC preference.
-    #[serde(default)]
-    pub pqc_fallback: bool,
-    /// Sanitized fallback reason suitable for logs, metrics, and canaries.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pqc_fallback_reason: Option<String>,
-}
+pub type TokenResponse = sts_exchange::TokenExchangeResponse;
 
 /// Liveness: the process is running and the HTTP stack can answer. Cheap, local,
 /// no dependency checks — k8s should restart only on a wedged process, not on a
