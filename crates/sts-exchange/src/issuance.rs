@@ -1,3 +1,4 @@
+use sha2::{Digest, Sha256};
 use sts_config::TokenExchangeMode;
 use sts_core::{ActClaim, MintedClaims, build_act, build_scoped_payload};
 
@@ -315,7 +316,38 @@ pub fn assertion_audience_candidates(issuer: &str, endpoint: &str) -> Vec<String
 ///
 /// The issuer is part of the namespace so self-issued actor assertions and
 /// trusted gateway-issued actor assertions cannot collide on the same actor
-/// subject and `jti`.
+/// subject and `jti`. The replay key is versioned, bounded, and hashes a
+/// length-prefixed tuple so delimiter-bearing claim values cannot collide.
 pub fn actor_assertion_replay_key(actor_issuer: &str, actor_sub: &str, actor_jti: &str) -> String {
-    format!("act:{actor_issuer}:{actor_sub}:{actor_jti}")
+    replay_tuple_key("act:v1", &[actor_issuer, actor_sub, actor_jti])
+}
+
+/// Replay namespace for RFC 7523 private_key_jwt client assertions.
+///
+/// Client assertion replay is recorded by the HTTP/client-auth boundary so it
+/// can preserve `invalid_client` error mapping, but the opaque key construction
+/// belongs with the exchange protocol helpers.
+pub fn client_assertion_replay_key(client_sub: &str, client_jti: &str) -> String {
+    replay_tuple_key("ca:v1", &[client_sub, client_jti])
+}
+
+fn replay_tuple_key(prefix: &str, fields: &[&str]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(prefix.as_bytes());
+    hasher.update([0]);
+    for field in fields {
+        hasher.update(field.len().to_be_bytes());
+        hasher.update(field.as_bytes());
+    }
+    format!("{prefix}:{}", hex_lower(&hasher.finalize()))
+}
+
+fn hex_lower(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    out
 }
