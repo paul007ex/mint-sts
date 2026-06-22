@@ -57,8 +57,8 @@ Optional live SDK proof against a running Rust STS:
 
 ```bash
 export MINT_STS_LIVE_TOKEN_ENDPOINT="http://127.0.0.1:8888/token"
-export MINT_STS_LIVE_SUBJECT_TOKEN="$(cat /path/to/real-subject-token.txt)"
-export MINT_STS_LIVE_ACTOR_TOKEN="$(cat /path/to/real-actor-token.txt)"
+export MINT_STS_LIVE_SUBJECT_TOKEN_FILE="/path/to/real-subject-token.txt"
+export MINT_STS_LIVE_ACTOR_TOKEN_FILE="/path/to/real-actor-token.txt"
 export MINT_STS_LIVE_ACTOR_TOKEN_TYPE="urn:ietf:params:oauth:token-type:jwt"
 export MINT_STS_LIVE_AUDIENCE="api://orders"
 export MINT_STS_LIVE_SCOPE="orders.read"
@@ -66,9 +66,10 @@ export MINT_STS_LIVE_SCOPE="orders.read"
 python -m pytest -q python/tests/test_live_sdk.py
 ```
 
-The live proof is skipped unless the endpoint and real tokens are explicitly
-provided. Do not use synthetic issuers or generated subject tokens for release
-evidence.
+The live proof is skipped unless the endpoint and real token files are
+explicitly provided. The test also accepts `MINT_STS_LIVE_CLIENT_ASSERTION_FILE`
+and `MINT_STS_LIVE_DPOP_PROOF_FILE` when those paths are required. Do not use
+synthetic issuers or generated subject tokens for release evidence.
 
 Token exchange is an HTTP call to the Rust service:
 
