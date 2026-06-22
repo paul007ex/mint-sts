@@ -1,16 +1,17 @@
 # Release Security
 
-This page records the current release-trust state for issue #46. Hosted and local
-CLI archives now carry SPDX SBOMs and checksums. Hosted release assets are attested
-by GitHub artifact attestations in the release workflow.
+This page records the current release-trust state. Local CLI archives carry SPDX
+SBOMs and checksums. Hosted release assets are produced and attested by the
+release workflow when GitHub Actions packaging jobs are available; #326 tracks
+the current hosted-artifact billing block.
 
 ## Current Release Artifacts
 
 | Artifact | Current state | Verification |
 | --- | --- | --- |
 | GitHub source archive | Shipped by GitHub tag | Verify tag and source review. |
-| Hosted `mint-sts-cli` archive | Shipped by `.github/workflows/release.yml` after tag/workflow run | Download archive, SPDX SBOM, and `SHA256SUMS`; run checksum and attestation verification. |
-| Local `mint-sts-cli` archive | Built by `scripts/package_release.sh` | Run script and checksum verification locally; inspect generated SPDX SBOM. |
+| Hosted `mint-sts-cli` archive | Produced by `.github/workflows/release.yml` after a successful tag/workflow run; currently blocked by #326 until Actions billing/spending limits are fixed. | Download archive, SPDX SBOM, and `SHA256SUMS`; run checksum and attestation verification. |
+| Local `mint-sts-cli` archive | Built by `scripts/package_release.sh` with `cargo --locked`; archive names must match the host target triple. | Run script and checksum verification locally; inspect generated SPDX SBOM. |
 | Homebrew formula | Not shipped in this phase | Track as a release follow-up; do not treat archive publishing as Homebrew availability. |
 | Docker lightweight image | Local build path only | `python3 scripts/check_docker_profiles.py`, `docker build`, and `scripts/docker_smoke.sh`. No GHCR publication claim. |
 | crates.io packages | Out of scope | Workspace crates are `publish = false`. |
@@ -44,8 +45,9 @@ external-system proof, but the report marks those skips as not release-ready.
 | Requirement | Current implementation | Validation |
 | --- | --- | --- |
 | SBOM for CLI archives | `scripts/package_release.sh` calls `scripts/generate_release_sbom.py` and emits `dist/mint-sts-cli-*.spdx.json` beside each archive. | `shasum -a 256 -c dist/SHA256SUMS`; JSON parse/inspection of the SPDX document. |
-| Provenance/attestation | `.github/workflows/release.yml` attests hosted release assets with GitHub artifact attestations. | `gh attestation verify` against the repository and release workflow identity. |
-| Artifact signing | Hosted attestations provide Sigstore-backed artifact identity and provenance for uploaded assets. | Verify attestations after downloading the release assets. |
+| Runtime smoke during packaging | `scripts/package_release.sh` runs `mint-sts-cli smoke` and fails without runtime config unless `MINT_STS_PACKAGE_ALLOW_SMOKE_SKIP=true` is set for archive-only builds. | Provide runtime config for smoke evidence, or track the explicit skip separately from release readiness. |
+| Provenance/attestation | `.github/workflows/release.yml` attests hosted release assets with GitHub artifact attestations after package jobs complete. | `gh attestation verify` against the repository and release workflow identity. |
+| Artifact signing | Hosted attestations provide Sigstore-backed artifact identity and provenance for uploaded assets after the hosted workflow succeeds. | Verify attestations after downloading the release assets. |
 | SBOM for container image | Roadmap until a registry publication path exists. | Verify image digest and SBOM digest together after image publication exists. |
 | Container signing | Roadmap until a registry publication path exists. | Document `cosign verify` against the published image digest when GHCR or another registry is added. |
 

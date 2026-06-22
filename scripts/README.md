@@ -25,6 +25,19 @@ This directory contains active engineering and release tooling for Mint STS.
 Historical lab/parity scripts that are not current release tooling belong under
 ignored `archive/old-state/`, not in this active directory.
 
+## CLI Archive Packaging
+
+`package_release.sh` builds the host `mint-sts-cli` archive with
+`cargo build --locked --release`. The archive name uses the current Rust host
+triple. If `TARGET_TRIPLE` is set to a different value, the script fails instead
+of producing an archive label that does not match the compiled binary.
+
+The script runs `mint-sts-cli --help` and `mint-sts-cli smoke` before packaging.
+`smoke` requires runtime configuration such as `IDP_JWKS_FILE`; without that
+configuration the script fails by default. Set
+`MINT_STS_PACKAGE_ALLOW_SMOKE_SKIP=true` only for an archive-only local or
+hosted build where runtime smoke evidence is tracked separately.
+
 ## Real Okta Curl E2E
 
 `real_okta_curl_e2e.sh` is the checked-in live-tenant evidence harness for issue

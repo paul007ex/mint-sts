@@ -96,6 +96,8 @@ jobs:
           echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
 
       - name: Package mint-sts
+        env:
+          MINT_STS_PACKAGE_ALLOW_SMOKE_SKIP: "true"
         run: scripts/package_release.sh
 
       - name: Stage release assets
