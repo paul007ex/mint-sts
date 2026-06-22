@@ -3,6 +3,8 @@
 use std::fmt;
 use std::path::PathBuf;
 
+#[cfg(test)]
+use clap::CommandFactory;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 #[cfg(test)]
 use sts_jose::{PublicJwk, RsaJoseSigner};
@@ -72,7 +74,8 @@ enum Command {
         #[command(subcommand)]
         command: DpopCommand,
     },
-    /// Inspect PQC backend readiness without printing key or token material.
+    /// Inspect optional signing backend readiness without printing key or token material.
+    #[command(hide = true)]
     Pqc {
         #[command(subcommand)]
         command: PqcCommand,

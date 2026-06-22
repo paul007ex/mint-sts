@@ -74,6 +74,12 @@ fn parser_accepts_pqc_preflight_command() -> TestResult {
 }
 
 #[test]
+fn top_level_help_hides_pqc_command() {
+    let help = Cli::command().render_long_help().to_string();
+    assert!(!help.contains("pqc"), "top-level help must not advertise hidden commands");
+}
+
+#[test]
 fn parser_accepts_pqc_key_generate_command() -> TestResult {
     let cli = Cli::try_parse_from([
         "mint-sts-cli",
