@@ -14,8 +14,8 @@ import mint_sts.client as client_module
 class _Response:
     status = 200
 
-    def __init__(self, payload: dict[str, object]) -> None:
-        self._body = json.dumps(payload).encode()
+    def __init__(self, payload: dict[str, object] | bytes) -> None:
+        self._body = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
 
     def __enter__(self) -> "_Response":
         return self
@@ -112,3 +112,26 @@ def test_transport_error_does_not_include_token(monkeypatch: pytest.MonkeyPatch)
         client.exchange_token(subject_token="secret-subject-token")
 
     assert "secret-subject-token" not in str(exc.value)
+    assert "secret-subject-token" not in repr(exc.value)
+
+
+def test_non_json_response_is_transport_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_urlopen(*_args: object, **_kwargs: object) -> _Response:
+        return _Response(b"not-json")
+
+    monkeypatch.setattr(client_module, "urlopen", fake_urlopen)
+    client = mint_sts.MintStsClient("https://sts.example.com/token")
+
+    with pytest.raises(mint_sts.StsTransportError):
+        client.exchange_token(subject_token="subject-token")
+
+
+def test_malformed_success_response_is_transport_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_urlopen(*_args: object, **_kwargs: object) -> _Response:
+        return _Response({"token_type": "Bearer"})
+
+    monkeypatch.setattr(client_module, "urlopen", fake_urlopen)
+    client = mint_sts.MintStsClient("https://sts.example.com/token")
+
+    with pytest.raises(mint_sts.StsTransportError):
+        client.exchange_token(subject_token="subject-token")
