@@ -1,8 +1,8 @@
 # Shared Replay And Revocation State Contract
 
 This page defines the backend-independent state contract for replay and
-revocation. It supports #3/#223/#261 and is the input contract for the first
-Redis/Valkey implementation in #262.
+revocation. It is the shared contract for memory, file-backed, and
+Redis/Valkey-backed replay and revocation implementations.
 
 ## Problem
 
@@ -236,7 +236,7 @@ Expected mapping:
 - command timeout, unavailable backend, invalid response, or invalid TTL: fail
   closed.
 
-## Acceptance Criteria For #262
+## Acceptance Criteria For Redis/Valkey Shared State
 
 The Redis/Valkey implementation must prove:
 

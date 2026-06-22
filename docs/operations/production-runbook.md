@@ -1,9 +1,9 @@
 # Production Runbook
 
-This runbook addresses issue #45 for the current Rust STS surface. It assumes
-`mint-sts-cli serve` is the runtime entrypoint and that the deployment supplies runtime
-configuration, signing key material, IdP/actor/client JWKS, and target policy through
-environment variables and mounted files.
+This runbook covers the current Rust STS surface. It assumes `mint-sts-cli
+serve` is the runtime entrypoint and that the deployment supplies runtime
+configuration, signing key material, IdP/actor/client JWKS, and target policy
+through environment variables and mounted files.
 
 ## Pre-Deploy Checks
 
@@ -20,7 +20,7 @@ Use `mint-sts-cli smoke --allow-network` only when live IdP JWKS retrieval is in
 For MCP or agentgateway deployments, also follow
 [`agentgateway-sts-integration.md`](agentgateway-sts-integration.md). That
 runbook defines the supported `gateway_exchange` path, single-token downstream
-contract, and required real-tenant evidence for issue #290.
+contract, and required real-tenant evidence.
 
 **MUST CONNECT TO REAL TENANT** for live deployment evidence. Production
 readiness proof must use a real configured issuer, a real authenticated subject
@@ -85,7 +85,7 @@ Operational sequence:
 5. Confirm `/jwks` contains the active public key and expected retiring key overlap.
 6. Remove the retiring key after the overlap window.
 
-KMS/HSM-backed custody is not shipped yet; track it in #43.
+KMS/HSM-backed custody is not shipped yet; track it in the key-custody roadmap.
 
 ## Incident Response
 
@@ -95,7 +95,7 @@ KMS/HSM-backed custody is not shipped yet; track it in #43.
 | Scoped token leak | Treat as valid until `exp`; rotate downstream authorization if needed. | Search by safe token fingerprint or decoded non-secret claims, not raw token text. |
 | Actor key compromise | Remove the actor key from `ACTOR_JWKS_FILE`, rotate actor credential, restart/reload deployment, and invalidate affected actor assertions by `jti` horizon. | Review actor audit trail and target policy. |
 | STS signing key compromise | Rotate STS signing key immediately, remove compromised public key from `/jwks` after emergency decision, and notify resource servers. | Consider rejecting tokens signed by the compromised `kid` at resource servers. |
-| Replay/revocation backend exhaustion | Fail closed, scale capacity, investigate replay or revocation volume. | Multi-replica shared state remains #261/#262. |
+| Replay/revocation backend exhaustion | Fail closed, scale capacity, investigate replay or revocation volume. | Multi-replica shared state requires shared replay and revocation backends. |
 | IdP JWKS outage | Do not disable verification. Use cached or mounted JWKS only if that is already configured and trusted. | Restore discovery/JWKS path and rerun real-tenant live acceptance. |
 
 ## Evidence Handling
@@ -154,9 +154,9 @@ python3 scripts/terraform_plan_redacted.py --self-test
 cargo test -p sts-http --test k8s_manifest_lint
 ```
 
-Supply-chain signing, SBOMs, and provenance are tracked in #46. The readiness
-report is the release-candidate summary; the command logs and external evidence
-files are the supporting detail.
+Supply-chain signing, SBOMs, and provenance are part of the release-security
+workstream. The readiness report is the release-candidate summary; the command
+logs and external evidence files are the supporting detail.
 
 When collecting Terraform plan/apply evidence with secret-bearing variables,
 never use a single-line `.tfvars.json` file and never paste raw Terraform failure

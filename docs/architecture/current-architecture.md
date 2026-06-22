@@ -51,7 +51,7 @@ It does not own:
 
 This section is the compact runtime view. The packet-level delegation and
 impersonation swimlanes live in
-[`obo-packet-flows.md`](obo-packet-flows.md) and track issue #370.
+[`obo-packet-flows.md`](obo-packet-flows.md).
 
 ```mermaid
 sequenceDiagram

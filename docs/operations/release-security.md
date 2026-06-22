@@ -2,15 +2,14 @@
 
 This page records the current release-trust state. Local CLI archives carry SPDX
 SBOMs and checksums. Hosted release assets are produced and attested by the
-release workflow when GitHub Actions packaging jobs are available; #326 tracks
-the current hosted-artifact billing block.
+release workflow when GitHub Actions packaging jobs are available.
 
 ## Current Release Artifacts
 
 | Artifact | Current state | Verification |
 | --- | --- | --- |
 | GitHub source archive | Shipped by GitHub tag | Verify tag and source review. |
-| Hosted `mint-sts-cli` archive | Produced by `.github/workflows/release.yml` after a successful tag/workflow run; currently blocked by #326 until Actions billing/spending limits are fixed. | Download archive, SPDX SBOM, and `SHA256SUMS`; run checksum and attestation verification. |
+| Hosted `mint-sts-cli` archive | Produced by `.github/workflows/release.yml` after a successful tag/workflow run; currently unavailable until Actions publishing capacity is restored. | Download archive, SPDX SBOM, and `SHA256SUMS`; run checksum and attestation verification. |
 | Local `mint-sts-cli` archive | Built by `scripts/package_release.sh` with `cargo --locked`; archive names must match the host target triple. | Run script and checksum verification locally; inspect generated SPDX SBOM. |
 | Homebrew formula | Not shipped in this phase | Track as a release follow-up; do not treat archive publishing as Homebrew availability. |
 | Docker lightweight image | Local build path only | `python3 scripts/check_docker_profiles.py`, `docker build`, and `scripts/docker_smoke.sh`. No GHCR publication claim. |

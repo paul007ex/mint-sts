@@ -19,8 +19,8 @@ marketing page.
 | Impersonation | Shipped as opt-in policy path; minted token omits `act`. | `crates/sts-http/tests/http_contract.rs` | Policy-controlled path. |
 | DPoP | Shipped for token-endpoint proof validation, minted `cnf.jkt`, and target-policy `require_dpop`; resource-server proof validation is out of scope. | `crates/sts-dpop`; `crates/sts-http/tests/http_contract.rs` | RFC 9449 sender constraint. |
 | Metrics | Shipped opt-in `/metrics`; disabled by default. | README; HTTP contract tests | Operational surface only. |
-| Release artifacts | Source tags and local `mint-sts-cli` archives are current. Hosted archives are produced only after the release workflow succeeds and are currently blocked by #326. Local Docker build is supported; Homebrew, GHCR, `cargo-binstall`, crates.io, PyPI, and Windows installers are not shipped in this phase. | README; `.github/workflows/release.yml`; `scripts/package_release.sh`; Dockerfile | Distribution claim boundary. |
-| Python package | Local thin client SDK with import name `mint_sts` that calls the running Rust STS service over RFC 8693 HTTP; PyPI and TestPyPI publication are not claimed yet. | #324; #339; README; `python/README.md` | PyPI-forward package lane; Rust remains the STS service and security boundary. |
+| Release artifacts | Source tags and local `mint-sts-cli` archives are current. Hosted archives are produced only after the release workflow succeeds and Actions publishing capacity is available. Local Docker build is supported; Homebrew, GHCR, `cargo-binstall`, crates.io, PyPI, and Windows installers are not shipped in this phase. | README; `.github/workflows/release.yml`; `scripts/package_release.sh`; Dockerfile | Distribution claim boundary. |
+| Python package | Local thin client SDK with import name `mint_sts` that calls the running Rust STS service over RFC 8693 HTTP; PyPI and TestPyPI publication are not claimed yet. | README; `python/README.md` | PyPI-forward package lane; Rust remains the STS service and security boundary. |
 
 ## Claims Vocabulary
 

@@ -1,7 +1,7 @@
 # Kubernetes Reference Deployment
 
-This reference deployment is for issue #42. It is a starting point for running
-`mint-sts-cli serve`; it is not a production hardening or high-availability claim.
+This reference deployment is a starting point for running `mint-sts-cli serve`;
+it is not a production hardening or high-availability claim.
 
 The manifests keep runtime configuration and key material outside the image:
 
@@ -30,8 +30,7 @@ The raw manifests intentionally set `replicas: 1`. Multi-replica deployments nee
 shared replay and revocation state before replay and revoke/introspect behavior
 are correct across replicas.
 The raw manifests use the file-backed STS signing key path; external key custody
-requires a provider-boundary implementation such as PR #64 plus a concrete
-production provider.
+requires a provider-boundary implementation plus a concrete production provider.
 
 ## Configure
 

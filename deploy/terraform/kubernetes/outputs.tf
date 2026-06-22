@@ -59,17 +59,17 @@ output "ingress_url" {
 }
 
 output "readiness_path" {
-  description = "HTTP readiness-probe path (#207 /readyz gate)."
+  description = "HTTP readiness-probe path."
   value       = "/readyz"
 }
 
 output "liveness_path" {
-  description = "HTTP liveness-probe path (#207 /livez)."
+  description = "HTTP liveness-probe path."
   value       = "/livez"
 }
 
 output "startup_path" {
-  description = "HTTP startup-probe path (#207 /readyz gate)."
+  description = "HTTP startup-probe path."
   value       = "/readyz"
 }
 

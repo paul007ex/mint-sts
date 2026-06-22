@@ -1,9 +1,9 @@
 # KMS/HSM Signer SPI
 
-This page supports the signer-provider and key-custody architecture work tracked
-by issue #222 and release-evidence issue #250. The current implementation
-includes JOSE-level external signer trait boundaries. Runtime AWS KMS, Google
-Cloud KMS, and PKCS#11/HSM providers remain future provider implementations.
+This page supports the signer-provider and key-custody architecture work. The
+current implementation includes JOSE-level external signer trait boundaries.
+Runtime AWS KMS, Google Cloud KMS, and PKCS#11/HSM providers remain future
+provider implementations.
 
 ## Current Boundary
 

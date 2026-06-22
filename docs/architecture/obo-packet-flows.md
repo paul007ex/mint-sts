@@ -1,8 +1,9 @@
 # OBO Packet Flows
 
-This document is the detailed architecture reference for issue #370. It expands
-the compact README and current-architecture diagrams into packet-level OAuth
-2.0 Token Exchange flows for delegation and impersonation.
+This document is the detailed architecture reference for the OBO packet-flow
+architecture. It expands the compact README and current-architecture diagrams
+into packet-level OAuth 2.0 Token Exchange flows for delegation and
+impersonation.
 
 The examples use placeholder issuers, audiences, subjects, clients, and key IDs.
 Do not paste raw bearer tokens, subject tokens, actor assertions, client

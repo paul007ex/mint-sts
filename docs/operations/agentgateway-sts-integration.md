@@ -1,8 +1,9 @@
 # Agentgateway + Mint Secure Token Service (STS) Integration Runbook
 
-This runbook defines the supported production integration contract for issue #290.
-It keeps Mint Secure Token Service (STS) as the RFC 8693 token-exchange service and keeps MCP gateway
-policy, protected-resource metadata, and resource-server UX outside `sts-http`.
+This runbook defines the supported production integration contract. It keeps
+Mint Secure Token Service (STS) as the RFC 8693 token-exchange service and
+keeps MCP gateway policy, protected-resource metadata, and resource-server UX
+outside `sts-http`.
 
 ## Supported Mode
 
@@ -23,8 +24,8 @@ The supported production mode is **`gateway_exchange`**:
 
 `subject_passthrough` / server-driven OBO is a legacy/lab exception only. It is
 valid only when explicitly configured for a narrow compatibility test. Do not
-use it as the production acceptance path for #290/#291, and do not cite it as
-release-readiness evidence.
+use it as the production acceptance path, and do not cite it as
+release-readiness evidence for gateway-driven exchange.
 
 Mint Secure Token Service (STS) does not grow a `/gateway_exchange` route. `gateway_exchange` is a
 gateway route behavior that consumes Mint STS through the existing `POST /token`
@@ -200,12 +201,16 @@ The evidence file should contain decoded non-secret claims, status codes, `kid`,
 issuer, audience, scope, expiration, token length, and safe fingerprints. It must
 not contain raw credentials.
 
-## Known Blockers
+## Known Follow-Ups
 
-- #291 tracks the canonical `gateway_exchange` single-token contract.
-- #279 tracks managed TLS/credentialed Redis/Valkey proof for shared state.
-- #271 tracks the consolidated real-tenant acceptance evidence pack.
-- #250 tracks Docker, Terraform/Kubernetes, and TEE delivery evidence.
+- The canonical `gateway_exchange` single-token contract must stay aligned with
+  the gateway implementation workstream.
+- Managed TLS/credentialed Redis/Valkey proof remains required for shared-state
+  production claims.
+- The consolidated real-tenant acceptance evidence pack remains the release
+  proof source for gateway-driven exchange.
+- Docker, Terraform/Kubernetes, and TEE delivery evidence remain separate
+  release-evidence lanes.
 - Agentgateway implementation, route configuration, MCP protected-resource
   metadata, and backend scoped-token validation remain tracked in the
   agentgateway/MCP issues rather than in `sts-http`.

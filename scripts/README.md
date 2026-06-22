@@ -43,8 +43,8 @@ hosted build where runtime smoke evidence is tracked separately.
 
 ## Real Okta Curl E2E
 
-`real_okta_curl_e2e.sh` is the checked-in live-tenant evidence harness for issue
-#350. It is intentionally input-driven: it does not mint subject tokens, actor
+`real_okta_curl_e2e.sh` is the checked-in live-tenant evidence harness. It is
+intentionally input-driven: it does not mint subject tokens, actor
 assertions, client assertions, or DPoP proofs. It calls a running Mint STS with
 `curl`, stores raw responses only in a `0700` temporary directory, and prints
 status codes, decoded claim summaries, and SHA-256 prefixes.
@@ -125,8 +125,8 @@ evidence must run all positive and negative paths.
 
 ## Docker Real Okta E2E
 
-`docker_real_okta_e2e.sh` is the Docker release-evidence wrapper for issue #349.
-It builds the default `runtime` image, runs `mint-sts-cli serve` as the image
+`docker_real_okta_e2e.sh` is the Docker release-evidence wrapper. It builds the
+default `runtime` image, runs `mint-sts-cli serve` as the image
 entrypoint, waits for `/livez`, and then delegates to
 `real_okta_curl_e2e.sh`. It does not bake keys, issuers, JWKS, tenant tokens, or
 test credentials into the image.
