@@ -229,16 +229,20 @@ route belongs in `sts-http`.
 `mint-sts-cli` is the operator and developer entry point:
 
 ```bash
-cargo run -p mint-sts-cli -- --help
-cargo run -p mint-sts-cli -- bootstrap-check
-cargo run -p mint-sts-cli -- serve
-cargo run -p mint-sts-cli -- smoke
-cargo run -p mint-sts-cli -- exchange --help
+mint-sts-cli --help
+mint-sts-cli bootstrap-check
+mint-sts-cli serve
+mint-sts-cli smoke
+mint-sts-cli exchange --help
 ```
 
 The `exchange` helper posts the same RFC 8693 form a REST caller would send. It
 redacts submitted tokens and minted tokens by default; use decoded claims and
 hashes as evidence instead of raw credentials.
+
+Source checkout developers can run the same commands through Cargo, for example
+`cargo run -p mint-sts-cli -- serve`. Product docs should prefer the installed
+CLI form when describing user workflows.
 
 ## Docker and Kubernetes
 

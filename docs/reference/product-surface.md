@@ -20,6 +20,7 @@ marketing page.
 | DPoP | Shipped for token-endpoint proof validation and minted `cnf.jkt`; resource-server proof validation is out of scope. | `crates/sts-dpop`; `crates/sts-http/tests/http_contract.rs` | RFC 9449 sender constraint. |
 | Metrics | Shipped opt-in `/metrics`; disabled by default. | README; HTTP contract tests | Operational surface only. |
 | Release artifacts | Shipped as source tags, hosted/local `mint-sts-cli` archives, and local Docker build. Homebrew, GHCR, `cargo-binstall`, crates.io, PyPI, and Windows installers are not shipped in this phase. | README; `.github/workflows/release.yml`; `scripts/package_release.sh`; Dockerfile | Distribution claim boundary. |
+| Python package | Planned, not shipped. Target shape is a PyO3/maturin Rust-backed wheel with import name `mint_sts`; no PyPI/TestPyPI publication is claimed. | #324; README | PyPI-forward package lane only after local wheel install/import/smoke proof. |
 
 ## Claims Vocabulary
 
