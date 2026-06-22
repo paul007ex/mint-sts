@@ -15,9 +15,9 @@ ARG CARGO_FEATURES=""
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 RUN if [ -n "$CARGO_FEATURES" ]; then \
-        cargo build --release -p qumint-sts-cli --features "$CARGO_FEATURES"; \
+        cargo build --release -p mint-sts-cli --features "$CARGO_FEATURES"; \
     else \
-        cargo build --release -p qumint-sts-cli; \
+        cargo build --release -p mint-sts-cli; \
     fi
 
 FROM builder-base AS pqc-builder
@@ -47,7 +47,7 @@ ENV LD_LIBRARY_PATH=/opt/openssl-3.5/lib64:/opt/openssl-3.5/lib
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
-RUN cargo build --release -p qumint-sts-cli --features "$CARGO_FEATURES"
+RUN cargo build --release -p mint-sts-cli --features "$CARGO_FEATURES"
 
 FROM debian:bookworm-slim AS runtime-base
 
@@ -59,13 +59,13 @@ RUN apt-get update \
 
 USER sts:sts
 EXPOSE 8888
-ENTRYPOINT ["qumint-sts-cli"]
+ENTRYPOINT ["mint-sts-cli"]
 CMD ["serve"]
 
 FROM runtime-base AS runtime-pqc
 
-COPY --from=pqc-builder /src/target/release/qumint-sts-cli /usr/local/bin/qumint-sts-cli
+COPY --from=pqc-builder /src/target/release/mint-sts-cli /usr/local/bin/mint-sts-cli
 
 FROM runtime-base AS runtime
 
-COPY --from=builder /src/target/release/qumint-sts-cli /usr/local/bin/qumint-sts-cli
+COPY --from=builder /src/target/release/mint-sts-cli /usr/local/bin/mint-sts-cli

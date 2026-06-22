@@ -1,7 +1,7 @@
 # Production Runbook
 
 This runbook addresses issue #45 for the current Rust STS surface. It assumes
-`qumint-sts serve` is the runtime entrypoint and that the deployment supplies runtime
+`mint-sts serve` is the runtime entrypoint and that the deployment supplies runtime
 configuration, signing key material, IdP/actor/client JWKS, and target policy through
 environment variables and mounted files.
 
@@ -10,12 +10,12 @@ environment variables and mounted files.
 Run these from the exact artifact or image candidate:
 
 ```bash
-qumint-sts --help
-qumint-sts bootstrap-check
-qumint-sts smoke
+mint-sts --help
+mint-sts bootstrap-check
+mint-sts smoke
 ```
 
-Use `qumint-sts smoke --allow-network` only when live IdP JWKS retrieval is intentional.
+Use `mint-sts smoke --allow-network` only when live IdP JWKS retrieval is intentional.
 
 For MCP or agentgateway deployments, also follow
 [`agentgateway-sts-integration.md`](agentgateway-sts-integration.md). That
@@ -67,11 +67,11 @@ substitute services to keep a production-readiness run moving.
 Current Rust key rotation is file-backed RSA private JWK rotation:
 
 ```bash
-qumint-sts key rotate --dry-run \
+mint-sts key rotate --dry-run \
   --key-file /run/secrets/sts/obo_sts_private_key.json \
   --extra-jwks-file /run/secrets/sts/obo_sts_retiring_jwks.json
 
-qumint-sts key rotate \
+mint-sts key rotate \
   --key-file /run/secrets/sts/obo_sts_private_key.json \
   --extra-jwks-file /run/secrets/sts/obo_sts_retiring_jwks.json
 ```
@@ -144,9 +144,9 @@ python3 scripts/security_audit_loop.py
 scripts/package_release.sh
 shasum -a 256 -c dist/SHA256SUMS
 python3 scripts/check_docker_profiles.py
-docker build -t qumint-sts:local .
-docker build --build-arg CARGO_FEATURES=redis-state -t qumint-sts:ha-local .
-scripts/docker_smoke.sh qumint-sts:local
+docker build -t mint-sts:local .
+docker build --build-arg CARGO_FEATURES=redis-state -t mint-sts:ha-local .
+scripts/docker_smoke.sh mint-sts:local
 terraform -chdir=deploy/terraform/kubernetes fmt -check
 terraform -chdir=deploy/terraform/kubernetes init -backend=false
 terraform -chdir=deploy/terraform/kubernetes validate

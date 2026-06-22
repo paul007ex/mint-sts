@@ -32,7 +32,7 @@ cat >"$tmp_dir/expected" <<EOF
 $expected_dir
 $expected_dir/INSTALL.md
 $expected_dir/README.md
-$expected_dir/qumint-sts-cli
+$expected_dir/mint-sts-cli
 EOF
 
 if "$include_license"; then
@@ -50,7 +50,7 @@ extract_dir="$tmp_dir/extract"
 mkdir -p "$extract_dir"
 tar -xzf "$archive" -C "$extract_dir"
 
-binary_path="$extract_dir/$expected_dir/qumint-sts-cli"
+binary_path="$extract_dir/$expected_dir/mint-sts-cli"
 if [[ ! -x "$binary_path" ]]; then
   echo "packaged binary is missing or not executable: $binary_path" >&2
   exit 1

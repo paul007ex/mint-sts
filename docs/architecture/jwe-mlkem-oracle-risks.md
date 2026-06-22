@@ -4,7 +4,7 @@ Status: proposed for issue #80.
 
 ## Context
 
-`QuMint STS` now has OpenSSL-backed ML-DSA JWS signing, AKP JWKS publication,
+`Mint Secure Token Service (STS)` now has OpenSSL-backed ML-DSA JWS signing, AKP JWKS publication,
 and downstream verification as the default signing path. That does not imply
 JWE, ML-KEM, HPKE, encrypt, or decrypt support. Adding public encryption or
 decryption routes to an STS would create a new cryptographic service boundary,
@@ -68,7 +68,7 @@ If issue #80 is approved for implementation, start with:
 
 1. Add a `sts-jose` feature-gated JWE/HPKE experiment module with deterministic
    accepted/rejected tests.
-2. Add `qumint-sts jwe encrypt` and `qumint-sts jwe decrypt` admin/offline commands
+2. Add `mint-sts jwe encrypt` and `mint-sts jwe decrypt` admin/offline commands
    that read input from files and default to metadata-only output.
 3. Add redaction and wrong-key/wrong-alg tests before considering `sts-http`.
 4. File a separate issue for any authenticated HTTP admin surface.

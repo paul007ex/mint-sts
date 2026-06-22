@@ -1,19 +1,19 @@
 variable "namespace" {
-  description = "Kubernetes namespace for qumint-sts."
+  description = "Kubernetes namespace for mint-sts."
   type        = string
-  default     = "qumint-sts"
+  default     = "mint-sts"
 }
 
 variable "name" {
   description = "Base Kubernetes resource name."
   type        = string
-  default     = "qumint-sts"
+  default     = "mint-sts"
 }
 
 variable "image" {
   description = "Container image for sts-cli serve."
   type        = string
-  default     = "qumint-sts:local"
+  default     = "mint-sts:local"
 }
 
 variable "kubernetes_config_path" {
@@ -401,7 +401,7 @@ variable "ingress_host" {
 variable "ingress_tls_secret_name" {
   description = "TLS secret for ingress_host."
   type        = string
-  default     = "qumint-sts-tls"
+  default     = "mint-sts-tls"
 
   validation {
     condition     = var.ingress_host == "" || trimspace(var.ingress_tls_secret_name) != ""

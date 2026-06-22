@@ -40,10 +40,10 @@ const CLIENT_ASSERTION_TYPE: &str = "urn:ietf:params:oauth:client-assertion-type
 #[cfg(feature = "pqc-openssl-unstable")]
 const DEFAULT_STS_SIGNING_ALG: &str = "ML-DSA-65";
 
-/// Operator/runtime CLI for `qumint-sts`.
+/// Operator/runtime CLI for `mint-sts`.
 #[derive(Debug, Parser)]
-#[command(name = "qumint-sts-cli")]
-#[command(about = "Operate and validate the QuMint STS runtime")]
+#[command(name = "mint-sts-cli")]
+#[command(about = "Operate and validate the Mint Secure Token Service (STS) runtime")]
 struct Cli {
     #[command(subcommand)]
     command: Command,

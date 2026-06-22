@@ -1,4 +1,4 @@
-//! Comprehensive fuzzing and property-based testing against qumint-sts.
+//! Comprehensive fuzzing and property-based testing against mint-sts.
 //!
 //! This test suite focuses on edge cases, malformed inputs, and resource exhaustion
 //! to identify crash conditions and error handling gaps.
@@ -41,11 +41,11 @@ fn test_http_state() -> TestResult<(HttpState, RsaJoseSigner, RsaJoseSigner)> {
         ("STS_REPLAY_BACKEND", "memory"),
         ("STS_REVOCATION_BACKEND", "memory"),
         ("LOG_LEVEL", "info"),
-        ("STS_SECRETS_DIR", "/tmp/qumint-sts-fuzz-secrets"),
-        ("IDP_JWKS_FILE", "/tmp/qumint-sts-fuzz-idp-jwks.json"),
-        ("ACTOR_JWKS_FILE", "/tmp/qumint-sts-fuzz-actor-jwks.json"),
-        ("CLIENT_JWKS_FILE", "/tmp/qumint-sts-fuzz-client-jwks.json"),
-        ("OBO_STS_KEY_FILE", "/tmp/qumint-sts-fuzz-signing-key.pem"),
+        ("STS_SECRETS_DIR", "/tmp/mint-sts-fuzz-secrets"),
+        ("IDP_JWKS_FILE", "/tmp/mint-sts-fuzz-idp-jwks.json"),
+        ("ACTOR_JWKS_FILE", "/tmp/mint-sts-fuzz-actor-jwks.json"),
+        ("CLIENT_JWKS_FILE", "/tmp/mint-sts-fuzz-client-jwks.json"),
+        ("OBO_STS_KEY_FILE", "/tmp/mint-sts-fuzz-signing-key.pem"),
         ("STS_SIGNING_PROVIDER", "file"),
         ("STS_SIGNING_KID", "sts-kid"),
         ("STS_SIGNING_ALG", "RS256"),

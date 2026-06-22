@@ -19,7 +19,7 @@ fn runtime_config_source(overrides: &[(&str, &str)], omitted: &[&str]) -> Config
         ("CLIENT_AUTH_POLICY", "auto".to_string()),
         ("STS_REPLAY_BACKEND", "memory".to_string()),
         ("STS_REVOCATION_BACKEND", "memory".to_string()),
-        ("STS_SIGNING_KID", "qumint-sts-key-1".to_string()),
+        ("STS_SIGNING_KID", "mint-sts-key-1".to_string()),
         ("STS_SECRETS_DIR", "/tmp/sts-secrets".to_string()),
         ("ACTOR_JWKS_FILE", "/tmp/actor-jwks.json".to_string()),
         ("OBO_STS_KEY_FILE", "/tmp/obo-sts-key.pem".to_string()),
@@ -225,7 +225,7 @@ fn runtime_config_loads_a_minimal_valid_env() -> TestResult {
     assert_eq!(cfg.actor_id, "chat-mcp");
     assert_eq!(cfg.target_policy.targets.len(), 1);
     assert_eq!(cfg.client_ids.len(), 1);
-    assert_eq!(cfg.our_kid, "qumint-sts-key-1");
+    assert_eq!(cfg.our_kid, "mint-sts-key-1");
     assert_eq!(cfg.sts_signing_provider, "file");
     assert_eq!(cfg.sts_signing_alg, "ML-DSA-65");
     assert!(cfg.pqc_preferred);
@@ -467,10 +467,10 @@ fn replay_backend_file_requires_directory() {
 fn replay_backend_file_parses_directory() -> TestResult {
     let source = ConfigSource::from_pairs([
         ("STS_REPLAY_BACKEND", "file"),
-        ("STS_REPLAY_DIR", "/var/lib/qumint-sts/replay"),
+        ("STS_REPLAY_DIR", "/var/lib/mint-sts/replay"),
     ]);
     let backend = parse_replay_backend(&source)?;
-    assert_eq!(backend, ReplayBackend::File { dir: PathBuf::from("/var/lib/qumint-sts/replay") });
+    assert_eq!(backend, ReplayBackend::File { dir: PathBuf::from("/var/lib/mint-sts/replay") });
     Ok(())
 }
 
@@ -494,7 +494,7 @@ fn replay_backend_redis_requires_url_prefix_and_timeout() {
         ("STS_REPLAY_BACKEND", "redis"),
         ("STS_REDIS_URL", "redis://127.0.0.1:6379"),
         ("STS_REDIS_REQUIRE_TLS", "false"),
-        ("STS_REDIS_KEY_PREFIX", "qumint-test"),
+        ("STS_REDIS_KEY_PREFIX", "mint-test"),
     ]);
     let err = parse_replay_backend(&source).unwrap_err();
     assert_eq!(err.kind, ConfigErrorKind::MissingEnv);
@@ -507,7 +507,7 @@ fn replay_backend_redis_accepts_credentialed_tls_url() -> TestResult {
         ("STS_REPLAY_BACKEND", "redis"),
         ("STS_REDIS_URL", "rediss://svc-user:svc-pass@redis.example:6380/0"),
         ("STS_REDIS_REQUIRE_TLS", "true"),
-        ("STS_REDIS_KEY_PREFIX", "qumint-prod"),
+        ("STS_REDIS_KEY_PREFIX", "mint-prod"),
         ("STS_REDIS_TIMEOUT_MS", "500"),
     ]);
     let backend = parse_replay_backend(&source)?;
@@ -515,7 +515,7 @@ fn replay_backend_redis_accepts_credentialed_tls_url() -> TestResult {
         backend,
         ReplayBackend::Redis {
             url: "rediss://svc-user:svc-pass@redis.example:6380/0".to_string(),
-            key_prefix: "qumint-prod".to_string(),
+            key_prefix: "mint-prod".to_string(),
             timeout_ms: 500,
             require_tls: true,
             tls: no_redis_tls()
@@ -530,7 +530,7 @@ fn replay_backend_redis_accepts_tls_ca_and_mtls_files() -> TestResult {
         ("STS_REPLAY_BACKEND", "redis"),
         ("STS_REDIS_URL", "rediss://svc-user:svc-pass@redis.example:6380/0"),
         ("STS_REDIS_REQUIRE_TLS", "true"),
-        ("STS_REDIS_KEY_PREFIX", "qumint-prod"),
+        ("STS_REDIS_KEY_PREFIX", "mint-prod"),
         ("STS_REDIS_TIMEOUT_MS", "500"),
         ("STS_REDIS_TLS_CA_FILE", "/run/secrets/sts/redis-ca.pem"),
         ("STS_REDIS_TLS_CLIENT_CERT_FILE", "/run/secrets/sts/redis-client.crt"),
@@ -541,7 +541,7 @@ fn replay_backend_redis_accepts_tls_ca_and_mtls_files() -> TestResult {
         backend,
         ReplayBackend::Redis {
             url: "rediss://svc-user:svc-pass@redis.example:6380/0".to_string(),
-            key_prefix: "qumint-prod".to_string(),
+            key_prefix: "mint-prod".to_string(),
             timeout_ms: 500,
             require_tls: true,
             tls: RedisTlsConfig {
@@ -565,7 +565,7 @@ fn replay_backend_redis_rejects_partial_mtls_files() {
         ("STS_REPLAY_BACKEND", "redis"),
         ("STS_REDIS_URL", "rediss://redis.example:6380/0"),
         ("STS_REDIS_REQUIRE_TLS", "true"),
-        ("STS_REDIS_KEY_PREFIX", "qumint-prod"),
+        ("STS_REDIS_KEY_PREFIX", "mint-prod"),
         ("STS_REDIS_TIMEOUT_MS", "500"),
         ("STS_REDIS_TLS_CLIENT_CERT_FILE", "/run/secrets/sts/redis-client.crt"),
     ]);
@@ -580,7 +580,7 @@ fn replay_backend_redis_rejects_tls_material_without_tls_required() {
         ("STS_REPLAY_BACKEND", "redis"),
         ("STS_REDIS_URL", "redis://127.0.0.1:6379/0"),
         ("STS_REDIS_REQUIRE_TLS", "false"),
-        ("STS_REDIS_KEY_PREFIX", "qumint-local"),
+        ("STS_REDIS_KEY_PREFIX", "mint-local"),
         ("STS_REDIS_TIMEOUT_MS", "500"),
         ("STS_REDIS_TLS_CA_FILE", "/run/secrets/sts/redis-ca.pem"),
     ]);
@@ -595,7 +595,7 @@ fn redis_backend_debug_redacts_url() -> TestResult {
         ("STS_REPLAY_BACKEND", "redis"),
         ("STS_REDIS_URL", "rediss://svc-user:svc-pass@redis.example:6380/0"),
         ("STS_REDIS_REQUIRE_TLS", "true"),
-        ("STS_REDIS_KEY_PREFIX", "qumint-prod"),
+        ("STS_REDIS_KEY_PREFIX", "mint-prod"),
         ("STS_REDIS_TIMEOUT_MS", "500"),
     ]);
     let backend = parse_replay_backend(&source)?;
@@ -612,7 +612,7 @@ fn replay_backend_redis_requires_explicit_tls_gate() {
     let source = ConfigSource::from_pairs([
         ("STS_REPLAY_BACKEND", "redis"),
         ("STS_REDIS_URL", "rediss://redis.example:6380/0"),
-        ("STS_REDIS_KEY_PREFIX", "qumint-prod"),
+        ("STS_REDIS_KEY_PREFIX", "mint-prod"),
         ("STS_REDIS_TIMEOUT_MS", "500"),
     ]);
     let err = parse_replay_backend(&source).unwrap_err();
@@ -626,7 +626,7 @@ fn replay_backend_redis_requires_rediss_when_tls_required() {
         ("STS_REPLAY_BACKEND", "redis"),
         ("STS_REDIS_URL", "redis://svc-user:svc-pass@redis.example:6379/0"),
         ("STS_REDIS_REQUIRE_TLS", "true"),
-        ("STS_REDIS_KEY_PREFIX", "qumint-prod"),
+        ("STS_REDIS_KEY_PREFIX", "mint-prod"),
         ("STS_REDIS_TIMEOUT_MS", "500"),
     ]);
     let err = parse_replay_backend(&source).unwrap_err();
@@ -642,7 +642,7 @@ fn replay_backend_redis_allows_plaintext_only_when_tls_not_required() -> TestRes
         ("STS_REPLAY_BACKEND", "redis"),
         ("STS_REDIS_URL", "redis://127.0.0.1:6379/0"),
         ("STS_REDIS_REQUIRE_TLS", "false"),
-        ("STS_REDIS_KEY_PREFIX", "qumint-local"),
+        ("STS_REDIS_KEY_PREFIX", "mint-local"),
         ("STS_REDIS_TIMEOUT_MS", "500"),
     ]);
     let backend = parse_replay_backend(&source)?;
@@ -650,7 +650,7 @@ fn replay_backend_redis_allows_plaintext_only_when_tls_not_required() -> TestRes
         backend,
         ReplayBackend::Redis {
             url: "redis://127.0.0.1:6379/0".to_string(),
-            key_prefix: "qumint-local".to_string(),
+            key_prefix: "mint-local".to_string(),
             timeout_ms: 500,
             require_tls: false,
             tls: no_redis_tls()
@@ -665,7 +665,7 @@ fn replay_backend_redis_rejects_unsupported_url_scheme() {
         ("STS_REPLAY_BACKEND", "redis"),
         ("STS_REDIS_URL", "http://redis.example:6379"),
         ("STS_REDIS_REQUIRE_TLS", "true"),
-        ("STS_REDIS_KEY_PREFIX", "qumint-prod"),
+        ("STS_REDIS_KEY_PREFIX", "mint-prod"),
         ("STS_REDIS_TIMEOUT_MS", "500"),
     ]);
     let err = parse_replay_backend(&source).unwrap_err();
@@ -681,7 +681,7 @@ fn runtime_config_parses_redis_shared_state_backends() -> TestResult {
             ("STS_REVOCATION_BACKEND", "redis"),
             ("STS_REDIS_URL", "redis://127.0.0.1:6379/0"),
             ("STS_REDIS_REQUIRE_TLS", "false"),
-            ("STS_REDIS_KEY_PREFIX", "qumint-prod"),
+            ("STS_REDIS_KEY_PREFIX", "mint-prod"),
             ("STS_REDIS_TIMEOUT_MS", "500"),
         ],
         &[],
@@ -691,7 +691,7 @@ fn runtime_config_parses_redis_shared_state_backends() -> TestResult {
         cfg.replay_backend,
         ReplayBackend::Redis {
             url: "redis://127.0.0.1:6379/0".to_string(),
-            key_prefix: "qumint-prod".to_string(),
+            key_prefix: "mint-prod".to_string(),
             timeout_ms: 500,
             require_tls: false,
             tls: no_redis_tls()
@@ -701,7 +701,7 @@ fn runtime_config_parses_redis_shared_state_backends() -> TestResult {
         cfg.revocation_backend,
         RevocationBackend::Redis {
             url: "redis://127.0.0.1:6379/0".to_string(),
-            key_prefix: "qumint-prod".to_string(),
+            key_prefix: "mint-prod".to_string(),
             timeout_ms: 500,
             require_tls: false,
             tls: no_redis_tls()
@@ -713,13 +713,13 @@ fn runtime_config_parses_redis_shared_state_backends() -> TestResult {
 #[test]
 fn runtime_config_parses_replay_backend_from_full_config() -> TestResult {
     let source = runtime_config_source(
-        &[("STS_REPLAY_BACKEND", "file"), ("STS_REPLAY_DIR", "/var/lib/qumint-sts/replay")],
+        &[("STS_REPLAY_BACKEND", "file"), ("STS_REPLAY_DIR", "/var/lib/mint-sts/replay")],
         &[],
     );
     let cfg = RuntimeConfig::from_source(&source)?;
     assert_eq!(
         cfg.replay_backend,
-        ReplayBackend::File { dir: PathBuf::from("/var/lib/qumint-sts/replay") }
+        ReplayBackend::File { dir: PathBuf::from("/var/lib/mint-sts/replay") }
     );
     Ok(())
 }

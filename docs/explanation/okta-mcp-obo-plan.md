@@ -83,7 +83,7 @@ sequenceDiagram
     actor User
     participant Client as Client or AI assistant
     participant OP as OIDC authorization server
-    participant STS as Rust QuMint STS
+    participant STS as Rust Mint Secure Token Service (STS)
     participant MCP as MCP or resource server
 
     User->>Client: start session

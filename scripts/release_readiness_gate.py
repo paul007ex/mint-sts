@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create a timestamped QuMint STS release-readiness evidence bundle."""
+"""Create a timestamped Mint Secure Token Service (STS) release-readiness evidence bundle."""
 
 from __future__ import annotations
 
@@ -201,7 +201,7 @@ def evidence_gate(gate_id: str, description: str, path_value: str, required_for_
 
 def render_markdown(report: dict[str, Any]) -> str:
     lines = [
-        "# QuMint STS Release Readiness Report",
+        "# Mint Secure Token Service (STS) Release Readiness Report",
         "",
         f"- Timestamp: `{report['timestamp']}`",
         f"- Mode: `{report['mode']}`",
@@ -321,7 +321,7 @@ def build_report(args: argparse.Namespace) -> tuple[dict[str, Any], Path, Path]:
         (
             "docker-build-lightweight",
             "Build lightweight local Docker image.",
-            ["docker", "build", "-t", "qumint-sts:local", "."],
+            ["docker", "build", "-t", "mint-sts:local", "."],
             True,
             True,
             True,
@@ -329,7 +329,7 @@ def build_report(args: argparse.Namespace) -> tuple[dict[str, Any], Path, Path]:
         (
             "docker-build-ha",
             "Build HA-capable local Docker image with Redis/Valkey state.",
-            ["docker", "build", "--build-arg", "CARGO_FEATURES=redis-state", "-t", "qumint-sts:ha-local", "."],
+            ["docker", "build", "--build-arg", "CARGO_FEATURES=redis-state", "-t", "mint-sts:ha-local", "."],
             True,
             True,
             True,
@@ -337,7 +337,7 @@ def build_report(args: argparse.Namespace) -> tuple[dict[str, Any], Path, Path]:
         (
             "docker-smoke",
             "Smoke the lightweight Docker image.",
-            ["scripts/docker_smoke.sh", "qumint-sts:local"],
+            ["scripts/docker_smoke.sh", "mint-sts:local"],
             True,
             True,
             True,
@@ -404,19 +404,19 @@ def build_report(args: argparse.Namespace) -> tuple[dict[str, Any], Path, Path]:
             evidence_gate(
                 "terraform-plan-evidence",
                 "Terraform plan/apply evidence using real deployment inputs.",
-                evidence_path(args, "terraform_plan_evidence", "QUMINT_STS_TERRAFORM_PLAN_EVIDENCE"),
+                evidence_path(args, "terraform_plan_evidence", "MINT_STS_TERRAFORM_PLAN_EVIDENCE"),
                 True,
             ),
             evidence_gate(
                 "kubernetes-e2e-evidence",
                 "Real-cluster Kubernetes e2e evidence, including readiness and token lifecycle proof.",
-                evidence_path(args, "kubernetes_e2e_evidence", "QUMINT_STS_KUBERNETES_E2E_EVIDENCE"),
+                evidence_path(args, "kubernetes_e2e_evidence", "MINT_STS_KUBERNETES_E2E_EVIDENCE"),
                 True,
             ),
             evidence_gate(
                 "real-tenant-evidence",
                 "Real tenant STS acceptance evidence with real issuer, subject token, and STS /token call.",
-                evidence_path(args, "real_tenant_evidence", "QUMINT_STS_REAL_TENANT_EVIDENCE"),
+                evidence_path(args, "real_tenant_evidence", "MINT_STS_REAL_TENANT_EVIDENCE"),
                 True,
             ),
         ]
@@ -439,8 +439,8 @@ def build_report(args: argparse.Namespace) -> tuple[dict[str, Any], Path, Path]:
         "gates": [gate.as_dict() for gate in gates],
     }
 
-    json_path = output_dir / f"{stamp}-qumint-sts-readiness.json"
-    md_path = output_dir / f"{stamp}-qumint-sts-readiness.md"
+    json_path = output_dir / f"{stamp}-mint-sts-readiness.json"
+    md_path = output_dir / f"{stamp}-mint-sts-readiness.md"
     json_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     md_path.write_text(render_markdown(report), encoding="utf-8")
     return report, json_path, md_path

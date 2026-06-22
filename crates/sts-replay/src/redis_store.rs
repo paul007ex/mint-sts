@@ -289,8 +289,8 @@ mod tests {
 
     #[test]
     fn redis_key_hashes_raw_material() {
-        let key = redis_key("qumint-prod", "replay", "raw-jti-secret");
-        assert!(key.starts_with("qumint-prod:replay:"));
+        let key = redis_key("mint-prod", "replay", "raw-jti-secret");
+        assert!(key.starts_with("mint-prod:replay:"));
         assert!(!key.contains("raw-jti-secret"));
     }
 
@@ -314,7 +314,7 @@ mod tests {
         let url = std::env::var("STS_REDIS_TEST_URL")?;
         let config = RedisStateConfig {
             url,
-            key_prefix: format!("qumint-test-{}", std::process::id()),
+            key_prefix: format!("mint-test-{}", std::process::id()),
             timeout: Duration::from_millis(1_000),
             tls: RedisTlsMaterial {
                 root_cert: std::env::var("STS_REDIS_TEST_TLS_CA_FILE")

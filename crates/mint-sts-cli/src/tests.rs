@@ -20,7 +20,7 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[test]
 fn parser_accepts_explicit_jwks_inspect_command() -> TestResult {
-    let cli = Cli::try_parse_from(["qumint-sts-cli", "jwks", "inspect", "--file", "jwks.json"])?;
+    let cli = Cli::try_parse_from(["mint-sts-cli", "jwks", "inspect", "--file", "jwks.json"])?;
 
     assert!(matches!(
         cli.command,
@@ -32,7 +32,7 @@ fn parser_accepts_explicit_jwks_inspect_command() -> TestResult {
 #[test]
 fn parser_accepts_explicit_key_rotate_command() -> TestResult {
     let cli = Cli::try_parse_from([
-        "qumint-sts-cli",
+        "mint-sts-cli",
         "key",
         "rotate",
         "--key-file",
@@ -55,7 +55,7 @@ fn parser_accepts_explicit_key_rotate_command() -> TestResult {
 #[test]
 fn parser_accepts_dpop_key_generate_command() -> TestResult {
     let cli =
-        Cli::try_parse_from(["qumint-sts-cli", "dpop", "key", "generate", "--out", "dpop.json"])?;
+        Cli::try_parse_from(["mint-sts-cli", "dpop", "key", "generate", "--out", "dpop.json"])?;
 
     assert!(matches!(
         cli.command,
@@ -68,7 +68,7 @@ fn parser_accepts_dpop_key_generate_command() -> TestResult {
 
 #[test]
 fn parser_accepts_pqc_preflight_command() -> TestResult {
-    let cli = Cli::try_parse_from(["qumint-sts-cli", "pqc", "preflight"])?;
+    let cli = Cli::try_parse_from(["mint-sts-cli", "pqc", "preflight"])?;
     assert!(matches!(cli.command, Command::Pqc { command: PqcCommand::Preflight }));
     Ok(())
 }
@@ -76,7 +76,7 @@ fn parser_accepts_pqc_preflight_command() -> TestResult {
 #[test]
 fn parser_accepts_pqc_key_generate_command() -> TestResult {
     let cli = Cli::try_parse_from([
-        "qumint-sts-cli",
+        "mint-sts-cli",
         "pqc",
         "key",
         "generate",
@@ -104,7 +104,7 @@ fn parser_accepts_pqc_key_generate_command() -> TestResult {
 #[test]
 fn parser_accepts_pqc_key_rotate_command() -> TestResult {
     let cli = Cli::try_parse_from([
-        "qumint-sts-cli",
+        "mint-sts-cli",
         "pqc",
         "key",
         "rotate",
@@ -131,7 +131,7 @@ fn parser_accepts_pqc_key_rotate_command() -> TestResult {
 #[test]
 fn parser_accepts_token_verify_command() -> TestResult {
     let cli = Cli::try_parse_from([
-        "qumint-sts-cli",
+        "mint-sts-cli",
         "token",
         "verify",
         "--token-file",
@@ -181,7 +181,7 @@ async fn pqc_preflight_reports_openssl_mldsa_readiness() -> TestResult {
 #[cfg(feature = "pqc-openssl-unstable")]
 #[test]
 fn pqc_key_generate_and_inspect_do_not_print_private_material() -> TestResult {
-    let dir = unique_temp_dir("qumint-sts-cli-pqc-key")?;
+    let dir = unique_temp_dir("mint-sts-cli-pqc-key")?;
     let private_file = dir.join("mldsa-private.json");
     let public_file = dir.join("mldsa-public.jwks.json");
     let output = generate_pqc_key(PqcKeyGenerateArgs {
@@ -227,7 +227,7 @@ fn pqc_key_generate_and_inspect_do_not_print_private_material() -> TestResult {
 #[cfg(feature = "pqc-openssl-unstable")]
 #[tokio::test]
 async fn pqc_key_rotate_dry_run_validates_without_writing_files() -> TestResult {
-    let dir = unique_temp_dir("qumint-sts-cli-pqc-rotate-dry-run")?;
+    let dir = unique_temp_dir("mint-sts-cli-pqc-rotate-dry-run")?;
     let key_file = dir.join("sts_mldsa_private.json");
     let overlap_file = dir.join("sts_mldsa_retiring.jwks.json");
     let (old_private, _) = mldsa_private_jwk_with_kid("old-ml-kid")?;
@@ -261,7 +261,7 @@ async fn pqc_key_rotate_dry_run_validates_without_writing_files() -> TestResult 
 #[cfg(feature = "pqc-openssl-unstable")]
 #[tokio::test]
 async fn pqc_key_rotate_stages_old_public_key_before_replacing_private_key() -> TestResult {
-    let dir = unique_temp_dir("qumint-sts-cli-pqc-rotate-success")?;
+    let dir = unique_temp_dir("mint-sts-cli-pqc-rotate-success")?;
     let key_file = dir.join("sts_mldsa_private.json");
     let overlap_file = dir.join("sts_mldsa_retiring.jwks.json");
     let (old_private, old_public) = mldsa_private_jwk_with_kid("old-ml-kid")?;
@@ -316,7 +316,7 @@ async fn pqc_key_rotate_stages_old_public_key_before_replacing_private_key() -> 
 #[cfg(feature = "pqc-openssl-unstable")]
 #[tokio::test]
 async fn pqc_key_rotate_rejects_public_current_key_without_writing_overlap() -> TestResult {
-    let dir = unique_temp_dir("qumint-sts-cli-pqc-rotate-public-current")?;
+    let dir = unique_temp_dir("mint-sts-cli-pqc-rotate-public-current")?;
     let key_file = dir.join("sts_mldsa_public.json");
     let overlap_file = dir.join("sts_mldsa_retiring.jwks.json");
     let (_, old_public) = mldsa_private_jwk_with_kid("public-only-ml")?;
@@ -347,7 +347,7 @@ async fn pqc_key_rotate_rejects_public_current_key_without_writing_overlap() -> 
 #[cfg(feature = "pqc-openssl-unstable")]
 #[tokio::test]
 async fn token_verify_accepts_mldsa_akp_jwks_and_redacts_token() -> TestResult {
-    let dir = unique_temp_dir("qumint-sts-cli-token-verify-mldsa")?;
+    let dir = unique_temp_dir("mint-sts-cli-token-verify-mldsa")?;
     let token_file = dir.join("token.jwt");
     let jwks_file = dir.join("jwks.json");
     let generated =
@@ -389,7 +389,7 @@ async fn token_verify_accepts_mldsa_akp_jwks_and_redacts_token() -> TestResult {
 #[test]
 fn parser_accepts_exchange_command() -> TestResult {
     let cli = Cli::try_parse_from([
-        "qumint-sts-cli",
+        "mint-sts-cli",
         "exchange",
         "--sts-url",
         "http://127.0.0.1:8888/tenant1",
@@ -445,7 +445,7 @@ fn exchange_endpoint_derives_token_path_from_path_bearing_issuer() -> TestResult
 
 #[tokio::test]
 async fn exchange_posts_form_and_prints_verified_redacted_claims() -> TestResult {
-    let dir = unique_temp_dir("qumint-sts-cli-exchange-success")?;
+    let dir = unique_temp_dir("mint-sts-cli-exchange-success")?;
     let subject_file = dir.join("subject.txt");
     let actor_file = dir.join("actor.jwt");
     let dpop_file = dir.join("dpop.jwt");
@@ -533,7 +533,7 @@ async fn exchange_posts_form_and_prints_verified_redacted_claims() -> TestResult
 #[cfg(feature = "pqc-openssl-unstable")]
 #[tokio::test]
 async fn exchange_verifies_mldsa_akp_jwks_and_redacts_token() -> TestResult {
-    let dir = unique_temp_dir("qumint-sts-cli-exchange-mldsa-success")?;
+    let dir = unique_temp_dir("mint-sts-cli-exchange-mldsa-success")?;
     let subject_file = dir.join("subject.txt");
     let actor_file = dir.join("actor.jwt");
     let jwks_file = dir.join("jwks.json");
@@ -597,7 +597,7 @@ async fn exchange_verifies_mldsa_akp_jwks_and_redacts_token() -> TestResult {
 #[cfg(feature = "pqc-openssl-unstable")]
 #[tokio::test]
 async fn exchange_rejects_wrong_mldsa_akp_jwks_without_printing_token() -> TestResult {
-    let dir = unique_temp_dir("qumint-sts-cli-exchange-mldsa-wrong-jwks")?;
+    let dir = unique_temp_dir("mint-sts-cli-exchange-mldsa-wrong-jwks")?;
     let subject_file = dir.join("subject.txt");
     let actor_file = dir.join("actor.jwt");
     let jwks_file = dir.join("jwks.json");
@@ -656,7 +656,7 @@ async fn exchange_rejects_wrong_mldsa_akp_jwks_without_printing_token() -> TestR
 
 #[tokio::test]
 async fn exchange_generates_dpop_proof_and_checks_holder_binding() -> TestResult {
-    let dir = unique_temp_dir("qumint-sts-cli-exchange-dpop-generated")?;
+    let dir = unique_temp_dir("mint-sts-cli-exchange-dpop-generated")?;
     let subject_file = dir.join("subject.txt");
     let actor_file = dir.join("actor.jwt");
     let dpop_key_file = dir.join("dpop_private_jwk.json");
@@ -729,7 +729,7 @@ async fn exchange_generates_dpop_proof_and_checks_holder_binding() -> TestResult
 
 #[tokio::test]
 async fn exchange_generates_dpop_proof_with_public_htu_override() -> TestResult {
-    let dir = unique_temp_dir("qumint-sts-cli-exchange-dpop-public-htu")?;
+    let dir = unique_temp_dir("mint-sts-cli-exchange-dpop-public-htu")?;
     let subject_file = dir.join("subject.txt");
     let actor_file = dir.join("actor.jwt");
     let dpop_key_file = dir.join("dpop_private_jwk.json");
@@ -810,7 +810,7 @@ async fn exchange_generates_dpop_proof_with_public_htu_override() -> TestResult 
 
 #[tokio::test]
 async fn exchange_oauth_error_is_redacted_and_returns_runtime_error() -> TestResult {
-    let dir = unique_temp_dir("qumint-sts-cli-exchange-error")?;
+    let dir = unique_temp_dir("mint-sts-cli-exchange-error")?;
     let subject_file = dir.join("subject.txt");
     let actor_file = dir.join("actor.jwt");
     fs::write(&subject_file, "subject-token-secret\n")?;
@@ -876,7 +876,7 @@ fn jwks_inspection_prints_public_metadata_only() -> TestResult {
 
 #[tokio::test]
 async fn key_inspect_command_reads_public_file() -> TestResult {
-    let path = unique_temp_path("qumint-sts-cli-public-key.json")?;
+    let path = unique_temp_path("mint-sts-cli-public-key.json")?;
     fs::write(
         &path,
         r#"{"kty":"RSA","kid":"kid-1","use":"sig","alg":"RS256","n":"AQAB","e":"AQAB"}"#,
@@ -897,7 +897,7 @@ async fn key_inspect_command_reads_public_file() -> TestResult {
 
 #[tokio::test]
 async fn dpop_key_generate_writes_private_file_without_printing_material() -> TestResult {
-    let dir = unique_temp_dir("qumint-sts-cli-dpop-key-generate")?;
+    let dir = unique_temp_dir("mint-sts-cli-dpop-key-generate")?;
     let key_file = dir.join("dpop_private_jwk.json");
 
     let output = run(Cli {
@@ -945,7 +945,7 @@ async fn dpop_key_generate_writes_private_file_without_printing_material() -> Te
 
 #[tokio::test]
 async fn key_rotate_dry_run_validates_without_writing_files() -> TestResult {
-    let dir = unique_temp_dir("qumint-sts-cli-rotate-dry-run")?;
+    let dir = unique_temp_dir("mint-sts-cli-rotate-dry-run")?;
     let key_file = dir.join("obo_sts_private_key.json");
     let overlap_file = dir.join("obo_sts_retiring_jwks.json");
     let (old_private, _) = private_jwk_with_kid("old-kid")?;
@@ -974,7 +974,7 @@ async fn key_rotate_dry_run_validates_without_writing_files() -> TestResult {
 
 #[tokio::test]
 async fn key_rotate_stages_old_public_key_before_replacing_private_key() -> TestResult {
-    let dir = unique_temp_dir("qumint-sts-cli-rotate-success")?;
+    let dir = unique_temp_dir("mint-sts-cli-rotate-success")?;
     let key_file = dir.join("obo_sts_private_key.json");
     let overlap_file = dir.join("obo_sts_retiring_jwks.json");
     let (old_private, old_public) = private_jwk_with_kid("old-kid")?;
@@ -1023,7 +1023,7 @@ async fn key_rotate_stages_old_public_key_before_replacing_private_key() -> Test
 
 #[tokio::test]
 async fn key_rotate_rejects_public_current_key_without_writing_overlap() -> TestResult {
-    let dir = unique_temp_dir("qumint-sts-cli-rotate-public-current")?;
+    let dir = unique_temp_dir("mint-sts-cli-rotate-public-current")?;
     let key_file = dir.join("obo_sts_private_key.json");
     let overlap_file = dir.join("obo_sts_retiring_jwks.json");
     let (_, old_public) = private_jwk_with_kid("public-only")?;
@@ -1050,7 +1050,7 @@ async fn key_rotate_rejects_public_current_key_without_writing_overlap() -> Test
 
 #[tokio::test]
 async fn key_rotate_rejects_bad_overlap_without_replacing_private_key() -> TestResult {
-    let dir = unique_temp_dir("qumint-sts-cli-rotate-bad-overlap")?;
+    let dir = unique_temp_dir("mint-sts-cli-rotate-bad-overlap")?;
     let key_file = dir.join("obo_sts_private_key.json");
     let overlap_file = dir.join("obo_sts_retiring_jwks.json");
     let (old_private, _) = private_jwk_with_kid("old-kid")?;
@@ -1079,7 +1079,7 @@ async fn key_rotate_rejects_bad_overlap_without_replacing_private_key() -> TestR
 #[tokio::test]
 async fn key_rotate_rejects_private_overlap_without_leaking_or_replacing_private_key() -> TestResult
 {
-    let dir = unique_temp_dir("qumint-sts-cli-rotate-private-overlap")?;
+    let dir = unique_temp_dir("mint-sts-cli-rotate-private-overlap")?;
     let key_file = dir.join("obo_sts_private_key.json");
     let overlap_file = dir.join("obo_sts_retiring_jwks.json");
     let (old_private, _) = private_jwk_with_kid("old-kid")?;

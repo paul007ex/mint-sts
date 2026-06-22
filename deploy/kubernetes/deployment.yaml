@@ -1,10 +1,10 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: qumint-sts
-  namespace: qumint-sts
+  name: mint-sts
+  namespace: mint-sts
   labels:
-    app.kubernetes.io/name: qumint-sts
+    app.kubernetes.io/name: mint-sts
 spec:
   replicas: 1
   strategy:
@@ -14,13 +14,13 @@ spec:
       maxUnavailable: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: qumint-sts
+      app.kubernetes.io/name: mint-sts
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: qumint-sts
+        app.kubernetes.io/name: mint-sts
       annotations:
-        qumint-sts.io/secret-revision: "REPLACE_ON_SECRET_ROTATION"
+        mint-sts.io/secret-revision: "REPLACE_ON_SECRET_ROTATION"
     spec:
       terminationGracePeriodSeconds: 60
       topologySpreadConstraints:
@@ -29,7 +29,7 @@ spec:
           whenUnsatisfiable: DoNotSchedule
           labelSelector:
             matchLabels:
-              app.kubernetes.io/name: qumint-sts
+              app.kubernetes.io/name: mint-sts
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -40,7 +40,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: sts
-          image: qumint-sts:local
+          image: mint-sts:local
           imagePullPolicy: IfNotPresent
           args: ["serve"]
           ports:
@@ -48,7 +48,7 @@ spec:
               containerPort: 8888
           envFrom:
             - configMapRef:
-                name: qumint-sts-config
+                name: mint-sts-config
           env:
             - name: OBO_STS_KEY_FILE
               value: /run/secrets/sts/obo_sts_private_key.json
@@ -107,5 +107,5 @@ spec:
       volumes:
         - name: sts-secrets
           secret:
-            secretName: qumint-sts-secrets
+            secretName: mint-sts-secrets
             defaultMode: 0440

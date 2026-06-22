@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the qumint-sts secure Rust audit loop."""
+"""Run the mint-sts secure Rust audit loop."""
 
 from __future__ import annotations
 
@@ -164,7 +164,7 @@ def scan_production_rust() -> bool:
 
 
 def strict_supply_chain_commands() -> dict[str, list[str]]:
-    cli_manifest = REPO / "crates/qumint-sts-cli/Cargo.toml"
+    cli_manifest = REPO / "crates/mint-sts-cli/Cargo.toml"
     return {
         "cargo-audit": ["cargo", "audit"],
         "cargo-deny": ["cargo", "deny", "check"],

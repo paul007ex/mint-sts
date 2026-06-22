@@ -1,14 +1,14 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: qumint-sts
-  namespace: qumint-sts
+  name: mint-sts
+  namespace: mint-sts
   labels:
-    app.kubernetes.io/name: qumint-sts
+    app.kubernetes.io/name: mint-sts
 spec:
   type: ClusterIP
   selector:
-    app.kubernetes.io/name: qumint-sts
+    app.kubernetes.io/name: mint-sts
   ports:
     - name: http
       port: 8888

@@ -23,7 +23,7 @@ The end-user, human, or entity that **owns the protected resource** and can **gr
 **Claims in issued token:**
 - `sub` claim = subject
 
-**QuMint STS role:**
+**Mint Secure Token Service (STS) role:**
 - **Validates** the subject_token against a trusted IdP
 - **Includes** subject identity in the issued token as `sub` claim
 
@@ -43,7 +43,7 @@ The server that **validates tokens**, **enforces policy**, and **issues new acce
 - Must validate the subject_token and actor_token
 - Issues access_token
 
-**QuMint STS role:**
+**Mint Secure Token Service (STS) role:**
 - **WE ARE THIS**
 - Validate incoming tokens
 - Enforce delegation/scope policy
@@ -86,7 +86,7 @@ The downstream API that **consumes the issued token** and **validates it** befor
   - Verify `cnf.jkt` claim matches proof key thumbprint
 - RFC 8693 (implicit): Validate both `sub` and `act` claims for audit/delegation
 
-**QuMint STS role:**
+**Mint Secure Token Service (STS) role:**
 - **OUT OF SCOPE** for this audit
 - We issue the token; your resource server validates it
 
@@ -122,7 +122,7 @@ The application/service that **calls the authorization server** (makes STS reque
   - `DPoP` header with proof JWT (typ=dpop+jwt, signed, htm/htu/iat/jti/jwk present)
   - For every request, new proof with unique jti
 
-**QuMint STS role:**
+**Mint Secure Token Service (STS) role:**
 - **Validate** client authentication (assertion signature, jti replay)
 - **Validate** that client_id (or assertion sub) is authorized to request tokens
 - **Accept** the subject_token and actor_token the client provides
@@ -146,7 +146,7 @@ The **delegated authority** — the service/agent to whom the subject has grante
 - `act` claim = nested actor identity structure: `{sub: "actor-id"}`
 - RFC 8693 §4.1: "The actor is someone to whom the subject has delegated authority"
 
-**QuMint STS role:**
+**Mint Secure Token Service (STS) role:**
 - **Validate** the actor_token against its issuer
 - **Extract** actor identity (subject of actor_token)
 - **Include** both `sub` (subject) and `act` (actor) in issued token
@@ -160,7 +160,7 @@ Each RFC requirement maps to **exactly one party** (the party that must implemen
 
 | Party | RFC Sections | In Audit Scope? |
 |---|---|---|
-| **Authorization Server (QuMint STS)** | 8693 §2.1–4, 7523 §2–5, 9449 §3.1–3.2 | ✅ YES — all requirements audited |
+| **Authorization Server (Mint Secure Token Service (STS))** | 8693 §2.1–4, 7523 §2–5, 9449 §3.1–3.2 | ✅ YES — all requirements audited |
 | **Client** | 8693 §2.1 (form params), 7523 §2 (assertion), 9449 §2.1 (proof) | ❌ NO — client obligations not audited |
 | **Resource Server** | 9449 §3.3 (proof validation), 8725 §7 (token validation) | ❌ NO — out of scope |
 | **Subject (Resource Owner)** | Implicit (owns subject_token) | ❌ NO — implicit |
@@ -172,7 +172,7 @@ Each RFC requirement maps to **exactly one party** (the party that must implemen
 
 1. **Conformance Ledgers** — Each requirement row includes the exact party name from this section
 2. **XLSX Columns** — "Party (RFC Name)" matches one of the 5 definitions above
-3. **Scope Filtering** — "IN" = QuMint STS must do this; "OUT" = client or resource server
+3. **Scope Filtering** — "IN" = Mint Secure Token Service (STS) must do this; "OUT" = client or resource server
 4. **Issue Filing** — When filing a bug, cite the RFC requirement AND the party responsible
 
 ---
@@ -188,7 +188,7 @@ Each RFC requirement maps to **exactly one party** (the party that must implemen
 - **STS Responsibility**: Authorization Server MUST validate it
 - **Scope in Audit**: 
   - Client obligation → OUT (not audited; client's responsibility)
-  - STS validation → IN (audited; QuMint STS must validate)
+  - STS validation → IN (audited; Mint Secure Token Service (STS) must validate)
 
 **Conformance Row:**
 ```

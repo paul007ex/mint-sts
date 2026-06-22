@@ -57,9 +57,9 @@ jobs:
 
       - name: Default build excludes Redis dependency
         run: |
-          cargo tree -p qumint-sts-cli > /tmp/qumint-sts-default-tree.txt
-          if grep -E '(^|[[:space:]])redis v' /tmp/qumint-sts-default-tree.txt; then
-            echo "default qumint-sts-cli build must not compile redis; use --features redis-state for HA builds" >&2
+          cargo tree -p mint-sts-cli > /tmp/mint-sts-default-tree.txt
+          if grep -E '(^|[[:space:]])redis v' /tmp/mint-sts-default-tree.txt; then
+            echo "default mint-sts-cli build must not compile redis; use --features redis-state for HA builds" >&2
             exit 1
           fi
 

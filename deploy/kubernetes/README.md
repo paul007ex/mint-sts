@@ -1,13 +1,13 @@
 # Kubernetes Reference Deployment
 
 This reference deployment is for issue #42. It is a starting point for running
-`qumint-sts serve`; it is not a production hardening or high-availability claim.
+`mint-sts serve`; it is not a production hardening or high-availability claim.
 
 The manifests keep runtime configuration and key material outside the image:
 
-- non-secret runtime values are supplied by `qumint-sts-config`;
+- non-secret runtime values are supplied by `mint-sts-config`;
 - private signing key and trust-anchor JWKS files are mounted from
-  `qumint-sts-secrets`;
+  `mint-sts-secrets`;
 - the container binds on `0.0.0.0:8888` inside the Pod, so the deployment sets
   `ALLOW_INSECURE_HTTP_BIND=true`; external traffic must terminate TLS before it
   reaches the Service;
@@ -48,7 +48,7 @@ and policy values with the deployment-owned values for the tenant.
 Create the secret from local files. Do not commit the rendered secret:
 
 ```bash
-kubectl -n qumint-sts create secret generic qumint-sts-secrets \
+kubectl -n mint-sts create secret generic mint-sts-secrets \
   --from-file=obo_sts_private_key.json=secrets/obo_sts_private_key.json \
   --from-file=actor_jwks.json=secrets/actor_jwks.json \
   --from-file=client_jwks.json=secrets/client_jwks.json \
@@ -63,8 +63,8 @@ If live IdP JWKS retrieval is intended instead of `IDP_JWKS_FILE`, remove the
 The STS loads signing key and JWKS material at process startup. Kubernetes may
 project changed Secret files into a running Pod, but that does not change the
 active in-memory signer or trust anchors. When key or JWKS material changes,
-update `qumint-sts-secrets`, change the Pod template annotation
-`qumint-sts.io/secret-revision`, and apply the Deployment so Kubernetes rolls
+update `mint-sts-secrets`, change the Pod template annotation
+`mint-sts.io/secret-revision`, and apply the Deployment so Kubernetes rolls
 the Pod intentionally.
 
 ## Validate
@@ -92,7 +92,7 @@ scripts/kind_k8s_e2e.sh
 
 ```bash
 kubectl apply -f deploy/kubernetes/
-kubectl -n qumint-sts rollout status deployment/qumint-sts
+kubectl -n mint-sts rollout status deployment/mint-sts
 ```
 
 ## Terraform Reference
@@ -110,7 +110,7 @@ terraform -chdir=deploy/terraform/kubernetes validate
 ## Smoke
 
 ```bash
-kubectl -n qumint-sts port-forward service/qumint-sts 8888:8888
+kubectl -n mint-sts port-forward service/mint-sts 8888:8888
 curl -fsS http://127.0.0.1:8888/.well-known/oauth-authorization-server
 curl -fsS http://127.0.0.1:8888/jwks
 ```

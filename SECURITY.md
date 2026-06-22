@@ -1,13 +1,13 @@
 # Security Policy
 
-QuMint STS is a security-sensitive OAuth 2 token exchange service. Please report
+Mint Secure Token Service (STS) is a security-sensitive OAuth 2 token exchange service. Please report
 suspected vulnerabilities privately.
 
 ## Reporting a Vulnerability
 
 Use GitHub private vulnerability reporting:
 
-https://github.com/paul007ex/qumint-sts/security/advisories/new
+https://github.com/paul007ex/mint-sts/security/advisories/new
 
 Do not file a public issue for a suspected vulnerability. Do not include bearer
 tokens, subject tokens, actor/client assertions, private keys, Authorization
@@ -20,7 +20,7 @@ a secure exchange channel is agreed.
 
 ## Supported Versions
 
-QuMint STS is pre-1.0. Security fixes are targeted at the `main` branch and the
+Mint Secure Token Service (STS) is pre-1.0. Security fixes are targeted at the `main` branch and the
 latest tagged release candidate, when one exists.
 
 | Version | Supported |

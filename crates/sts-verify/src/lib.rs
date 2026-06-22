@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Trust-anchor, discovery, and token-verification policy for `QuMint STS`.
+//! Trust-anchor, discovery, and token-verification policy for `Mint Secure Token Service (STS)`.
 //!
 //! This crate owns the side-effect-free trust configuration boundary plus the
 //! HTTP-based discovery/JWKS fetchers and JWT verification helpers that the

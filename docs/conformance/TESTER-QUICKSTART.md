@@ -1,7 +1,7 @@
 # RFC 8693 Audit — Tester Quick Start
 
-**Goal:** Run real curl tests against Okta + QuMint STS, capture results in XLSX  
-**Time:** ~30 minutes  
+**Goal:** Run real curl tests against Okta + Mint Secure Token Service (STS), capture results in XLSX
+**Time:** ~30 minutes
 **Skill:** Bash + curl (no coding required)
 
 ---
@@ -11,7 +11,7 @@
 ### 1. Start STS
 ```bash
 cd "$(git rev-parse --show-toplevel)"
-cargo run -p qumint-sts-cli -- serve
+cargo run -p mint-sts-cli -- serve
 # Wait for "Listening on http://127.0.0.1:8888"
 ```
 
@@ -38,8 +38,8 @@ echo "Subject token: ${SUBJECT_TOKEN:0:50}..."
 
 ## Test 1: Subject Token Required (POSITIVE)
 
-**What:** Valid subject_token → STS returns 200 + access_token  
-**RFC:** RFC 8693 §2.1 lines 344-352  
+**What:** Valid subject_token → STS returns 200 + access_token
+**RFC:** RFC 8693 §2.1 lines 344-352
 
 ```bash
 curl -i -X POST "$STS_ENDPOINT" \
@@ -57,8 +57,8 @@ curl -i -X POST "$STS_ENDPOINT" \
 
 ## Test 2: Subject Token Required (NEGATIVE)
 
-**What:** Missing subject_token → STS returns 400 invalid_request  
-**RFC:** RFC 8693 §2.1 lines 344-352  
+**What:** Missing subject_token → STS returns 400 invalid_request
+**RFC:** RFC 8693 §2.1 lines 344-352
 
 ```bash
 curl -i -X POST "$STS_ENDPOINT" \
@@ -76,8 +76,8 @@ curl -i -X POST "$STS_ENDPOINT" \
 
 ## Test 3: Actor Token + Type Together (POSITIVE)
 
-**What:** Both actor_token + actor_token_type present → 200  
-**RFC:** RFC 8693 §2.1 lines 368-376  
+**What:** Both actor_token + actor_token_type present → 200
+**RFC:** RFC 8693 §2.1 lines 368-376
 
 ```bash
 # Get an actor token (can use same as subject_token for this test)
@@ -98,8 +98,8 @@ curl -i -X POST "$STS_ENDPOINT" \
 
 ## Test 4: Actor Token Without Type (NEGATIVE)
 
-**What:** Only actor_token, no actor_token_type → 400  
-**RFC:** RFC 8693 §2.1 lines 368-376  
+**What:** Only actor_token, no actor_token_type → 400
+**RFC:** RFC 8693 §2.1 lines 368-376
 
 ```bash
 curl -i -X POST "$STS_ENDPOINT" \
@@ -146,13 +146,13 @@ curl -i -X POST "$STS_ENDPOINT" \
 
 ## What Success Looks Like
 
-✅ **All 4 tests completed**  
-✅ **Actual Status matches Expected** (200 for positive, 400 for negative)  
-✅ **Response bodies are valid JSON** (not HTML error pages)  
-✅ **Positive tests include access_token**  
-✅ **Negative tests include error codes**  
-✅ **XLSX yellow cells all filled**  
-✅ **Versions documented at top**  
+✅ **All 4 tests completed**
+✅ **Actual Status matches Expected** (200 for positive, 400 for negative)
+✅ **Response bodies are valid JSON** (not HTML error pages)
+✅ **Positive tests include access_token**
+✅ **Negative tests include error codes**
+✅ **XLSX yellow cells all filled**
+✅ **Versions documented at top**
 
 **Sign off:** Initial + date in XLSX, then send to auditor
 

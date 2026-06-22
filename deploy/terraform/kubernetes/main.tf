@@ -145,7 +145,7 @@ resource "kubernetes_deployment_v1" "this" {
       metadata {
         labels = local.labels
         annotations = {
-          "qumint-sts.io/secret-revision" = var.sts_secret_revision
+          "mint-sts.io/secret-revision" = var.sts_secret_revision
         }
       }
 

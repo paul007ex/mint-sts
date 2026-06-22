@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Runtime configuration and target-policy loading for `QuMint STS`.
+//! Runtime configuration and target-policy loading for `Mint Secure Token Service (STS)`.
 //!
 //! This crate owns env parsing and deployment-owned authorization data loading.
 //! It is intentionally side-effect free at import time; callers opt into loading

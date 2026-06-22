@@ -24,8 +24,8 @@ def main() -> int:
         "FROM builder-base AS pqc-builder",
         "FROM runtime-base AS runtime-pqc",
         "FROM runtime-base AS runtime",
-        "COPY --from=builder /src/target/release/qumint-sts-cli /usr/local/bin/qumint-sts-cli",
-        "COPY --from=pqc-builder /src/target/release/qumint-sts-cli /usr/local/bin/qumint-sts-cli",
+        "COPY --from=builder /src/target/release/mint-sts-cli /usr/local/bin/mint-sts-cli",
+        "COPY --from=pqc-builder /src/target/release/mint-sts-cli /usr/local/bin/mint-sts-cli",
     ]
     for needle in required:
         if needle not in text:

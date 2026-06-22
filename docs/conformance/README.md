@@ -1,4 +1,4 @@
-# QuMint STS Conformance
+# Mint Secure Token Service (STS) Conformance
 
 This directory separates current executable conformance evidence from historical
 audit snapshots.
@@ -6,7 +6,7 @@ audit snapshots.
 ## Current Source Of Truth
 
 `rfc8693-token-exchange-matrix.csv` is the current RFC 8693 token-exchange
-profile matrix for QuMint STS.
+profile matrix for Mint Secure Token Service (STS).
 
 It is executable:
 
@@ -21,7 +21,7 @@ It is executable:
 
 Use this wording in release notes and product docs:
 
-> QuMint STS implements a production RFC 8693 token-exchange profile for
+> Mint Secure Token Service (STS) implements a production RFC 8693 token-exchange profile for
 > supported access-token exchanges, with executable conformance coverage for
 > supported behavior and explicit unsupported/out-of-scope rows for features
 > outside the product profile.

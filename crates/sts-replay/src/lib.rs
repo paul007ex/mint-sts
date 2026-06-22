@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Replay-state crate for `qumint-sts`.
+//! Replay-state crate for `mint-sts`.
 //!
 //! This crate owns jti replay state, sender-constraining replay keys, and the
 //! fail-closed replay policy.

@@ -110,7 +110,7 @@ Recommended logical key shape before backend-specific hashing or encoding:
 
 Where:
 
-- `prefix` is deployment-owned, for example `qumint-sts`;
+- `prefix` is deployment-owned, for example `mint-sts`;
 - `issuer_hash` is a digest of the STS issuer that owns the state;
 - `kind` is one of `actor`, `client`, or `dpop`;
 - `key_hash` is a digest of the replay namespace plus caller-controlled token
@@ -185,9 +185,9 @@ Shared file-backed proof mode:
 
 ```text
 STS_REPLAY_BACKEND=file
-STS_REPLAY_DIR=/var/lib/qumint-sts/replay
+STS_REPLAY_DIR=/var/lib/mint-sts/replay
 STS_REVOCATION_BACKEND=file
-STS_REVOCATION_DIR=/var/lib/qumint-sts/revocation
+STS_REVOCATION_DIR=/var/lib/mint-sts/revocation
 ```
 
 The file backend requires a real shared POSIX/RWX volume when more than one
@@ -200,7 +200,7 @@ Future Redis/Valkey production mode:
 STS_REPLAY_BACKEND=redis
 STS_REVOCATION_BACKEND=redis
 STS_REDIS_URL=rediss://...
-STS_REDIS_KEY_PREFIX=qumint-sts
+STS_REDIS_KEY_PREFIX=mint-sts
 STS_REDIS_REQUIRE_TLS=true
 ```
 

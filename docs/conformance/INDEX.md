@@ -1,6 +1,6 @@
 # Conformance Index
 
-The current QuMint STS RFC 8693 token-exchange conformance source of truth is:
+The current Mint Secure Token Service (STS) RFC 8693 token-exchange conformance source of truth is:
 
 - `rfc8693-token-exchange-matrix.csv`
 
@@ -14,7 +14,7 @@ They are retained for traceability but are not current release evidence.
 
 For current product claims, use scoped profile language:
 
-> QuMint STS implements a production RFC 8693 token-exchange profile for
+> Mint Secure Token Service (STS) implements a production RFC 8693 token-exchange profile for
 > supported access-token exchanges.
 
 Do not use unqualified "fully compliant" language unless the supported profile,

@@ -149,7 +149,7 @@ fn bootstrap_fixture(dir: &Path) -> TestResult<BootstrapFixture> {
         ("OBO_STS_KEY_FILE", sts_key_file.display().to_string()),
         ("GATEWAY_ACTOR_ID", "chat-mcp".to_string()),
         ("STS_SIGNING_PROVIDER", "file".to_string()),
-        ("STS_SIGNING_KID", "qumint-sts-key-1".to_string()),
+        ("STS_SIGNING_KID", "mint-sts-key-1".to_string()),
         ("STS_SIGNING_ALG", "RS256".to_string()),
         ("STS_TOKEN_EXCHANGE_MODE", "both".to_string()),
         ("CLIENT_AUTH_POLICY", "auto".to_string()),
@@ -246,7 +246,7 @@ async fn bootstrap_rejects_redis_backend_when_feature_is_absent() -> TestResult 
     pairs.push(("STS_REPLAY_BACKEND".to_string(), "redis".to_string()));
     pairs.push(("STS_REDIS_URL".to_string(), "rediss://redis.example.invalid:6380/0".to_string()));
     pairs.push(("STS_REDIS_REQUIRE_TLS".to_string(), "true".to_string()));
-    pairs.push(("STS_REDIS_KEY_PREFIX".to_string(), "qumint-test".to_string()));
+    pairs.push(("STS_REDIS_KEY_PREFIX".to_string(), "mint-test".to_string()));
     pairs.push(("STS_REDIS_TIMEOUT_MS".to_string(), "500".to_string()));
     let source = ConfigSource::from_pairs(pairs);
     let err = build_state_from_source(&source)

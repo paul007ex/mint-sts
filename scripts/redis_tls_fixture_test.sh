@@ -13,8 +13,8 @@ need docker
 need openssl
 need python3
 
-workdir="$(mktemp -d "${TMPDIR:-/tmp}/qumint-sts-redis-tls.XXXXXX")"
-container="qumint-sts-redis-tls-$$"
+workdir="$(mktemp -d "${TMPDIR:-/tmp}/mint-sts-redis-tls.XXXXXX")"
+container="mint-sts-redis-tls-$$"
 # Keep fixture credentials URL-safe. This value is embedded in a rediss://
 # userinfo field below; raw base64 can contain '/', '+', or '=' and make the
 # Rust client parse a different URL than redis-cli's raw -a password path.
@@ -47,7 +47,7 @@ extendedKeyUsage = clientAuth
 EOF_CERT
 
 openssl req -x509 -newkey rsa:3072 -sha256 -days 1 -nodes \
-  -subj "/CN=qumint-sts-redis-test-ca" \
+  -subj "/CN=mint-sts-redis-test-ca" \
   -keyout "$workdir/ca.key" \
   -out "$workdir/ca.crt" >/dev/null 2>&1
 
@@ -65,7 +65,7 @@ openssl x509 -req -sha256 -days 1 \
   -out "$workdir/server.crt" >/dev/null 2>&1
 
 openssl req -newkey rsa:3072 -nodes \
-  -subj "/CN=qumint-sts-client" \
+  -subj "/CN=mint-sts-client" \
   -keyout "$workdir/client.key" \
   -out "$workdir/client.csr" >/dev/null 2>&1
 

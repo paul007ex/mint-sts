@@ -18,7 +18,7 @@ REQUIRED_COLUMNS = {
     "section",
     "area",
     "requirement",
-    "qumint_scope",
+    "mint_scope",
     "status",
     "test_command",
     "test_name",
@@ -108,7 +108,7 @@ def validate() -> list[str]:
         test_name = row.get("test_name", "").strip()
         test_command = row.get("test_command", "").strip()
         notes = row.get("notes", "").strip()
-        scope = row.get("qumint_scope", "").strip()
+        scope = row.get("mint_scope", "").strip()
 
         if not area:
             errors.append(f"line {line_number} {row_id}: area is required")
@@ -136,7 +136,7 @@ def validate() -> list[str]:
             )
 
         if not scope:
-            errors.append(f"line {line_number} {row_id}: qumint_scope is required")
+            errors.append(f"line {line_number} {row_id}: mint_scope is required")
 
         if status == "implemented":
             if not test_name:

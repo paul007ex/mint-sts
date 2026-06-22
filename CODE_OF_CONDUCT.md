@@ -1,6 +1,6 @@
 # Code of Conduct
 
-QuMint STS uses a simple professional conduct policy for project participation.
+Mint Secure Token Service (STS) uses a simple professional conduct policy for project participation.
 
 ## Expected Behavior
 

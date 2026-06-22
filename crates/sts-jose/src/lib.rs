@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! JOSE/JWK/JWKS, signing, and backend-selection crate for `qumint-sts`.
+//! JOSE/JWK/JWKS, signing, and backend-selection crate for `mint-sts`.
 //!
 //! This crate owns the signing surface and fail-closed backend selection. The
 //! default build is classical RS256-only. The explicit PQC feature adds RFC 9964

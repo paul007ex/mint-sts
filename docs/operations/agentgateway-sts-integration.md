@@ -1,7 +1,7 @@
-# Agentgateway + QuMint STS Integration Runbook
+# Agentgateway + Mint Secure Token Service (STS) Integration Runbook
 
 This runbook defines the supported production integration contract for issue #290.
-It keeps QuMint STS as the RFC 8693 token-exchange service and keeps MCP gateway
+It keeps Mint Secure Token Service (STS) as the RFC 8693 token-exchange service and keeps MCP gateway
 policy, protected-resource metadata, and resource-server UX outside `sts-http`.
 
 ## Supported Mode
@@ -10,12 +10,12 @@ The supported production mode is **`gateway_exchange`**:
 
 1. `agentgateway` authenticates the caller at the edge.
 2. `agentgateway` authorizes and routes the MCP request.
-3. `agentgateway` calls QuMint STS `POST /token` using the existing RFC 8693
+3. `agentgateway` calls Mint Secure Token Service (STS) `POST /token` using the existing RFC 8693
    token-exchange endpoint with the validated subject token, a trusted
    gateway-issued actor token, and separate client authentication when required.
-4. QuMint STS validates the subject token, actor token, client authentication,
+4. Mint Secure Token Service (STS) validates the subject token, actor token, client authentication,
    issuer, target, scope, replay, revocation, and DPoP/cnf requirements.
-5. QuMint STS returns a scoped token with `sub` preserved and `act.sub` set to
+5. Mint Secure Token Service (STS) returns a scoped token with `sub` preserved and `act.sub` set to
    the gateway/backend actor.
 6. `agentgateway` forwards exactly one downstream authorization artifact: the
    scoped STS-issued token. It must not forward the original subject bearer in
@@ -26,8 +26,8 @@ valid only when explicitly configured for a narrow compatibility test. Do not
 use it as the production acceptance path for #290/#291, and do not cite it as
 release-readiness evidence.
 
-QuMint STS does not grow a `/gateway_exchange` route. `gateway_exchange` is a
-gateway route behavior that consumes QuMint through the existing `POST /token`
+Mint Secure Token Service (STS) does not grow a `/gateway_exchange` route. `gateway_exchange` is a
+gateway route behavior that consumes Mint STS through the existing `POST /token`
 surface.
 
 ## Protected-resource metadata
@@ -61,7 +61,7 @@ the MCP resource paths and the well-known metadata paths:
 /.well-known/oauth-authorization-server/<server>/mcp
 ```
 
-QuMint STS does not serve MCP protected-resource metadata. QuMint STS serves the
+Mint Secure Token Service (STS) does not serve MCP protected-resource metadata. Mint Secure Token Service (STS) serves the
 token service endpoints and metadata for itself; the gateway serves MCP
 resource metadata.
 
@@ -73,7 +73,7 @@ sequenceDiagram
   actor User as User
   participant GW as agentgateway
   participant MCP as MCP backend
-  participant STS as QuMint STS
+  participant STS as Mint Secure Token Service (STS)
   participant RS as Resource server
 
   User->>GW: MCP initialize/list/call with Okta subject token
@@ -92,7 +92,7 @@ ASCII view:
 ```text
 user subject token
   -> agentgateway edge auth
-  -> QuMint STS RFC 8693 exchange
+  -> Mint Secure Token Service (STS) RFC 8693 exchange
   -> scoped token { iss=STS, sub=user, act.sub=actor, aud=target, scope=downscoped }
   -> owned MCP backend validates scoped token
   -> downstream/resource call
@@ -102,9 +102,9 @@ user subject token
 
 | Component | Owns | Must not own |
 | --- | --- | --- |
-| `agentgateway` | Edge authentication, MCP protected-resource metadata, challenges, routing, coarse policy, STS client call in `gateway_exchange`, single scoped-token forwarding | QuMint STS claim shaping, replay state, STS signing keys, forwarding both subject and scoped tokens |
+| `agentgateway` | Edge authentication, MCP protected-resource metadata, challenges, routing, coarse policy, STS client call in `gateway_exchange`, single scoped-token forwarding | Mint Secure Token Service (STS) claim shaping, replay state, STS signing keys, forwarding both subject and scoped tokens |
 | MCP backend | Scoped-token validation, backend/resource policy, downstream token use | Treating a broad subject token as the downstream scoped token |
-| QuMint STS | RFC 8693 exchange, actor-token validation, client authentication, target/scope policy, `act`, signing, replay/revocation | MCP protected-resource metadata, MCP challenges, gateway UI |
+| Mint Secure Token Service (STS) | RFC 8693 exchange, actor-token validation, client authentication, target/scope policy, `act`, signing, replay/revocation | MCP protected-resource metadata, MCP challenges, gateway UI |
 | Resource server | Scoped token validation, audience/scope enforcement, optional introspection | Accepting broad subject tokens for scoped resource actions |
 
 `sts-http` remains thin. Its public runtime surface is `/token`, `/jwks`,
@@ -136,7 +136,7 @@ or fixture issuers for release readiness.
 
 1. Gateway no-token request fails at the edge with 401.
 2. Gateway request with a real subject token is accepted by edge auth.
-3. Gateway calls QuMint STS `POST /token` and receives a scoped token.
+3. Gateway calls Mint Secure Token Service (STS) `POST /token` and receives a scoped token.
 4. Backend receives only the scoped STS-issued token on initialize/list/call.
 5. Minted token verifies against `/jwks`.
 6. Minted claims show:
@@ -153,14 +153,14 @@ or fixture issuers for release readiness.
 
 The FastMCP reference server should operate as a resource server in production.
 `agentgateway` is the protected resource from the MCP client's perspective. It
-validates the broad user token, serves RFC 9728 metadata, calls QuMint STS,
-strips the original subject token, and forwards only the scoped QuMint token to
+validates the broad user token, serves RFC 9728 metadata, calls Mint Secure Token Service (STS),
+strips the original subject token, and forwards only the scoped Mint STS token to
 FastMCP.
 
-FastMCP must validate the QuMint token:
+FastMCP must validate the Mint STS token:
 
-- `iss` is QuMint STS
-- signature verifies against QuMint JWKS
+- `iss` is Mint Secure Token Service (STS)
+- signature verifies against Mint STS JWKS
 - `aud` equals the MCP server audience
 - `scope` authorizes the requested tool
 - `sub` is the preserved user
@@ -169,7 +169,7 @@ FastMCP must validate the QuMint token:
 
 Server-driven compatibility mode is allowed only for explicitly marked lab or
 legacy tests. In that mode FastMCP may serve RFC 9728 metadata, validate the
-broad user token, and call QuMint STS itself. That mode proves compatibility,
+broad user token, and call Mint Secure Token Service (STS) itself. That mode proves compatibility,
 not the production security posture.
 
 ## Required Negative Evidence
@@ -205,7 +205,7 @@ not contain raw credentials.
 - #291 tracks the canonical `gateway_exchange` single-token contract.
 - #265 tracks the observed OSS `agentgateway` upstream 401 after edge auth in
   the older passthrough/server-driven path.
-- #264 tracks the lab-side endpoint-vs-issuer audience split; the QuMint STS
+- #264 tracks the lab-side endpoint-vs-issuer audience split; the Mint Secure Token Service (STS)
   regression guard is already in the product repo.
 - #279 tracks managed TLS/credentialed Redis/Valkey proof for shared state.
 - #271/#243 track real Okta/MCP acceptance evidence.

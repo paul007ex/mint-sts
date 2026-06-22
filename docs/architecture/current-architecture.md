@@ -1,4 +1,4 @@
-# QuMint STS current architecture
+# Mint Secure Token Service (STS) current architecture
 
 This document describes the current Rust STS product architecture. Gateway,
 MCP, QuAuthz, and resource-server behavior are included only where they define
@@ -21,7 +21,7 @@ the STS boundary.
 
 ## Product boundary
 
-QuMint STS is a Security Token Service for OAuth 2.0 Token Exchange
+Mint Secure Token Service (STS) is a Security Token Service for OAuth 2.0 Token Exchange
 (RFC 8693). It validates an incoming subject token plus actor/client
 credentials, applies target and scope policy, and mints a narrowed downstream
 access token.
@@ -54,7 +54,7 @@ sequenceDiagram
     participant U as User / subject
     participant AS as Authorization Server
     participant A as Actor / client
-    participant STS as QuMint STS
+    participant STS as Mint Secure Token Service (STS)
     participant RS as Resource server
 
     U->>AS: Authenticate
@@ -87,7 +87,7 @@ The issued delegation token preserves the user as `sub` and records the actor in
 
 ```mermaid
 flowchart TB
-    CLI[qumint-sts-cli]
+    CLI[mint-sts-cli]
     HTTP[sts-http]
     Exchange[sts-exchange]
     Core[sts-core]
@@ -167,7 +167,7 @@ Common gates must apply to every exchange path:
 
 ## Signing profiles
 
-QuMint STS has two delivery profiles:
+Mint Secure Token Service (STS) has two delivery profiles:
 
 | Profile | Build | Runtime intent | Typical alg |
 | --- | --- | --- | --- |
@@ -246,14 +246,14 @@ route belongs in `sts-http`.
 
 ## CLI surface
 
-`qumint-sts-cli` is the operator and developer entry point:
+`mint-sts-cli` is the operator and developer entry point:
 
 ```bash
-cargo run -p qumint-sts-cli -- --help
-cargo run -p qumint-sts-cli -- bootstrap-check
-cargo run -p qumint-sts-cli -- serve
-cargo run -p qumint-sts-cli -- smoke
-cargo run -p qumint-sts-cli -- exchange --help
+cargo run -p mint-sts-cli -- --help
+cargo run -p mint-sts-cli -- bootstrap-check
+cargo run -p mint-sts-cli -- serve
+cargo run -p mint-sts-cli -- smoke
+cargo run -p mint-sts-cli -- exchange --help
 ```
 
 The `exchange` helper posts the same RFC 8693 form a REST caller would send. It
@@ -283,7 +283,7 @@ The supported enterprise integration is gateway-driven token exchange:
 ```mermaid
 flowchart LR
     Client[MCP client] -->|subject token| Gateway[agentgateway / QuGateway]
-    Gateway -->|RFC 8693 POST /token| STS[QuMint STS]
+    Gateway -->|RFC 8693 POST /token| STS[Mint Secure Token Service (STS)]
     STS -->|scoped token with sub and act| Gateway
     Gateway -->|one downstream bearer token| Backend[MCP backend / resource server]
 ```
@@ -325,12 +325,12 @@ Skipped release-required gates must be recorded as skipped, not passing.
 
 ## Non-goals
 
-- QuMint STS is not a full OAuth authorization server.
-- QuMint STS is not an MCP gateway or protected-resource metadata service.
-- QuMint STS does not issue refresh tokens or ID tokens.
-- QuMint STS does not provide user consent.
-- QuMint STS does not claim KMS/HSM key custody until provider work lands.
-- QuMint STS does not claim JWE, ML-KEM, encrypt/decrypt endpoints, or PQC VPN
+- Mint Secure Token Service (STS) is not a full OAuth authorization server.
+- Mint Secure Token Service (STS) is not an MCP gateway or protected-resource metadata service.
+- Mint Secure Token Service (STS) does not issue refresh tokens or ID tokens.
+- Mint Secure Token Service (STS) does not provide user consent.
+- Mint Secure Token Service (STS) does not claim KMS/HSM key custody until provider work lands.
+- Mint Secure Token Service (STS) does not claim JWE, ML-KEM, encrypt/decrypt endpoints, or PQC VPN
   readiness from ML-DSA signing alone.
-- QuMint STS does not claim hosted/public release readiness from a local
+- Mint Secure Token Service (STS) does not claim hosted/public release readiness from a local
   `--skip-heavy` readiness run.

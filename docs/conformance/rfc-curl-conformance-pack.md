@@ -1,6 +1,6 @@
 # RFC / OIDC curl conformance pack
 
-One executable curl test per protocol requirement, run against a live `qumint-sts-cli serve`
+One executable curl test per protocol requirement, run against a live `mint-sts-cli serve`
 instance and classified pass/fail. This is the runnable companion to
 `docs/requirements/rust-v2-contract-ledger.md` — each row maps to an `R-NNN` ledger ID
 and the primary RFC clause it proves.
@@ -18,7 +18,7 @@ export STS=http://127.0.0.1:18888
 #   STS_SUBJECT_TOKEN_SIGNING_ALGS=RS256, STS_INBOUND_ASSERTION_ALGS=RS256,
 #   TARGET_POLICY_JSON='{"api://obo":{"scopes":["vpn.connect","read","write"],
 #                        "accepted_token_signing_algs":["RS256"],"pqc_required":false}}'
-qumint-sts-cli serve &
+mint-sts-cli serve &
 ./conformance.sh        # see scripts/ companion; prints PASS/FAIL per requirement
 ```
 

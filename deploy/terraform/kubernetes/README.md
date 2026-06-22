@@ -1,6 +1,6 @@
 # Terraform Kubernetes Reference Deployment
 
-This module is a reference deployment for `qumint-sts serve`. It is intentionally
+This module is a reference deployment for `mint-sts serve`. It is intentionally
 small and keeps runtime configuration, trust anchors, and signing material outside
 the image.
 
@@ -97,10 +97,10 @@ runtime:
 
 ```bash
 python3 scripts/check_docker_profiles.py
-docker build --build-arg CARGO_FEATURES=redis-state -t qumint-sts:ha-local .
+docker build --build-arg CARGO_FEATURES=redis-state -t mint-sts:ha-local .
 
 terraform -chdir=deploy/terraform/kubernetes plan \
-  -var='image=qumint-sts:ha-local' \
+  -var='image=mint-sts:ha-local' \
   -var='replicas=2' \
   -var='sts_replay_backend=redis' \
   -var='sts_revocation_backend=redis' \
@@ -109,7 +109,7 @@ terraform -chdir=deploy/terraform/kubernetes plan \
   -var='sts_redis_tls_ca_pem=<redacted-ca-pem>' \
   -var='sts_redis_tls_client_cert_pem=<redacted-client-cert-pem>' \
   -var='sts_redis_tls_client_key_pem=<redacted-client-key-pem>' \
-  -var='sts_redis_key_prefix=qumint-prod' \
+  -var='sts_redis_key_prefix=mint-prod' \
   -var='sts_redis_timeout_ms=500' \
   ...
 ```
@@ -150,5 +150,5 @@ project changed Secret files into a running Pod, but that does not change the
 active in-memory signer or trust anchors. When mounted key or JWKS material
 changes, update the Secret and change `sts_secret_revision` in the same Terraform
 apply. The module writes that revision to the Pod template annotation
-`qumint-sts.io/secret-revision`, which forces a rollout without publishing a
+`mint-sts.io/secret-revision`, which forces a rollout without publishing a
 hash of private key material.

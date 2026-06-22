@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the qumint-sts crate dependency boundary."""
+"""Check the mint-sts crate dependency boundary."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 WORKSPACE_CRATES = {
-    "qumint-sts-cli",
+    "mint-sts-cli",
     "sts-config",
     "sts-core",
     "sts-dpop",
@@ -21,10 +21,10 @@ WORKSPACE_CRATES = {
 }
 
 ALLOWED_NORMAL_WORKSPACE_DEPS = {
-    # `qumint-sts-cli` can bootstrap the HTTP runtime and run operator key workflows.
+    # `mint-sts-cli` can bootstrap the HTTP runtime and run operator key workflows.
     # Key rotation uses JOSE-owned RSA/JWK generation instead of duplicating
     # private-key handling in the CLI crate.
-    "qumint-sts-cli": {"sts-dpop", "sts-http", "sts-jose"},
+    "mint-sts-cli": {"sts-dpop", "sts-http", "sts-jose"},
     "sts-config": set(),
     "sts-core": set(),
     "sts-dpop": set(),
@@ -190,13 +190,13 @@ def main() -> int:
             transport_deps = direct_deps & TRANSPORT_ONLY_NORMAL_DEPS
             if transport_deps:
                 errors.append(f"{crate_name} depends on transport-only crates: {sorted(transport_deps)}")
-        if crate_name not in {"qumint-sts-cli", "sts-verify"}:
+        if crate_name not in {"mint-sts-cli", "sts-verify"}:
             network_deps = direct_deps & NETWORK_CLIENT_NORMAL_DEPS
             if network_deps:
                 errors.append(
                     f"{crate_name} depends on network-client crates: {sorted(network_deps)}"
                 )
-        if crate_name not in {"qumint-sts-cli", "sts-http", "sts-verify"}:
+        if crate_name not in {"mint-sts-cli", "sts-http", "sts-verify"}:
             async_deps = direct_deps & ASYNC_RUNTIME_NORMAL_DEPS
             if async_deps:
                 errors.append(f"{crate_name} depends directly on async runtime crates: {sorted(async_deps)}")

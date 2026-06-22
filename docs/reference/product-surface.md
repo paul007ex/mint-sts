@@ -12,15 +12,15 @@ the Rust repo has copied every Python document.
 | Introspection | Shipped: authenticated `POST /introspect` for STS-issued access tokens. Inactive responses are minimal. | issues #68; ledger R-023B/R-038A | No direct Python equivalent |
 | Revocation | Shipped: authenticated `POST /revoke` for STS-issued access tokens, enforced by `/introspect`. Unknown tokens return 200. | issues #88; ledger R-023C/R-038B | No direct Python equivalent |
 | Authorization server metadata | Shipped: `GET /.well-known/oauth-authorization-server`, including path-aware issuer aliases and truthful token/introspection/revocation endpoint links. No authorization endpoint is shipped. | ledger R-024 through R-031A | Python `sts-delegate` API docs |
-| Protected resource metadata and challenges | Moved out of `sts-http`: RFC 9728 protected-resource metadata, MCP challenges, and resource-server validation belong to QuGateway/gateway adapters. QuMint STS remains the upstream RFC 8693 token-exchange service. The supported production integration contract is `gateway_exchange`: the gateway calls QuMint `POST /token` and forwards only the scoped STS-issued token downstream. | issues #240/#242/#290/#291; qugateway#1/#2/#3/#5; `docs/operations/agentgateway-sts-integration.md` | No direct Python equivalent |
+| Protected resource metadata and challenges | Moved out of `sts-http`: RFC 9728 protected-resource metadata, MCP challenges, and resource-server validation belong to QuGateway/gateway adapters. Mint Secure Token Service (STS) remains the upstream RFC 8693 token-exchange service. The supported production integration contract is `gateway_exchange`: the gateway calls Mint STS `POST /token` and forwards only the scoped STS-issued token downstream. | issues #240/#242/#290/#291; qugateway#1/#2/#3/#5; `docs/operations/agentgateway-sts-integration.md` | No direct Python equivalent |
 | JWKS | Shipped: `GET /jwks` publishes public STS signing keys only. | ledger R-032/R-079 | Python `sts-delegate` claims docs |
-| CLI | Shipped: `serve`, `bootstrap-check`, `smoke`, JWKS/key inspection, file-backed RSA rotation, DPoP key generation, token verification, and redacted `exchange`. | `README.md`; `crates/qumint-sts-cli/src/main.rs`; ledger R-129 | Python CLI/docs are historical only |
+| CLI | Shipped: `serve`, `bootstrap-check`, `smoke`, JWKS/key inspection, file-backed RSA rotation, DPoP key generation, token verification, and redacted `exchange`. | `README.md`; `crates/mint-sts-cli/src/main.rs`; ledger R-129 | Python CLI/docs are historical only |
 | Delegation | Shipped: subject `sub` is preserved and actor is recorded in `act.sub`. | `crates/sts-core/src/lib.rs`; ledger R-068/R-070 | `claims.md`; `rfc8693-mapping.md` |
 | Impersonation | Shipped as opt-in policy path; minted token omits `act`. | ledger R-069/R-094 through R-101 | `configuration.md`; `rfc8693-mapping.md` |
 | DPoP | Shipped for token-endpoint proof validation and minted `cnf.jkt`; resource-server proof validation is out of scope. | `crates/sts-dpop`; ledger R-107 through R-120 | Python DPoP tests |
 | PQC | Shipped as an explicit feature-gated ML-DSA signing path with PQC-preferred target policy, ML-DSA inbound actor-token and client-assertion verification, and no silent downgrade. The default Rust build remains a lightweight classical RS256 profile. Not FIPS validated. | README; ledger R-082/R-082A/R-130; issues #72/#73/#74/#78/#131/#135/#320 | Python PQC intent docs |
 | Metrics | Shipped opt-in `/metrics`; disabled by default. | README; ledger R-044 | Python transport docs |
-| Release artifacts | Shipped as source tags, hosted/local `qumint-sts-cli` archives, and local Docker build. Homebrew, GHCR, `cargo-binstall`, and crates.io are not shipped in this phase. | README; `.github/workflows/release.yml`; `scripts/package_release.sh`; Dockerfile | No direct Python equivalent |
+| Release artifacts | Shipped as source tags, hosted/local `mint-sts-cli` archives, and local Docker build. Homebrew, GHCR, `cargo-binstall`, and crates.io are not shipped in this phase. | README; `.github/workflows/release.yml`; `scripts/package_release.sh`; Dockerfile | No direct Python equivalent |
 
 ## Claims Vocabulary
 
@@ -76,7 +76,7 @@ the Rust repo has copied every Python document.
 | `reference/errors.md` | Convert into a Rust endpoint error page tied to `sts-http` contract tests. |
 | `reference/api.md` | Convert into Rust crate/API and HTTP API references; keep full Authorization Server routes as non-goals. |
 | `reference/glossary.md` | Convert into a Rust glossary using protocol terms, not Python module names. |
-| `how-to/run-as-a-service.md` | Convert into Rust `qumint-sts-cli serve` operations guidance and link to the production runbook. |
+| `how-to/run-as-a-service.md` | Convert into Rust `mint-sts-cli serve` operations guidance and link to the production runbook. |
 | `how-to/configure-your-idp.md` | Convert into Rust config guidance. Live Okta proof must stay separate from offline fixtures. |
 | `how-to/configure-target-policy.md` | Convert into target policy examples backed by `sts-config` behavior. |
 | `how-to/verify-a-scoped-token.md` | Convert into Rust `/jwks` and CLI verification guidance with redacted tokens. |

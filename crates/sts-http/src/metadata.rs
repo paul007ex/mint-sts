@@ -79,7 +79,7 @@ pub(crate) async fn openapi() -> impl IntoResponse {
             serde_json::json!({
                 "openapi": "3.1.0",
                 "info": {
-                    "title": "qumint-sts",
+                    "title": "mint-sts",
                     "version": env!("CARGO_PKG_VERSION")
                 },
                 "paths": {}

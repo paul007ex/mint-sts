@@ -29,7 +29,7 @@ output "pod_disruption_budget_name" {
 }
 
 output "service_name" {
-  description = "ClusterIP service name for qumint-sts."
+  description = "ClusterIP service name for mint-sts."
   value       = kubernetes_service_v1.this.metadata[0].name
 }
 

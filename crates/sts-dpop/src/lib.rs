@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! RFC 9449 DPoP proof validation for `qumint-sts`.
+//! RFC 9449 DPoP proof validation for `mint-sts`.
 //!
 //! DPoP proof verification is intentionally separate from trusted-token
 //! verification: a proof is self-signed by the holder key embedded in the JOSE

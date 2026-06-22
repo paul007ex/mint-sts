@@ -1,14 +1,14 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: qumint-sts-config
-  namespace: qumint-sts
+  name: mint-sts-config
+  namespace: mint-sts
   labels:
-    app.kubernetes.io/name: qumint-sts
+    app.kubernetes.io/name: mint-sts
 data:
   IDP_ISSUER: "https://idp.invalid/"
   EXPECTED_SUBJECT_AUD: "api://chat-mcp"
-  OBO_STS_ISSUER: "https://qumint-sts.invalid"
+  OBO_STS_ISSUER: "https://mint-sts.invalid"
   ACTOR_IDS: "chat-mcp,databricks-mcp,servicenow-mcp"
   CLIENT_IDS: "chat-mcp,databricks-mcp,servicenow-mcp"
   GATEWAY_ACTOR_ID: "chat-mcp"

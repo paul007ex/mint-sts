@@ -1,4 +1,4 @@
-# QuMint STS
+# Mint Secure Token Service (STS)
 
 **Production-grade OAuth 2.0 Security Token Service for RFC 8693 token exchange**
 
@@ -9,7 +9,7 @@
 [![PQC](https://img.shields.io/badge/PQC-ML--DSA%20feature--gated-8b5cf6)](#signing-profiles)
 [![License](https://img.shields.io/badge/license-Elastic%202.0-111827)](LICENSE)
 
-QuMint STS mints narrowed, scoped on-behalf-of tokens with the RFC 8693 `act`
+Mint Secure Token Service (STS) mints narrowed, scoped on-behalf-of tokens with the RFC 8693 `act`
 delegation claim. It is intentionally small at runtime: the HTTP crate exposes
 the STS token lifecycle, while gateway, MCP protected-resource, and application
 authorization concerns stay outside the STS boundary.
@@ -47,7 +47,7 @@ sequenceDiagram
     participant User as Subject / User
     participant Actor as Actor / Agent
     participant GW as Gateway
-    participant STS as QuMint STS
+    participant STS as Mint Secure Token Service (STS)
     participant RS as Resource Server
 
     User->>GW: Authenticated subject token
@@ -64,7 +64,7 @@ sequenceDiagram
 | Surface | Status | Notes |
 |---|---:|---|
 | Rust library crates | Current | Core implementation split across `sts-*` crates. |
-| Rust CLI | Current | `qumint-sts-cli` supports serve, smoke, exchange, key/JWKS inspection, rotation, and PQC preflight. |
+| Rust CLI | Current | `mint-sts-cli` supports serve, smoke, exchange, key/JWKS inspection, rotation, and PQC preflight. |
 | HTTP STS | Current | `/token`, `/jwks`, discovery, `/introspect`, `/revoke`, health/readiness, OpenAPI, optional metrics. |
 | Docker | Current local path | Local image build and smoke test are supported; GHCR publication is a release follow-up. |
 | Kubernetes | Reference | Raw manifests and Terraform Kubernetes module are included for validation and deployment proof. |
@@ -80,7 +80,7 @@ sequenceDiagram
 - `sts-replay` - jti replay state and sender-constraining replay keys
 - `sts-config` - configuration and bootstrap
 - `sts-http` - `/token`, `/introspect`, `/revoke`, `/jwks`, authorization-server discovery, health/readiness, optional metrics, and error mapping
-- `qumint-sts-cli` - rotation, smoke, RFC 8693 exchange, token verification, and ops helpers
+- `mint-sts-cli` - rotation, smoke, RFC 8693 exchange, token verification, and ops helpers
 
 ## Compatibility Rule
 
@@ -114,11 +114,11 @@ security-sensitive behavior is reviewable instead of hidden in transport glue.
 
 ## Runtime bootstrap
 
-`qumint-sts-cli` now exposes the Rust HTTP runtime boundary:
+`mint-sts-cli` now exposes the Rust HTTP runtime boundary:
 
 ```bash
-cargo run -p qumint-sts-cli -- bootstrap-check
-cargo run -p qumint-sts-cli -- serve
+cargo run -p mint-sts-cli -- bootstrap-check
+cargo run -p mint-sts-cli -- serve
 ```
 
 `bootstrap-check` loads runtime config, the STS signing key, IdP/actor/client
@@ -141,14 +141,14 @@ defaults to `127.0.0.1:8888`.
 For Rust users, run the CLI directly from source:
 
 ```bash
-cargo run -p qumint-sts-cli -- --help
+cargo run -p mint-sts-cli -- --help
 ```
 
 After runtime configuration is present, run startup checks or the server:
 
 ```bash
-cargo run -p qumint-sts-cli -- bootstrap-check
-cargo run -p qumint-sts-cli -- serve
+cargo run -p mint-sts-cli -- bootstrap-check
+cargo run -p mint-sts-cli -- serve
 ```
 
 To build an installable local archive without hosted GitHub Actions:
@@ -156,40 +156,40 @@ To build an installable local archive without hosted GitHub Actions:
 ```bash
 scripts/package_release.sh
 shasum -a 256 -c dist/SHA256SUMS
-for sbom in dist/qumint-sts-cli-*.spdx.json; do python3 -m json.tool "$sbom" >/dev/null; done
-tar -tzf dist/qumint-sts-cli-*-*.tar.gz
+for sbom in dist/mint-sts-cli-*.spdx.json; do python3 -m json.tool "$sbom" >/dev/null; done
+tar -tzf dist/mint-sts-cli-*-*.tar.gz
 ```
 
 Install the binary from the archive:
 
 ```bash
 mkdir -p ~/.local/bin
-tar -xzf dist/qumint-sts-cli-*-*.tar.gz -C /tmp
-install -m 0755 /tmp/qumint-sts-cli-*-*/qumint-sts-cli ~/.local/bin/qumint-sts-cli
-qumint-sts-cli --help
+tar -xzf dist/mint-sts-cli-*-*.tar.gz -C /tmp
+install -m 0755 /tmp/mint-sts-cli-*-*/mint-sts-cli ~/.local/bin/mint-sts-cli
+mint-sts-cli --help
 ```
 
-The local archive contains the `qumint-sts-cli` binary plus public README/LICENSE material
+The local archive contains the `mint-sts-cli` binary plus public README/LICENSE material
 when present. It does not include generated keys, tokens, environment files, or
 runtime policy files. `dist/` is ignored by git.
 
-Tagged releases publish hosted `qumint-sts-cli` archives to GitHub Releases after the
+Tagged releases publish hosted `mint-sts-cli` archives to GitHub Releases after the
 release workflow succeeds. Verify downloaded archives before installing:
 
 ```bash
 release_tag=v0.1.0
 gh release download "$release_tag" \
-  --repo paul007ex/qumint-sts \
-  --pattern 'qumint-sts-cli-*.tar.gz' \
-  --pattern 'qumint-sts-cli-*.spdx.json' \
+  --repo paul007ex/mint-sts \
+  --pattern 'mint-sts-cli-*.tar.gz' \
+  --pattern 'mint-sts-cli-*.spdx.json' \
   --pattern SHA256SUMS
 shasum -a 256 -c SHA256SUMS
-gh attestation verify qumint-sts-cli-*.tar.gz \
-  --repo paul007ex/qumint-sts \
-  --cert-identity-regex 'https://github.com/paul007ex/qumint-sts/.github/workflows/release.yml@refs/tags/.*'
-gh attestation verify qumint-sts-cli-*.spdx.json \
-  --repo paul007ex/qumint-sts \
-  --cert-identity-regex 'https://github.com/paul007ex/qumint-sts/.github/workflows/release.yml@refs/tags/.*'
+gh attestation verify mint-sts-cli-*.tar.gz \
+  --repo paul007ex/mint-sts \
+  --cert-identity-regex 'https://github.com/paul007ex/mint-sts/.github/workflows/release.yml@refs/tags/.*'
+gh attestation verify mint-sts-cli-*.spdx.json \
+  --repo paul007ex/mint-sts \
+  --cert-identity-regex 'https://github.com/paul007ex/mint-sts/.github/workflows/release.yml@refs/tags/.*'
 ```
 
 Published GHCR images, Homebrew, `cargo-binstall`, and crates.io publication are
@@ -201,9 +201,9 @@ To build the lightweight local Docker image:
 
 ```bash
 python3 scripts/check_docker_profiles.py
-docker build -t qumint-sts:local .
-scripts/docker_smoke.sh qumint-sts:local
-docker run --rm qumint-sts:local --help
+docker build -t mint-sts:local .
+scripts/docker_smoke.sh mint-sts:local
+docker run --rm mint-sts:local --help
 ```
 
 The default Docker build is classical RS256 and does not download or build the
@@ -212,7 +212,7 @@ Build an HA-capable classical image explicitly when using Redis replay and
 revocation:
 
 ```bash
-docker build --build-arg CARGO_FEATURES=redis-state -t qumint-sts:ha-local .
+docker build --build-arg CARGO_FEATURES=redis-state -t mint-sts:ha-local .
 ```
 
 Build a PQC-capable image only through the explicit PQC target:
@@ -221,7 +221,7 @@ Build a PQC-capable image only through the explicit PQC target:
 docker build \
   --target runtime-pqc \
   --build-arg CARGO_FEATURES=pqc \
-  -t qumint-sts:pqc-local .
+  -t mint-sts:pqc-local .
 ```
 
 For a PQC plus Redis/Valkey image, pass both features explicitly:
@@ -230,7 +230,7 @@ For a PQC plus Redis/Valkey image, pass both features explicitly:
 docker build \
   --target runtime-pqc \
   --build-arg CARGO_FEATURES=pqc,redis-state \
-  -t qumint-sts:pqc-ha-local .
+  -t mint-sts:pqc-ha-local .
 ```
 
 The Dockerfile is a local build path, not a GHCR publication claim. Runtime
@@ -241,7 +241,7 @@ read-only mounted files; they are not baked into the image:
 docker run --rm -p 8888:8888 \
   --env-file sts.env \
   -v "$PWD/secrets:/run/secrets/sts:ro" \
-  qumint-sts:local serve
+  mint-sts:local serve
 ```
 
 The image runs as a non-root `sts` user. Mounted key/JWKS files must be readable
@@ -308,20 +308,20 @@ as `signing_alg_selected`, `pqc_fallback`, and a sanitized fallback reason.
 Check compiled PQC/OpenSSL readiness without loading deployment keys:
 
 ```bash
-cargo run -p qumint-sts-cli -- pqc preflight
+cargo run -p mint-sts-cli -- pqc preflight
 ```
 
 Generate and inspect a local ML-DSA signing key without printing private
 material:
 
 ```bash
-cargo run -p qumint-sts-cli -- \
+cargo run -p mint-sts-cli -- \
   pqc key generate \
   --alg ML-DSA-65 \
   --out ./secrets/sts_mldsa_private.json \
   --public-jwks-out ./secrets/sts_mldsa_public.jwks.json
 
-cargo run -p qumint-sts-cli -- \
+cargo run -p mint-sts-cli -- \
   pqc key inspect --file ./secrets/sts_mldsa_private.json
 ```
 
@@ -379,7 +379,7 @@ using them as filenames and records with atomic create-new semantics:
 
 ```bash
 STS_REPLAY_BACKEND=file
-STS_REPLAY_DIR=/var/lib/qumint-sts/replay
+STS_REPLAY_DIR=/var/lib/mint-sts/replay
 ```
 
 If the shared replay directory is unavailable at startup or while serving, replay
@@ -388,22 +388,22 @@ one STS replica on the default in-memory backend.
 
 ## Operator CLI
 
-`qumint-sts-cli` also includes offline-safe operator checks:
+`mint-sts-cli` also includes offline-safe operator checks:
 
 ```bash
-cargo run -p qumint-sts-cli -- smoke
-cargo run -p qumint-sts-cli -- smoke --allow-network
-cargo run -p qumint-sts-cli -- jwks inspect --file public_jwks.json
-cargo run -p qumint-sts-cli -- key inspect --file public_jwk.json
-cargo run -p qumint-sts-cli -- key rotate --dry-run \
+cargo run -p mint-sts-cli -- smoke
+cargo run -p mint-sts-cli -- smoke --allow-network
+cargo run -p mint-sts-cli -- jwks inspect --file public_jwks.json
+cargo run -p mint-sts-cli -- key inspect --file public_jwk.json
+cargo run -p mint-sts-cli -- key rotate --dry-run \
   --key-file secrets/obo_sts_private_key.json \
   --extra-jwks-file secrets/obo_sts_retiring_jwks.json
-cargo run -p qumint-sts-cli -- key rotate \
+cargo run -p mint-sts-cli -- key rotate \
   --key-file secrets/obo_sts_private_key.json \
   --extra-jwks-file secrets/obo_sts_retiring_jwks.json
-cargo run -p qumint-sts-cli -- dpop key generate \
+cargo run -p mint-sts-cli -- dpop key generate \
   --out secrets/dpop_holder_private_jwk.json
-cargo run -p qumint-sts-cli -- exchange \
+cargo run -p mint-sts-cli -- exchange \
   --sts-url http://127.0.0.1:8888/tenant1 \
   --subject-token-file user_access_token.txt \
   --actor-token-file chat-mcp.jwt \
@@ -465,7 +465,7 @@ provider-specific future workflow.
 
 ## Release shape
 
-Current releases use GitHub tag source archives, tag-driven hosted `qumint-sts-cli`
+Current releases use GitHub tag source archives, tag-driven hosted `mint-sts-cli`
 archives when `.github/workflows/release.yml` succeeds, plus locally
 reproducible archives from `scripts/package_release.sh`. Workspace crates
 inherit `publish = false`; crates.io publication is intentionally out of scope
@@ -505,9 +505,9 @@ python3 scripts/security_audit_loop.py
 scripts/package_release.sh
 shasum -a 256 -c dist/SHA256SUMS
 python3 scripts/check_docker_profiles.py
-docker build -t qumint-sts:local .
-docker build --build-arg CARGO_FEATURES=redis-state -t qumint-sts:ha-local .
-scripts/docker_smoke.sh qumint-sts:local
+docker build -t mint-sts:local .
+docker build --build-arg CARGO_FEATURES=redis-state -t mint-sts:ha-local .
+scripts/docker_smoke.sh mint-sts:local
 terraform -chdir=deploy/terraform/kubernetes fmt -check
 terraform -chdir=deploy/terraform/kubernetes init -backend=false
 terraform -chdir=deploy/terraform/kubernetes validate
@@ -541,10 +541,10 @@ proof.
 
 ## License
 
-QuMint STS is **source-available** under the [Elastic License 2.0](LICENSE).
+Mint Secure Token Service (STS) is **source-available** under the [Elastic License 2.0](LICENSE).
 
-You may use, copy, modify, and self-host QuMint STS freely. You may **not** provide
-QuMint STS to third parties as a hosted or managed service. See [`LICENSE`](LICENSE)
+You may use, copy, modify, and self-host Mint Secure Token Service (STS) freely. You may **not** provide
+Mint Secure Token Service (STS) to third parties as a hosted or managed service. See [`LICENSE`](LICENSE)
 for the full terms.
 
 Copyright (c) 2026 Paul Volosen.
@@ -554,7 +554,7 @@ Copyright (c) 2026 Paul Volosen.
 Use GitHub issues for non-sensitive bugs, release-readiness gaps, and feature
 work. Use GitHub private vulnerability reporting for suspected vulnerabilities:
 
-https://github.com/paul007ex/qumint-sts/security/advisories/new
+https://github.com/paul007ex/mint-sts/security/advisories/new
 
 Release verification and supply-chain evidence are documented in
 [Release security](docs/operations/release-security.md). Contribution

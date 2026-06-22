@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-`qumint-sts/` is the Rust-native v2 product for the STS. Keep the workspace
+`mint-sts/` is the Rust-native v2 product for the STS. Keep the workspace
 small, explicit, and layered. The initial crates are:
 
 - `sts-core` for token-exchange policy and claim shaping
@@ -12,7 +12,7 @@ small, explicit, and layered. The initial crates are:
 - `sts-jose` for JOSE/JWK/JWKS and signing backend selection
 - `sts-config` for env parsing and resolved startup config
 - `sts-http` for `/token`, `/jwks`, discovery, and error mapping
-- `qumint-sts-cli` for ops, rotation, smoke, exchange, and token-verification helpers
+- `mint-sts-cli` for ops, rotation, smoke, exchange, and token-verification helpers
 
 Do not mirror the Python tree one-for-one unless the boundary is actually useful in Rust.
 Prefer small crates with explicit ownership and clear dependency direction.
@@ -63,7 +63,7 @@ Use protocol terminology consistently:
 
 - `subject` = the user
 - `actor` = the party acting for them
-- `qumint-sts` = the STS itself
+- `mint-sts` = the STS itself
 - `resource server` = the downstream consumer of the token
 
 Do not mirror Python file names just because they exist there. Choose Rust module and
@@ -101,13 +101,13 @@ enterprise pattern is gateway-driven token exchange:
 
 - `agentgateway` or the selected gateway owns MCP protected-resource metadata,
   `WWW-Authenticate` challenges, edge authentication, route policy, and the RFC
-  8693 call to QuMint STS.
-- QuMint STS owns only the standards-based token service surface, especially
+  8693 call to Mint Secure Token Service (STS).
+- Mint Secure Token Service (STS) owns only the standards-based token service surface, especially
   `POST /token`, JWKS, introspection, revocation, and its own authorization
   server metadata. It must not grow MCP protected-resource routes or
   `/gateway_exchange`.
 - MCP/FastMCP backends are resource servers. In production evidence they must
-  receive and validate only the scoped QuMint-issued token, including issuer,
+  receive and validate only the scoped Mint STS-issued token, including issuer,
   JWKS signature, audience, scope, preserved `sub`, and `act.sub`.
 - Broad IdP/user tokens must not be forwarded to protected MCP backend paths.
   Server-driven OBO or subject-token passthrough is a legacy/lab exception only;
@@ -141,13 +141,13 @@ Use the Rust-native skills for Rust work:
 
 Use the Rust sts-delegate adapters when the work is repo-specific:
 
-- `qumint-sts-anti-pattern-audit` for Rust STS issue/code/security/parity QA
+- `mint-sts-anti-pattern-audit` for Rust STS issue/code/security/parity QA
 - `rust-dpop-sender-constraint` for RFC 9449 DPoP and `cnf.jkt` behavior
 - `rust-oss-release-auditor` for Rust release, artifact, and supply-chain gates
-- `qumint-sts-docs` for Rust contract docs, ADRs, parity matrices, and issue text
+- `mint-sts-docs` for Rust contract docs, ADRs, parity matrices, and issue text
 
 GitHub issues are canonical for all work items, bugs, features, and acceptance criteria.
-The `/tmp/qumint-sts-coordination-log.md` file is a monitoring trail only.
+The `/tmp/mint-sts-coordination-log.md` file is a monitoring trail only.
 
 Work one issue at a time when two changes would touch the same files or boundary. Run
 lanes in parallel only when they cannot clobber each other.
@@ -165,7 +165,7 @@ If the issue scope is vague, tighten the scope before touching code.
 
 1. Read the active issue.
 2. Read the relevant Rust sources, tests, docs, or specs.
-3. Append a short status entry to `/tmp/qumint-sts-coordination-log.md`.
+3. Append a short status entry to `/tmp/mint-sts-coordination-log.md`.
 4. Make the smallest useful change or file the smallest useful issue.
 5. Run the relevant tests or parity checks.
 6. Run `python3 scripts/security_audit_loop.py` after substantive code changes.

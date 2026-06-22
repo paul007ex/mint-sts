@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate an SPDX 2.3 JSON SBOM for a qumint-sts-cli release archive."""
+"""Generate an SPDX 2.3 JSON SBOM for a mint-sts-cli release archive."""
 
 from __future__ import annotations
 
@@ -95,8 +95,8 @@ def build_document(archive: Path, metadata: dict[str, Any]) -> dict[str, Any]:
         "spdxVersion": "SPDX-2.3",
         "dataLicense": "CC0-1.0",
         "SPDXID": "SPDXRef-DOCUMENT",
-        "name": f"qumint-sts release SBOM for {archive.name}",
-        "documentNamespace": f"https://github.com/paul007ex/qumint-sts/sbom/{archive_sha}",
+        "name": f"mint-sts release SBOM for {archive.name}",
+        "documentNamespace": f"https://github.com/paul007ex/mint-sts/sbom/{archive_sha}",
         "creationInfo": {
             "created": created,
             "creators": ["Tool: scripts/generate_release_sbom.py"],
@@ -111,7 +111,7 @@ def build_document(archive: Path, metadata: dict[str, Any]) -> dict[str, Any]:
                 "licenseDeclared": "NOASSERTION",
                 "copyrightText": "NOASSERTION",
                 "checksums": [{"algorithm": "SHA256", "checksumValue": archive_sha}],
-                "supplier": "Organization: paul007ex/qumint-sts",
+                "supplier": "Organization: paul007ex/mint-sts",
             },
             *(package_entry(package) for package in packages),
         ],

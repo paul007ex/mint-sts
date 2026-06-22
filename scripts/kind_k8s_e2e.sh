@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-cluster="${KIND_CLUSTER_NAME:-qumint-sts-e2e-$$}"
-image="${QUMINT_STS_IMAGE:-qumint-sts:e2e-$(date +%Y%m%d%H%M%S)}"
-port="${QUMINT_STS_E2E_PORT:-18080}"
-workdir="$(mktemp -d "${TMPDIR:-/tmp}/qumint-sts-k8s-e2e.XXXXXX")"
+cluster="${KIND_CLUSTER_NAME:-mint-sts-e2e-$$}"
+image="${MINT_STS_IMAGE:-mint-sts:e2e-$(date +%Y%m%d%H%M%S)}"
+port="${MINT_STS_E2E_PORT:-18080}"
+workdir="$(mktemp -d "${TMPDIR:-/tmp}/mint-sts-k8s-e2e.XXXXXX")"
 pf_pid=""
 
 cleanup() {
@@ -46,7 +46,7 @@ stop_port_forward() {
 start_port_forward() {
   stop_port_forward
   : >"$workdir/port-forward.log"
-  kubectl -n qumint-sts port-forward svc/qumint-sts "${port}:8888" >"$workdir/port-forward.log" 2>&1 &
+  kubectl -n mint-sts port-forward svc/mint-sts "${port}:8888" >"$workdir/port-forward.log" 2>&1 &
   pf_pid="$!"
   for _ in {1..30}; do
     if curl -fsS "http://127.0.0.1:${port}/livez" >/dev/null 2>&1; then
@@ -75,8 +75,8 @@ wait_for_jwks_kid() {
 }
 
 pod_name() {
-  kubectl -n qumint-sts get pods \
-    -l app.kubernetes.io/name=qumint-sts \
+  kubectl -n mint-sts get pods \
+    -l app.kubernetes.io/name=mint-sts \
     -o json |
     python3 -c 'import json,sys
 items = json.load(sys.stdin)["items"]
@@ -87,7 +87,7 @@ ready = [
     and any(c.get("type") == "Ready" and c.get("status") == "True" for c in p.get("status", {}).get("conditions", []))
 ]
 if not ready:
-    raise SystemExit("no ready qumint-sts pod found")
+    raise SystemExit("no ready mint-sts pod found")
 ready.sort(key=lambda p: p["metadata"].get("creationTimestamp", ""))
 print(ready[-1]["metadata"]["name"])'
 }
@@ -95,7 +95,7 @@ print(ready[-1]["metadata"]["name"])'
 mounted_signing_kid() {
   local pod="$1"
   local raw=""
-  raw="$(kubectl -n qumint-sts exec "$pod" -- sh -c 'cat /run/secrets/sts/obo_sts_private_key.json' 2>/dev/null || true)"
+  raw="$(kubectl -n mint-sts exec "$pod" -- sh -c 'cat /run/secrets/sts/obo_sts_private_key.json' 2>/dev/null || true)"
   if [[ -z "$raw" ]]; then
     return 1
   fi
@@ -103,7 +103,7 @@ mounted_signing_kid() {
 }
 
 secret_signing_kid() {
-  kubectl -n qumint-sts get secret qumint-sts-secrets -o json |
+  kubectl -n mint-sts get secret mint-sts-secrets -o json |
     python3 -c 'import base64,json,sys; data=json.load(sys.stdin)["data"]["obo_sts_private_key.json"]; print(json.loads(base64.b64decode(data))["kid"])'
 }
 
@@ -259,8 +259,8 @@ kind create cluster --name "$cluster" --wait 90s
 kind load docker-image "$image" --name "$cluster"
 echo "kind_create=pass"
 
-kubectl create namespace qumint-sts
-kubectl -n qumint-sts create configmap qumint-sts-config \
+kubectl create namespace mint-sts
+kubectl -n mint-sts create configmap mint-sts-config \
   --from-literal=IDP_ISSUER=https://idp.invalid \
   --from-literal=EXPECTED_SUBJECT_AUD=api://subject \
   --from-literal=OBO_STS_ISSUER="http://127.0.0.1:${port}" \
@@ -288,7 +288,7 @@ kubectl -n qumint-sts create configmap qumint-sts-config \
   --from-literal=LOG_LEVEL=info \
   --from-literal='TARGET_POLICY_JSON={"api://chat-mcp":{"allowed_scopes":["chat.read","chat.write"],"default_scopes":["chat.read"],"allowed_actors":["chat-mcp"],"allowed_clients":["chat-mcp"]}}'
 
-kubectl -n qumint-sts create secret generic qumint-sts-secrets \
+kubectl -n mint-sts create secret generic mint-sts-secrets \
   --from-file=obo_sts_private_key.json="$workdir/obo_sts_private_key.json" \
   --from-file=actor_jwks.json="$workdir/actor_jwks.json" \
   --from-file=client_jwks.json="$workdir/client_jwks.json" \
@@ -298,21 +298,21 @@ kubectl apply -f - <<YAML
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: qumint-sts
-  namespace: qumint-sts
+  name: mint-sts
+  namespace: mint-sts
   labels:
-    app.kubernetes.io/name: qumint-sts
+    app.kubernetes.io/name: mint-sts
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: qumint-sts
+      app.kubernetes.io/name: mint-sts
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: qumint-sts
+        app.kubernetes.io/name: mint-sts
       annotations:
-        qumint-sts.io/secret-revision: e2e-initial
+        mint-sts.io/secret-revision: e2e-initial
     spec:
       securityContext:
         runAsNonRoot: true
@@ -332,7 +332,7 @@ spec:
               containerPort: 8888
           envFrom:
             - configMapRef:
-                name: qumint-sts-config
+                name: mint-sts-config
           env:
             - name: OBO_STS_KEY_FILE
               value: /run/secrets/sts/obo_sts_private_key.json
@@ -357,40 +357,40 @@ spec:
       volumes:
         - name: sts-secrets
           secret:
-            secretName: qumint-sts-secrets
+            secretName: mint-sts-secrets
             defaultMode: 0440
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: qumint-sts
-  namespace: qumint-sts
+  name: mint-sts
+  namespace: mint-sts
 spec:
   selector:
-    app.kubernetes.io/name: qumint-sts
+    app.kubernetes.io/name: mint-sts
   ports:
     - name: http
       port: 8888
       targetPort: http
 YAML
 
-kubectl -n qumint-sts rollout status deploy/qumint-sts --timeout=120s
-kubectl -n qumint-sts get pods -o wide
-initial_pod_name="$(kubectl -n qumint-sts get pod -l app.kubernetes.io/name=qumint-sts -o jsonpath='{.items[0].metadata.name}')"
-initial_pod_uid="$(kubectl -n qumint-sts get "pod/${initial_pod_name}" -o jsonpath='{.metadata.uid}')"
-initial_revision="$(kubectl -n qumint-sts get deployment qumint-sts -o jsonpath='{.spec.template.metadata.annotations.qumint-sts\.io/secret-revision}')"
+kubectl -n mint-sts rollout status deploy/mint-sts --timeout=120s
+kubectl -n mint-sts get pods -o wide
+initial_pod_name="$(kubectl -n mint-sts get pod -l app.kubernetes.io/name=mint-sts -o jsonpath='{.items[0].metadata.name}')"
+initial_pod_uid="$(kubectl -n mint-sts get "pod/${initial_pod_name}" -o jsonpath='{.metadata.uid}')"
+initial_revision="$(kubectl -n mint-sts get deployment mint-sts -o jsonpath='{.spec.template.metadata.annotations.mint-sts\.io/secret-revision}')"
 if [[ "$initial_revision" != "e2e-initial" ]]; then
   echo "secret_revision_initial=fail value=$initial_revision" >&2
   exit 1
 fi
 echo "secret_revision_initial=pass"
 
-kubectl -n qumint-sts patch deployment qumint-sts \
-  -p '{"spec":{"template":{"metadata":{"annotations":{"qumint-sts.io/secret-revision":"e2e-rotated"}}}}}'
-kubectl -n qumint-sts rollout status deploy/qumint-sts --timeout=120s
-kubectl -n qumint-sts wait --for=delete "pod/${initial_pod_name}" --timeout=120s
-rotated_pod_uid="$(kubectl -n qumint-sts get pod -l app.kubernetes.io/name=qumint-sts -o jsonpath='{.items[0].metadata.uid}')"
-rotated_revision="$(kubectl -n qumint-sts get deployment qumint-sts -o jsonpath='{.spec.template.metadata.annotations.qumint-sts\.io/secret-revision}')"
+kubectl -n mint-sts patch deployment mint-sts \
+  -p '{"spec":{"template":{"metadata":{"annotations":{"mint-sts.io/secret-revision":"e2e-rotated"}}}}}'
+kubectl -n mint-sts rollout status deploy/mint-sts --timeout=120s
+kubectl -n mint-sts wait --for=delete "pod/${initial_pod_name}" --timeout=120s
+rotated_pod_uid="$(kubectl -n mint-sts get pod -l app.kubernetes.io/name=mint-sts -o jsonpath='{.items[0].metadata.uid}')"
+rotated_revision="$(kubectl -n mint-sts get deployment mint-sts -o jsonpath='{.spec.template.metadata.annotations.mint-sts\.io/secret-revision}')"
 if [[ "$rotated_revision" != "e2e-rotated" ]]; then
   echo "secret_revision_rotated=fail value=$rotated_revision" >&2
   exit 1
@@ -400,7 +400,7 @@ if [[ "$initial_pod_uid" == "$rotated_pod_uid" ]]; then
   exit 1
 fi
 echo "secret_revision_rollout=pass"
-kubectl -n qumint-sts get pods -o wide
+kubectl -n mint-sts get pods -o wide
 
 base="http://127.0.0.1:${port}"
 start_port_forward
@@ -469,8 +469,8 @@ print(f"introspection_after_revoke.active={body.get('active')}")
 PY
 
 echo "dpop_exchange=start"
-cargo run --quiet -p qumint-sts-cli -- dpop key generate --out "$workdir/dpop-private.jwk" >/dev/null
-cargo run --quiet -p qumint-sts-cli -- exchange \
+cargo run --quiet -p mint-sts-cli -- dpop key generate --out "$workdir/dpop-private.jwk" >/dev/null
+cargo run --quiet -p mint-sts-cli -- exchange \
   --token-endpoint "$base/token" \
   --dpop-htu "$base/token" \
   --subject-token-file "$workdir/subject-dpop.jwt" \
@@ -494,7 +494,7 @@ echo "secret_rotation.initial_served_jwks_kid=$initial_served_jwks_kid"
 echo "secret_rotation.initial_secret_kid=$initial_secret_kid"
 echo "secret_rotation.initial_mounted_kid=$initial_mounted_kid"
 
-kubectl -n qumint-sts create secret generic qumint-sts-secrets \
+kubectl -n mint-sts create secret generic mint-sts-secrets \
   --from-file=obo_sts_private_key.json="$workdir/obo_sts_private_key_rotated.json" \
   --from-file=actor_jwks.json="$workdir/actor_jwks.json" \
   --from-file=client_jwks.json="$workdir/client_jwks.json" \
@@ -508,9 +508,9 @@ served_without_rollout="$(jwks_kid)"
 assert_equal "served JWKS kid without rollout" "sts-key-1" "$served_without_rollout"
 echo "secret_rotation.served_jwks_kid_without_rollout=$served_without_rollout"
 
-kubectl -n qumint-sts patch deploy qumint-sts \
-  -p '{"spec":{"template":{"metadata":{"annotations":{"qumint-sts.io/secret-revision":"e2e-signing-rotated"}}}}}' >/dev/null
-kubectl -n qumint-sts rollout status deploy/qumint-sts --timeout=120s
+kubectl -n mint-sts patch deploy mint-sts \
+  -p '{"spec":{"template":{"metadata":{"annotations":{"mint-sts.io/secret-revision":"e2e-signing-rotated"}}}}}' >/dev/null
+kubectl -n mint-sts rollout status deploy/mint-sts --timeout=120s
 start_port_forward
 rotated_pod="$(pod_name)"
 rotated_mounted_kid="$(mounted_signing_kid "$rotated_pod")"
@@ -521,6 +521,6 @@ echo "secret_rotation.rotated_mounted_kid=$rotated_mounted_kid"
 echo "secret_rotation.served_jwks_kid_after_rollout=$served_after_rollout"
 
 echo "logs_tail=begin"
-kubectl -n qumint-sts logs deploy/qumint-sts --tail=30 | sed -E 's/(access_token|subject_token|actor_token|client_assertion)=[^ ]+/\1=<redacted>/g'
+kubectl -n mint-sts logs deploy/mint-sts --tail=30 | sed -E 's/(access_token|subject_token|actor_token|client_assertion)=[^ ]+/\1=<redacted>/g'
 echo "logs_tail=end"
 echo "kind_e2e=pass"

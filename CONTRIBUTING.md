@@ -1,6 +1,6 @@
-# Contributing to QuMint STS
+# Contributing to Mint Secure Token Service (STS)
 
-QuMint STS is a source-available security product under the Elastic License 2.0.
+Mint Secure Token Service (STS) is a source-available security product under the Elastic License 2.0.
 Contributions are welcome when they preserve the license, protocol boundaries,
 and release-readiness rules in this repository.
 

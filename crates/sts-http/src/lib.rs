@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! HTTP surface for `qumint-sts`.
+//! HTTP surface for `mint-sts`.
 //!
 //! This crate owns route names, response headers, form parsing, and OAuth-shaped
 //! error rendering. Token policy, verification, replay, and signing remain in

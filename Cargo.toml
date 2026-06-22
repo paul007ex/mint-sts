@@ -8,19 +8,19 @@ members = [
     "crates/sts-exchange",
     "crates/sts-config",
     "crates/sts-http",
-    "crates/qumint-sts-cli",
+    "crates/mint-sts-cli",
 ]
 resolver = "2"
 
 [workspace.package]
 authors = ["Paul Volosen <paulvolosen@gmail.com>"]
-description = "QuMint STS - OAuth 2.0 Security Token Service for RFC 8693 token exchange"
+description = "Mint Secure Token Service (STS) - OAuth 2.0 Security Token Service for RFC 8693 token exchange"
 edition = "2024"
 license = "LicenseRef-Elastic-2.0"
 license-file = "LICENSE"
 publish = false
 readme = "README.md"
-repository = "https://github.com/paul007ex/qumint-sts"
+repository = "https://github.com/paul007ex/mint-sts"
 version = "0.1.0"
 
 [workspace.lints.clippy]

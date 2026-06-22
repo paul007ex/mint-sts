@@ -151,7 +151,7 @@ fn emit_exchange_audit_plain(
 
     if let Some(sequence) = sequence {
         info!(
-            target: "qumint-sts-audit",
+            target: "mint-sts-audit",
             event_class = "exchange",
             decision = decision,
             mode = mode,
@@ -171,7 +171,7 @@ fn emit_exchange_audit_plain(
     }
 
     info!(
-        target: "qumint-sts-audit",
+        target: "mint-sts-audit",
         event_class = "exchange",
         decision = decision,
         mode = mode,

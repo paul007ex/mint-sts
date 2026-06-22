@@ -67,9 +67,9 @@ pub(crate) fn run_pqc_preflight() -> Result<String, CliError> {
                     .map_err(|err| sanitize_oauth_text(&err.to_string()))?;
                 let token = signer
                     .sign_json_claims(&serde_json::json!({
-                        "iss": "urn:qumint-sts:pqc-preflight",
+                        "iss": "urn:mint-sts:pqc-preflight",
                         "sub": "preflight",
-                        "aud": "urn:qumint-sts:pqc-preflight",
+                        "aud": "urn:mint-sts:pqc-preflight",
                         "iat": 1,
                         "exp": 2
                     }))
