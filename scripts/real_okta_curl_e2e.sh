@@ -124,7 +124,7 @@ from pathlib import Path
 token = json.loads(Path(sys.argv[1]).read_text()).get("access_token")
 if not isinstance(token, str) or not token:
     raise SystemExit("missing access_token")
-print(token)
+sys.stdout.write(token)
 PY
 }
 
