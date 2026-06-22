@@ -95,7 +95,12 @@ The env file should contain the same runtime configuration used by
 ```bash
 STS_HTTP_ADDR=0.0.0.0:8888
 OBO_STS_ISSUER=http://127.0.0.1:$MINT_STS_DOCKER_PORT
+ALLOW_INSECURE_HTTP_BIND=true
 ```
+
+`ALLOW_INSECURE_HTTP_BIND=true` is used here only because the container must
+listen on a non-loopback interface while the host publishes it back to
+`127.0.0.1`. Production deployments should use an HTTPS issuer instead.
 
 All `MINT_STS_LIVE_*` variables documented above still come from the host
 environment and must point to real live-tenant token/proof/assertion files. The

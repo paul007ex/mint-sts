@@ -64,6 +64,7 @@ docker run -d --rm \
   --env-file "$MINT_STS_DOCKER_ENV_FILE" \
   -e "STS_HTTP_ADDR=0.0.0.0:8888" \
   -e "OBO_STS_ISSUER=$base_url" \
+  -e "ALLOW_INSECURE_HTTP_BIND=true" \
   -v "$MINT_STS_DOCKER_SECRET_DIR:/run/secrets/sts:ro" \
   "$image" serve >/dev/null
 
