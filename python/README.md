@@ -83,7 +83,14 @@ response = client.exchange_token(
     audience="api://orders",
     scope="orders.read",
 )
-print(response.access_token)
+print(
+    {
+        "token_type": response.token_type,
+        "issued_token_type": response.issued_token_type,
+        "expires_in": response.expires_in,
+        "scope": response.scope,
+    }
+)
 ```
 
 The client can send the RFC 8693 request fields exposed by the Rust service:

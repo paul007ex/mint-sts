@@ -8,17 +8,25 @@ OAuth 2.0 Security Token Service for RFC 8693 token exchange.
 [![JOSE](https://img.shields.io/badge/JOSE-JWK%20%7C%20JWKS%20%7C%20JWS-0f766e)](crates/sts-jose)
 [![License](https://img.shields.io/badge/license-Elastic%202.0-111827)](LICENSE)
 
-Mint Secure Token Service (STS) exchanges a validated subject token and
-authorized actor/client context for a narrower downstream access token. It is
-small by design: token exchange, DPoP sender-constrained tokens, signing,
-replay, revocation, introspection, JWKS, and authorization-server metadata are
-in scope; gateway routing, MCP protected-resource metadata, browser login,
-consent, and resource-server business authorization are out of scope.
+Mint Secure Token Service (STS) exchanges a validated upstream access token and
+authorized actor/client context for a narrower downstream access token. The
+common path is OAuth 2.0 Token Exchange / on-behalf-of flow: an identity
+provider such as Okta authenticates the user, a gateway or trusted actor calls
+Mint STS, and the resource server receives only the scoped STS-issued token it
+should accept.
+
+Mint STS owns token exchange, DPoP sender-constrained tokens, signing, replay,
+revocation, introspection, JWKS, and authorization-server metadata. The gateway
+owns edge authentication, MCP protected-resource metadata, route policy, and
+business request shaping.
 
 ## Contents
 
 - [What It Does](#what-it-does)
+- [Developer Journey](#developer-journey)
 - [Token Exchange Flow](#token-exchange-flow)
+- [Okta And OBO Mapping](#okta-and-obo-mapping)
+- [REST Caller Example](#rest-caller-example)
 - [HTTP Surface](#http-surface)
 - [Token Claims](#token-claims)
 - [Workspace Layout](#workspace-layout)
@@ -54,6 +62,40 @@ access-token-to-access-token exchange.
 | Replay control | Supports in-memory, file-backed, and feature-gated Redis/Valkey state. |
 | Local packaging | Builds `mint-sts-cli` archives with checksums and SPDX SBOMs. |
 | Python package | Thin local client SDK that calls the Rust STS service over RFC 8693 HTTP. |
+
+## Developer Journey
+
+Start the Rust service, then call the RFC 8693 `/token` endpoint from a gateway,
+service, CLI, curl script, or Python client:
+
+```bash
+mint-sts-cli bootstrap-check
+mint-sts-cli serve
+```
+
+From source:
+
+```bash
+cargo run -p mint-sts-cli -- bootstrap-check
+cargo run -p mint-sts-cli -- serve
+```
+
+The caller submits a form-encoded token-exchange request:
+
+```text
+POST /token
+grant_type=urn:ietf:params:oauth:grant-type:token-exchange
+subject_token=<fresh upstream access token>
+subject_token_type=urn:ietf:params:oauth:token-type:access_token
+actor_token=<trusted actor JWT>
+actor_token_type=urn:ietf:params:oauth:token-type:jwt
+audience=api://orders
+scope=orders.read
+```
+
+Python applications use `mint_sts` as a typed HTTP client SDK for that same
+Rust service. The Python package does not run a second STS implementation,
+hold signing keys, or own replay/revocation state.
 
 ## Token Exchange Flow
 
@@ -92,6 +134,76 @@ Delegation keeps the user identity and makes the actor explicit:
 }
 ```
 
+## Okta And OBO Mapping
+
+In the common Okta-backed OBO path, Okta issues the upstream subject access
+token and Mint STS issues the downscoped downstream token:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant User as User
+    participant Okta as Okta authorization server
+    participant Gateway as Gateway or actor
+    participant STS as Mint STS
+    participant API as Resource server
+
+    User->>Okta: Sign in and authorize upstream app
+    Okta-->>Gateway: Subject access token
+    Gateway->>STS: POST /token with subject_token and actor_token
+    STS->>Okta: Resolve configured issuer JWKS as needed
+    STS->>STS: Validate issuer, audience, actor, target, scope, replay, and DPoP
+    STS-->>Gateway: Scoped STS access token
+    Gateway->>API: Call API with scoped STS token
+```
+
+| RFC 8693 field | Mint STS usage |
+| --- | --- |
+| `subject_token` | Fresh upstream user/workload access token from the configured issuer. |
+| `subject_token_type` | `urn:ietf:params:oauth:token-type:access_token` for the supported profile. |
+| `actor_token` | Delegation context naming the gateway or actor. This is separate from client authentication. |
+| `actor_token_type` | `urn:ietf:params:oauth:token-type:jwt` when actor assertions are used. |
+| `client_assertion` | Optional private-key JWT client authentication for the token endpoint caller. |
+| `audience` or `resource` | Downstream target selected by policy. |
+| `scope` | Requested downstream scope; Mint STS narrows by target policy. |
+
+When actor subject binding is enabled, the actor assertion includes
+`sub_tok_hash = base64url(SHA-256(subject_token))`. Mint STS rejects an actor
+assertion that is not bound to the submitted subject token.
+
+DPoP is optional on the token-exchange call. When a valid RFC 9449 proof is
+accepted, Mint STS emits a DPoP token response and includes `cnf.jkt` in the
+minted access token.
+
+## REST Caller Example
+
+Keep live tokens and assertions in local files and print only status, decoded
+non-secret claims, and token hash prefixes:
+
+```bash
+export STS_TOKEN_ENDPOINT="http://127.0.0.1:8888/token"
+export SUBJECT_TOKEN_FILE="$PWD/.secrets/okta-subject.jwt"
+export ACTOR_TOKEN_FILE="$PWD/.secrets/actor.jwt"
+export CLIENT_ASSERTION_FILE="$PWD/.secrets/client-assertion.jwt"
+
+curl --fail-with-body -sS -X POST "$STS_TOKEN_ENDPOINT" \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  --data-urlencode "grant_type=urn:ietf:params:oauth:grant-type:token-exchange" \
+  --data-urlencode "subject_token@$SUBJECT_TOKEN_FILE" \
+  --data-urlencode "subject_token_type=urn:ietf:params:oauth:token-type:access_token" \
+  --data-urlencode "actor_token@$ACTOR_TOKEN_FILE" \
+  --data-urlencode "actor_token_type=urn:ietf:params:oauth:token-type:jwt" \
+  --data-urlencode "client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer" \
+  --data-urlencode "client_assertion@$CLIENT_ASSERTION_FILE" \
+  --data-urlencode "audience=api://orders" \
+  --data-urlencode "scope=orders.read"
+```
+
+Use [`scripts/real_okta_curl_e2e.sh`](scripts/real_okta_curl_e2e.sh) for the
+checked-in live-tenant proof harness. It exercises Bearer exchange,
+introspection, revocation, replay rejection, DPoP-bound exchange, DPoP rejection,
+and invalid-target rejection while redacting raw tokens and assertions.
+
 ## HTTP Surface
 
 | Endpoint | Purpose |
@@ -106,9 +218,13 @@ Delegation keeps the user identity and makes the actor explicit:
 | `GET /openapi.json` | Curated OpenAPI contract. |
 | `GET /metrics` | Optional metrics when `STS_ENABLE_METRICS=true`. |
 
-The STS intentionally does not expose `/authorize`, login, consent, dynamic
-client registration, UserInfo, refresh-token issuance, MCP protected-resource
-metadata, or gateway exchange convenience routes.
+Adjacent ownership:
+
+| Component | Owns |
+| --- | --- |
+| Gateway | Edge authentication, route policy, MCP protected-resource metadata and challenges, downstream request shaping. |
+| Mint STS | RFC 8693 token exchange, token validation gates, signing, JWKS, metadata, introspection, revocation, replay state, and DPoP token-endpoint proof handling. |
+| Resource server | Business authorization and validation of the scoped STS token issuer, audience, scope, `sub`, optional `act`, and optional sender constraint. |
 
 ## Token Claims
 

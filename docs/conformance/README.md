@@ -33,6 +33,8 @@ are stated in the same context.
 ## Current Supporting Files
 
 - `rfc8693-token-exchange-matrix.csv` - current executable RFC 8693 matrix.
+- `live-okta-obo-lab.md` - live-tenant OBO lab shape for Okta-backed subject
+  tokens, actor assertions, introspection, revocation, negative paths, and DPoP.
 - `TESTER-QUICKSTART.md` - tester workflow notes for running and recording a
   redacted live or local conformance pass.
 - `AUDIT-TEMPLATE-GUIDE.md` - audit-writing guidance for turning matrix rows,

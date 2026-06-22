@@ -1,0 +1,267 @@
+# Live Okta OBO Lab
+
+This lab records the supported live-tenant proof shape for Mint Secure Token
+Service (STS): a real configured issuer such as Okta issues the upstream subject
+access token, a trusted actor calls Mint STS with an RFC 8693 token-exchange
+request, and the downstream resource server receives a scoped STS-issued access
+token.
+
+Do not paste raw bearer tokens, subject tokens, actor assertions, client
+assertions, DPoP proofs, private keys, raw JWTs, or raw replay identifiers into
+this file, logs, issue comments, or evidence artifacts.
+
+## Contents
+
+- [Protocol Map](#protocol-map)
+- [Leg 1: User Authenticates To Okta](#leg-1-user-authenticates-to-okta)
+- [Leg 2: Actor Calls Mint STS](#leg-2-actor-calls-mint-sts)
+- [Leg 3: Introspect The Minted Token](#leg-3-introspect-the-minted-token)
+- [Leg 4: Revoke And Recheck](#leg-4-revoke-and-recheck)
+- [Leg 5: Negative Paths](#leg-5-negative-paths)
+- [Leg 6: Optional DPoP-Bound Exchange](#leg-6-optional-dpop-bound-exchange)
+- [Checked-In Harness](#checked-in-harness)
+- [Evidence Template](#evidence-template)
+
+## Protocol Map
+
+| Lab leg | Standard or contract | Mint STS behavior |
+| --- | --- | --- |
+| User authorization | OAuth 2.0 / OIDC issuer contract | Okta or another configured issuer authenticates the user and issues the subject access token. |
+| Token exchange | RFC 8693 Section 2.1 | `POST /token` accepts the token-exchange grant for access-token-to-access-token exchange. |
+| Client authentication | RFC 7523-style private-key JWT when enabled | `client_assertion` authenticates the token endpoint caller and is separate from delegation context. |
+| Discovery | RFC 8414-style authorization-server metadata | Mint STS publishes metadata for the configured `OBO_STS_ISSUER`. |
+| Introspection | RFC 7662-style online validation | `/introspect` returns active/inactive state for STS-issued access tokens. |
+| Revocation | RFC 7009-style revocation | `/revoke` stores a bounded fingerprint so later introspection returns inactive. |
+| DPoP | RFC 9449 | A valid token-endpoint DPoP proof can bind the minted access token with `cnf.jkt`. |
+
+## Leg 1: User Authenticates To Okta
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant User as User
+    participant Okta as Okta authorization server
+    participant App as Upstream app or gateway
+
+    User->>Okta: Authenticate and authorize app
+    Okta-->>App: Subject access token
+    App->>App: Store token in local 0600 file for the lab
+```
+
+The subject token must be fresh and must match the Mint STS runtime trust
+configuration:
+
+```bash
+export OKTA_ISSUER="https://trial-5395738.okta.com/oauth2/default"
+export EXPECTED_SUBJECT_AUD="api://default"
+export MINT_STS_LIVE_SUBJECT_TOKEN_FILE="$PWD/.secrets/okta-subject.jwt"
+```
+
+Release evidence must use a real authenticated subject token. Deterministic
+fixtures are valid for unit and contract tests only.
+
+## Leg 2: Actor Calls Mint STS
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Gateway as Gateway or trusted actor
+    participant STS as Mint STS
+    participant IdP as Configured issuer JWKS
+
+    Gateway->>STS: POST /token with subject_token and actor_token
+    STS->>IdP: Resolve configured issuer keys as needed
+    STS->>STS: Validate issuer, audience, actor, client, target, scope, replay
+    STS-->>Gateway: Scoped STS access token
+```
+
+The actor assertion represents delegation context. It is not the same thing as
+OAuth client authentication. When actor subject binding is enabled, the actor
+assertion includes:
+
+```text
+sub_tok_hash = base64url(SHA-256(subject_token))
+```
+
+The request shape is:
+
+```bash
+export MINT_STS_LIVE_TOKEN_ENDPOINT="http://127.0.0.1:8888/token"
+export MINT_STS_LIVE_AUDIENCE="api://orders"
+export MINT_STS_LIVE_SCOPE="orders.read"
+export MINT_STS_LIVE_ACTOR_TOKEN_FILE="$PWD/.secrets/actor.jwt"
+export MINT_STS_LIVE_CLIENT_ASSERTION_FILE="$PWD/.secrets/client-assertion.jwt"
+
+curl --fail-with-body -sS -X POST "$MINT_STS_LIVE_TOKEN_ENDPOINT" \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  --data-urlencode "grant_type=urn:ietf:params:oauth:grant-type:token-exchange" \
+  --data-urlencode "subject_token@$MINT_STS_LIVE_SUBJECT_TOKEN_FILE" \
+  --data-urlencode "subject_token_type=urn:ietf:params:oauth:token-type:access_token" \
+  --data-urlencode "actor_token@$MINT_STS_LIVE_ACTOR_TOKEN_FILE" \
+  --data-urlencode "actor_token_type=urn:ietf:params:oauth:token-type:jwt" \
+  --data-urlencode "client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer" \
+  --data-urlencode "client_assertion@$MINT_STS_LIVE_CLIENT_ASSERTION_FILE" \
+  --data-urlencode "requested_token_type=urn:ietf:params:oauth:token-type:access_token" \
+  --data-urlencode "audience=$MINT_STS_LIVE_AUDIENCE" \
+  --data-urlencode "scope=$MINT_STS_LIVE_SCOPE"
+```
+
+Expected redacted evidence:
+
+```text
+token_exchange_status=200
+minted_token_sha256_prefix=<12-16 hex chars>
+minted_claims.iss=<configured OBO_STS_ISSUER>
+minted_claims.sub=<preserved subject summary or hash>
+minted_claims.act.sub=<actor id>
+minted_claims.aud=api://orders
+minted_claims.scope=orders.read
+```
+
+## Leg 3: Introspect The Minted Token
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Caller as Caller
+    participant STS as Mint STS
+
+    Caller->>STS: POST /introspect with STS access token
+    STS->>STS: Verify signature, expiry, revocation, and caller auth
+    STS-->>Caller: active=true with token metadata
+```
+
+Use a fresh client assertion for the introspection caller when client
+authentication is enabled:
+
+```bash
+export MINT_STS_LIVE_INTROSPECT_CLIENT_ASSERTION_FILE="$PWD/.secrets/client-introspect.jwt"
+```
+
+Expected evidence:
+
+```text
+introspection_before_revoke_status=200
+introspection_before_revoke_active=true
+```
+
+## Leg 4: Revoke And Recheck
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Caller as Caller
+    participant STS as Mint STS
+
+    Caller->>STS: POST /revoke with STS access token
+    STS->>STS: Store bounded revoked-token fingerprint
+    Caller->>STS: POST /introspect with same STS token
+    STS-->>Caller: active=false
+```
+
+Expected evidence:
+
+```text
+revocation_status=200
+introspection_after_revoke_status=200
+introspection_after_revoke_active=false
+```
+
+## Leg 5: Negative Paths
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Caller as Caller
+    participant STS as Mint STS
+
+    Caller->>STS: Replay actor assertion
+    STS-->>Caller: invalid_request
+    Caller->>STS: Request disallowed audience or resource
+    STS-->>Caller: invalid_target
+```
+
+Expected evidence:
+
+```text
+actor_replay_status=400
+actor_replay_error=invalid_request
+invalid_target_status=400
+invalid_target_error=invalid_target
+```
+
+## Leg 6: Optional DPoP-Bound Exchange
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Caller as DPoP holder
+    participant STS as Mint STS
+
+    Caller->>STS: POST /token with DPoP proof
+    STS->>STS: Validate proof method, URI, time, jti replay, signature, and key
+    STS-->>Caller: DPoP token with cnf.jkt
+    Caller->>STS: Replay or mismatch DPoP proof
+    STS-->>Caller: invalid_dpop_proof
+```
+
+Required DPoP inputs:
+
+```bash
+export MINT_STS_LIVE_DPOP_ACTOR_TOKEN_FILE="$PWD/.secrets/actor-dpop.jwt"
+export MINT_STS_LIVE_DPOP_PROOF_FILE="$PWD/.secrets/dpop-proof.jwt"
+export MINT_STS_LIVE_DPOP_MISMATCH_PROOF_FILE="$PWD/.secrets/dpop-wrong-htu.jwt"
+```
+
+The positive proof must use `htm=POST`, `htu=$MINT_STS_LIVE_TOKEN_ENDPOINT`, a
+fresh `jti`, and the holder public JWK. Expected evidence:
+
+```text
+dpop_exchange_status=200
+dpop_token_type=DPoP
+dpop_cnf_jkt_present=true
+dpop_replay_status=400
+dpop_replay_error=invalid_dpop_proof
+dpop_mismatch_status=400
+dpop_mismatch_error=invalid_dpop_proof
+```
+
+## Checked-In Harness
+
+The checked-in harness runs these legs and prints redacted evidence:
+
+```bash
+./scripts/real_okta_curl_e2e.sh
+```
+
+For Docker runtime proof, run:
+
+```bash
+./scripts/docker_real_okta_e2e.sh
+```
+
+The harness expects file-backed inputs under caller-controlled paths and stores
+raw HTTP bodies only in a temporary `0700` directory.
+
+## Evidence Template
+
+```text
+repo_commit=<git sha>
+issuer=https://trial-5395738.okta.com/oauth2/default
+token_endpoint=http://127.0.0.1:8888/token
+subject_token_sha256_prefix=<redacted hash prefix>
+bearer_exchange_status=200
+bearer_minted_token_sha256_prefix=<redacted hash prefix>
+bearer_claims.iss=<configured OBO_STS_ISSUER>
+bearer_claims.aud=api://orders
+bearer_claims.scope=orders.read
+bearer_claims.act.sub=<actor id>
+introspection_before_revoke_active=true
+revocation_status=200
+introspection_after_revoke_active=false
+actor_replay_error=invalid_request
+dpop_exchange_status=200
+dpop_cnf_jkt_present=true
+dpop_replay_error=invalid_dpop_proof
+invalid_target_error=invalid_target
+```
