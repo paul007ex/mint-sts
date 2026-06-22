@@ -71,14 +71,24 @@ sequenceDiagram
     AS-->>MCP: Subject token or upstream OAuth result
     MCP->>RP: MCP/API request carrying upstream subject token
     RP->>STS: POST /token with grant_type token-exchange
-    Note over RP,STS: subject_token, subject_token_type access_token, actor_token, actor_token_type jwt, audience or resource, scope, optional client_assertion, DPoP proof when policy requires it
+    Note over RP,STS: subject_token, subject_token_type access_token, actor_token, actor_token_type jwt, audience or resource, scope, optional client_assertion, optional DPoP proof
     STS->>AS: Load configured issuer JWKS/trust material at bootstrap
     AS-->>STS: Public issuer signing keys
     STS->>STS: Validate subject signature, issuer, audience, exp, actor/client auth, target, scope
-    STS->>State: Record actor or client assertion replay key and DPoP proof key when proof is present
-    State-->>STS: First use accepted or replay rejected
-    STS-->>RP: STS access_token with token_type Bearer or DPoP and expires_in
+    STS->>STS: Resolve target policy including require_dpop
+    alt Target requires DPoP and proof is missing or invalid
+        STS-->>RP: 400 invalid_dpop_proof
+    else Target permits Bearer and no DPoP proof is present
+        STS->>State: Record actor or client assertion replay key
+        State-->>STS: First use accepted or replay rejected
+        STS-->>RP: Bearer STS access_token without cnf
+    else Valid DPoP proof is present
+        STS->>State: Record actor or client assertion replay key plus DPoP proof key
+        State-->>STS: First use accepted or replay rejected
+        STS-->>RP: DPoP STS access_token with cnf.jkt
+    end
     RP->>RS: API or MCP request with scoped STS-issued token
+    Note over RS: Resource server validates token and owns resource-request DPoP proof validation when cnf.jkt is present
     RS->>STS: Optional POST /introspect with token and client_assertion
     STS->>State: Check bounded revocation fingerprint
     STS-->>RS: active plus issuer, subject, audience, scope, client_id, exp
@@ -122,27 +132,27 @@ subject, selects the downstream audience, and records delegation actor context:
 
 ```mermaid
 flowchart TB
-    CLI[mint-sts-cli]
-    HTTP[sts-http]
-    Exchange[sts-exchange]
-    Core[sts-core]
-    Verify[sts-verify]
-    Dpop[sts-dpop]
-    Replay[sts-replay]
-    Jose[sts-jose]
-    Config[sts-config]
+    CLI["mint-sts-cli<br/>serve, smoke, exchange, key ops"]
+    HTTP["sts-http<br/>routes, wire errors, side effects"]
+    Exchange["sts-exchange<br/>side-effect-free issuance plan"]
+    Core["sts-core<br/>claim shaping and gates"]
+    Verify["sts-verify<br/>issuer/JWKS validation"]
+    Dpop["sts-dpop<br/>RFC 9449 proof validation"]
+    Replay["sts-replay<br/>replay and revocation stores"]
+    Jose["sts-jose<br/>JWK/JWKS/signing backend"]
+    Config["sts-config<br/>explicit runtime config"]
 
-    CLI --> HTTP
-    HTTP --> Exchange
-    HTTP --> Config
-    HTTP --> Verify
-    HTTP --> Dpop
-    HTTP --> Replay
-    HTTP --> Jose
-    Exchange --> Config
-    Exchange --> Core
-    Verify --> Jose
-    Jose --> Core
+    CLI -->|"runs HTTP service and helpers"| HTTP
+    HTTP -->|"plans exchange"| Exchange
+    HTTP -->|"loads resolved config"| Config
+    HTTP -->|"validates subject issuer"| Verify
+    HTTP -->|"validates token-endpoint DPoP"| Dpop
+    HTTP -->|"records replay and revocation"| Replay
+    HTTP -->|"signs and publishes JWKS"| Jose
+    Exchange -->|"uses policy and gates"| Core
+    Exchange -->|"reads target/config model"| Config
+    Verify -->|"uses JWKS parsing"| Jose
+    Jose -->|"uses claim types"| Core
 ```
 
 `sts-http` is the transport/runtime adapter. It owns HTTP parsing, route names,
@@ -230,10 +240,28 @@ cannot reliably reject replay or observe revocation performed by another pod.
 
 ```mermaid
 flowchart LR
-    Pod1["STS pod A"] --> State["Shared replay and revocation state"]
-    Pod2["STS pod B"] --> State
-    State --> Pod1
-    State --> Pod2
+    PodA["Mint STS pod A"]
+    PodB["Mint STS pod B"]
+    Ready["GET /readyz<br/>fail closed on state outage"]
+    Replay["Assertion replay state<br/>actor_token jti<br/>client_assertion jti"]
+    Dpop["DPoP proof replay state<br/>proof jti plus htm/htu"]
+    Revoke["Revocation state<br/>bounded STS token fingerprint"]
+    Store["Shared backend<br/>file POSIX/RWX or Redis/Valkey"]
+
+    PodA --> Ready
+    PodB --> Ready
+    PodA --> Replay
+    PodA --> Dpop
+    PodA --> Revoke
+    PodB --> Replay
+    PodB --> Dpop
+    PodB --> Revoke
+    Replay --> Store
+    Dpop --> Store
+    Revoke --> Store
+    Store --> Replay
+    Store --> Dpop
+    Store --> Revoke
 ```
 
 Supported shared-state options are file-backed state on a suitable shared POSIX
@@ -301,10 +329,28 @@ The supported integration is gateway-driven token exchange:
 
 ```mermaid
 flowchart LR
-    Client["MCP client"] -->|subject token| Gateway["agentgateway or gateway"]
-    Gateway -->|RFC 8693 token endpoint| STS["Mint Secure Token Service"]
-    STS -->|scoped token with sub and act| Gateway
-    Gateway -->|one downstream Bearer or DPoP-bound STS token| Backend["MCP backend or resource server"]
+    Client["MCP client / agent app"]
+    Gateway["Gateway / relying party<br/>MCP metadata, challenges, routing"]
+    STS["Mint STS<br/>RFC 8693 token service"]
+    State["Replay and revocation state"]
+    Backend["Resource server / MCP backend"]
+    STSJWKS["GET /jwks<br/>STS public signing keys"]
+    Metadata["GET /.well-known/oauth-authorization-server<br/>STS issuer metadata"]
+    Ops["/livez /readyz /openapi.json /metrics"]
+
+    Client -->|"MCP/API request with upstream subject token"| Gateway
+    Client -->|"GET RFC 9728 protected-resource metadata"| Gateway
+    Gateway -->|"POST /token<br/>grant_type token-exchange<br/>actor_token plus optional client_assertion<br/>optional DPoP proof"| STS
+    STS -->|"validate subject, actor/client, target, scope, replay, DPoP policy"| STS
+    STS -->|"record assertion replay, DPoP replay, revocation checks"| State
+    State -->|"accepted or rejected"| STS
+    STS -->|"scoped STS access token<br/>sub preserved, act set for delegation<br/>aud/scope narrowed, optional cnf.jkt"| Gateway
+    Gateway -->|"forward one scoped STS token"| Backend
+    Backend -->|"GET /jwks or POST /introspect"| STS
+    Backend -->|"validate issuer, aud, scope, sub, act, cnf"| Backend
+    STS --> STSJWKS
+    STS --> Metadata
+    STS --> Ops
 ```
 
 Gateway-owned behavior:
