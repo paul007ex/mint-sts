@@ -20,7 +20,7 @@ marketing page.
 | DPoP | Shipped for token-endpoint proof validation and minted `cnf.jkt`; resource-server proof validation is out of scope. | `crates/sts-dpop`; `crates/sts-http/tests/http_contract.rs` | RFC 9449 sender constraint. |
 | Metrics | Shipped opt-in `/metrics`; disabled by default. | README; HTTP contract tests | Operational surface only. |
 | Release artifacts | Shipped as source tags, hosted/local `mint-sts-cli` archives, and local Docker build. Homebrew, GHCR, `cargo-binstall`, crates.io, PyPI, and Windows installers are not shipped in this phase. | README; `.github/workflows/release.yml`; `scripts/package_release.sh`; Dockerfile | Distribution claim boundary. |
-| Python package | Local import-only skeleton. Target shape is a PyO3/maturin Rust-backed wheel with import name `mint_sts`; no token exchange API, PyPI, or TestPyPI publication is claimed. | #324; README; `python/README.md` | PyPI-forward package lane; exchange support waits for a later Rust-backed API slice. |
+| Python package | Local import-only skeleton. Target shape is a thin client SDK with import name `mint_sts` that calls the running Rust STS service over RFC 8693 HTTP; no token exchange API, PyPI, or TestPyPI publication is claimed yet. | #324; #339; README; `python/README.md` | PyPI-forward package lane; Rust remains the STS service and security boundary. |
 
 ## Claims Vocabulary
 
