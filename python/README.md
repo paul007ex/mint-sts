@@ -50,6 +50,23 @@ that typed package files are present in the wheel, installs the wheel into a
 fresh virtual environment from outside the source tree, and runs the Python
 client tests against the installed package.
 
+Optional live SDK proof against a running Rust STS:
+
+```bash
+export MINT_STS_LIVE_TOKEN_ENDPOINT="http://127.0.0.1:8888/token"
+export MINT_STS_LIVE_SUBJECT_TOKEN="$(cat /path/to/real-subject-token.txt)"
+export MINT_STS_LIVE_ACTOR_TOKEN="$(cat /path/to/real-actor-token.txt)"
+export MINT_STS_LIVE_ACTOR_TOKEN_TYPE="urn:ietf:params:oauth:token-type:jwt"
+export MINT_STS_LIVE_AUDIENCE="api://orders"
+export MINT_STS_LIVE_SCOPE="orders.read"
+
+python -m pytest -q python/tests/test_live_sdk.py
+```
+
+The live proof is skipped unless the endpoint and real tokens are explicitly
+provided. Do not use synthetic issuers or generated subject tokens for release
+evidence.
+
 Token exchange is an HTTP call to the Rust service:
 
 ```python
@@ -65,6 +82,38 @@ response = client.exchange_token(
 )
 print(response.access_token)
 ```
+
+The client can send the RFC 8693 request fields exposed by the Rust service:
+
+```python
+response = client.exchange_token(
+    subject_token=subject_token,
+    subject_token_type=JWT_TOKEN_TYPE,
+    actor_token=actor_token,
+    actor_token_type=JWT_TOKEN_TYPE,
+    client_assertion=client_assertion,
+    client_assertion_type="urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+    dpop_proof=dpop_proof,
+    audience="api://orders",
+    resource="https://api.example.com/orders",
+    scope="orders.read",
+    requested_token_type=JWT_TOKEN_TYPE,
+)
+```
+
+DPoP handling is deliberately narrow in Python: the SDK forwards a caller-owned
+`DPoP` proof header. Proof creation, proof validation, replay checks, and
+`cnf.jkt` binding remain owned by the caller and the Rust STS service.
+
+Runnable example:
+
+```bash
+python examples/python/token_exchange.py
+```
+
+See `examples/python/README.md` for required environment variables. The example
+prints only redacted evidence and never prints raw tokens, client assertions,
+DPoP proofs, private keys, or JTI values.
 
 ## Publication
 
