@@ -459,6 +459,107 @@ fn impersonation_issuance_plan_omits_act_and_replay_records() {
 }
 
 #[test]
+fn verified_exchange_issuance_plan_delegation_preserves_actor_and_replay_plan() {
+    let plan_result = verified_exchange_issuance_plan(VerifiedExchangeIssuanceInput {
+        issuer: "https://sts.example.com".to_string(),
+        subject: verified_subject(),
+        actor: VerifiedExchangeActor::Delegation {
+            actor: VerifiedActorInput {
+                iss: "https://gateway.example.com/actors".to_string(),
+                sub: "agentgateway".to_string(),
+                exp: 150,
+                jti: "actor-jti".to_string(),
+            },
+            authenticated_client_sub: Some("oauth-client".to_string()),
+        },
+        audience: "api://target".to_string(),
+        scope: "read".to_string(),
+        issued_at: 100,
+        scoped_token_ttl: 60,
+        issued_jti: "issued-jti".to_string(),
+        cnf_jkt: Some("holder-thumbprint".to_string()),
+        signing_decision: test_signing_decision(),
+    });
+    assert!(plan_result.is_ok(), "valid verified delegation plan should build: {plan_result:?}");
+    let Ok(plan) = plan_result else {
+        return;
+    };
+
+    assert_eq!(plan.expires_in, 50);
+    assert_eq!(plan.payload.sub, "alice@example.com");
+    assert_eq!(plan.payload.aud, "api://target");
+    assert_eq!(plan.payload.scope, "read");
+    assert_eq!(plan.payload.client_id, "oauth-client");
+    assert_eq!(plan.payload.act.as_ref().map(|act| act.sub.as_str()), Some("agentgateway"));
+    assert_eq!(plan.payload.cnf_jkt.as_deref(), Some("holder-thumbprint"));
+    assert_eq!(
+        plan.replay_records,
+        vec![ReplayRecord {
+            key: "act:https://gateway.example.com/actors:agentgateway:actor-jti".to_string(),
+            expires_at: 150,
+        }]
+    );
+}
+
+#[test]
+fn verified_exchange_issuance_plan_impersonation_omits_actor_and_replay_plan() {
+    let plan_result = verified_exchange_issuance_plan(VerifiedExchangeIssuanceInput {
+        issuer: "https://sts.example.com".to_string(),
+        subject: verified_subject(),
+        actor: VerifiedExchangeActor::Impersonation {
+            client_sub: "service-client".to_string(),
+            client_exp: 140,
+        },
+        audience: "api://target".to_string(),
+        scope: "read".to_string(),
+        issued_at: 100,
+        scoped_token_ttl: 60,
+        issued_jti: "issued-jti".to_string(),
+        cnf_jkt: None,
+        signing_decision: test_signing_decision(),
+    });
+    assert!(plan_result.is_ok(), "valid verified impersonation plan should build: {plan_result:?}");
+    let Ok(plan) = plan_result else {
+        return;
+    };
+
+    assert_eq!(plan.expires_in, 40);
+    assert_eq!(plan.payload.sub, "alice@example.com");
+    assert_eq!(plan.payload.client_id, "service-client");
+    assert!(plan.payload.act.is_none());
+    assert!(plan.payload.cnf_jkt.is_none());
+    assert!(plan.replay_records.is_empty());
+}
+
+#[test]
+fn verified_exchange_issuance_plan_rejects_delegation_without_actor_jti() {
+    let error = verified_exchange_issuance_plan(VerifiedExchangeIssuanceInput {
+        issuer: "https://sts.example.com".to_string(),
+        subject: verified_subject(),
+        actor: VerifiedExchangeActor::Delegation {
+            actor: VerifiedActorInput {
+                iss: "https://gateway.example.com/actors".to_string(),
+                sub: "agentgateway".to_string(),
+                exp: 150,
+                jti: String::new(),
+            },
+            authenticated_client_sub: None,
+        },
+        audience: "api://target".to_string(),
+        scope: "read".to_string(),
+        issued_at: 100,
+        scoped_token_ttl: 60,
+        issued_jti: "issued-jti".to_string(),
+        cnf_jkt: None,
+        signing_decision: test_signing_decision(),
+    })
+    .expect_err("verified delegation plan must reject missing actor jti");
+
+    assert_eq!(error.kind(), ExchangeErrorKind::InvalidRequest);
+    assert_eq!(error.description(), "actor_token jti must be a non-empty string");
+}
+
+#[test]
 fn usable_issued_lifetime_rejects_exhausted_input_lifetime() {
     let error = usable_issued_lifetime(100, 100).expect_err("zero lifetime must fail");
     assert_eq!(error.kind(), ExchangeErrorKind::InvalidRequest);

@@ -36,12 +36,12 @@ use sts_dpop::{
     DPOP_SIGNING_ALGS_SUPPORTED, DpopBinding, DpopError, DpopProofRequest, validate_dpop_proof,
 };
 use sts_exchange::{
-    DelegationIssuanceInput, EffectiveExchangeMode, ExchangeError, ExchangeErrorKind,
-    ExchangePlanner, ImpersonationIssuanceInput, IssuancePlan, ReplayRecord, SigningDecision,
-    StsEndpoints, SubjectScope, VerifiedActorInput, VerifiedSubjectInput,
-    assertion_audience_candidates, delegation_client_id, delegation_issuance_plan,
-    impersonation_issuance_plan, validate_actor_identity, validate_impersonation_policy,
-    validate_may_act, validate_target_actor_binding, validate_target_client_binding,
+    EffectiveExchangeMode, ExchangeError, ExchangeErrorKind, ExchangePlanner, IssuancePlan,
+    ReplayRecord, SigningDecision, StsEndpoints, SubjectScope, VerifiedActorInput,
+    VerifiedExchangeActor, VerifiedExchangeIssuanceInput, VerifiedSubjectInput,
+    assertion_audience_candidates, delegation_client_id, validate_actor_identity,
+    validate_impersonation_policy, validate_may_act, validate_target_actor_binding,
+    validate_target_client_binding, verified_exchange_issuance_plan,
 };
 #[cfg(feature = "pqc-openssl-unstable")]
 use sts_jose::MlDsaJoseSigner;

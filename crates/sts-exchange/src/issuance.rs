@@ -69,6 +69,26 @@ pub struct ImpersonationIssuanceInput {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VerifiedExchangeActor {
+    Delegation { actor: VerifiedActorInput, authenticated_client_sub: Option<String> },
+    Impersonation { client_sub: String, client_exp: i64 },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedExchangeIssuanceInput {
+    pub issuer: String,
+    pub subject: VerifiedSubjectInput,
+    pub actor: VerifiedExchangeActor,
+    pub audience: String,
+    pub scope: String,
+    pub issued_at: i64,
+    pub scoped_token_ttl: i64,
+    pub issued_jti: String,
+    pub cnf_jkt: Option<String>,
+    pub signing_decision: SigningDecision,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReplayRecord {
     pub key: String,
     pub expires_at: i64,
@@ -226,6 +246,51 @@ pub fn impersonation_issuance_plan(
         signing_decision: input.signing_decision,
         replay_records: Vec::new(),
     })
+}
+
+/// Build the post-verification issuance plan for either supported exchange mode.
+///
+/// This is the library-facing boundary for already-verified exchange context.
+/// Callers must perform subject-token verification, actor/client assertion
+/// verification, DPoP proof validation, target/client/actor/may_act gates, and
+/// impersonation policy checks before calling this function. The returned plan is
+/// side-effect-free: replay writes, DPoP replay recording, JOSE signing, and
+/// audit remain caller-owned runtime operations.
+pub fn verified_exchange_issuance_plan(
+    input: VerifiedExchangeIssuanceInput,
+) -> Result<IssuancePlan, ExchangeError> {
+    match input.actor {
+        VerifiedExchangeActor::Delegation { actor, authenticated_client_sub } => {
+            delegation_issuance_plan(DelegationIssuanceInput {
+                issuer: input.issuer,
+                subject: input.subject,
+                actor,
+                authenticated_client_sub,
+                audience: input.audience,
+                scope: input.scope,
+                issued_at: input.issued_at,
+                scoped_token_ttl: input.scoped_token_ttl,
+                issued_jti: input.issued_jti,
+                cnf_jkt: input.cnf_jkt,
+                signing_decision: input.signing_decision,
+            })
+        }
+        VerifiedExchangeActor::Impersonation { client_sub, client_exp } => {
+            impersonation_issuance_plan(ImpersonationIssuanceInput {
+                issuer: input.issuer,
+                subject: input.subject,
+                client_sub,
+                client_exp,
+                audience: input.audience,
+                scope: input.scope,
+                issued_at: input.issued_at,
+                scoped_token_ttl: input.scoped_token_ttl,
+                issued_jti: input.issued_jti,
+                cnf_jkt: input.cnf_jkt,
+                signing_decision: input.signing_decision,
+            })
+        }
+    }
 }
 
 pub fn usable_issued_lifetime(exp: i64, now: i64) -> Result<i64, ExchangeError> {
