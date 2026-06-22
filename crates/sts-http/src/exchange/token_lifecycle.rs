@@ -1,4 +1,20 @@
+use super::errors::map_replay_error;
 use super::*;
+
+pub(super) async fn record_replay_records(
+    state: &HttpState,
+    records: &[ReplayRecord],
+    now: i64,
+) -> Result<(), HttpError> {
+    for record in records {
+        state
+            .replay
+            .check_and_record(&record.key, record.expires_at, now)
+            .await
+            .map_err(map_replay_error)?;
+    }
+    Ok(())
+}
 
 pub(super) async fn introspection_response_for_token(
     state: &HttpState,

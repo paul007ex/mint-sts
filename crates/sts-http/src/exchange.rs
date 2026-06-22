@@ -23,10 +23,11 @@ use actor::verify_actor_token;
 use audit::ExchangeAuditContext;
 use client_auth::{authenticate_client_if_present, record_client_assertion_replay};
 use dpop::{record_dpop_replay, validate_dpop_header};
-use errors::{map_replay_error, map_subject_verify_error};
+use errors::map_subject_verify_error;
 use gates::apply_common_gates;
 pub(crate) use online::{introspect, revoke};
 use response::sign_token_response;
+use token_lifecycle::record_replay_records;
 
 pub(crate) async fn token(
     headers: HeaderMap,
@@ -240,19 +241,4 @@ async fn exchange_impersonation(
         record_dpop_replay(&state, binding, now).await?;
     }
     sign_token_response(state, plan, &exchange.dpop_binding)
-}
-
-async fn record_replay_records(
-    state: &HttpState,
-    records: &[ReplayRecord],
-    now: i64,
-) -> Result<(), HttpError> {
-    for record in records {
-        state
-            .replay
-            .check_and_record(&record.key, record.expires_at, now)
-            .await
-            .map_err(map_replay_error)?;
-    }
-    Ok(())
 }
