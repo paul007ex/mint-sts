@@ -16,6 +16,8 @@ mod gates;
 mod online;
 #[path = "exchange/response.rs"]
 mod response;
+#[path = "exchange/subject.rs"]
+mod subject;
 #[path = "exchange/token_lifecycle.rs"]
 mod token_lifecycle;
 
@@ -23,10 +25,10 @@ use actor::verify_actor_token;
 use audit::ExchangeAuditContext;
 use client_auth::{authenticate_client_if_present, record_client_assertion_replay};
 use dpop::{record_dpop_replay, validate_dpop_header};
-use errors::map_subject_verify_error;
 use gates::apply_common_gates;
 pub(crate) use online::{introspect, revoke};
 use response::sign_token_response;
+use subject::verify_subject_exchange;
 use token_lifecycle::record_replay_records;
 
 pub(crate) async fn token(
@@ -79,39 +81,24 @@ async fn token_inner(
     audit_context.client_id = client_claims.as_ref().map(|claims| claims.sub.clone());
     let dpop_binding = validate_dpop_header(&headers, &state, unix_now())?;
 
-    let expected_subject_audiences =
-        state.config.expected_subject_aud.iter().cloned().collect::<Vec<_>>();
-    let subject_claims = verify_subject_token(
-        &request.subject_token,
-        &state.subject_jwks,
-        &state.config.idp_issuer,
-        &expected_subject_audiences,
-        &state.config.subject_token_signing_algs,
-        state.config.clock_skew_leeway,
-    )
-    .map_err(|err| map_subject_verify_error(&err))?;
+    let verified_subject = verify_subject_exchange(&state, &request.subject_token)?;
 
     let scope = planner
         .resolve_scope(
             &request,
             SubjectScope {
-                scope: subject_claims.scope.as_deref(),
-                scp: subject_claims.scp.as_ref(),
+                scope: verified_subject.claims.scope.as_deref(),
+                scp: verified_subject.claims.scp.as_ref(),
             },
             &target,
         )
         .map_err(HttpError::from)?;
     let signing_decision = planner.signing_decision(&target).map_err(HttpError::from)?;
     audit_context.scope = Some(scope.clone());
-    let subject_sub = subject_claims
-        .sub
-        .clone()
-        .filter(|value| !value.trim().is_empty())
-        .ok_or_else(|| HttpError::invalid_grant("subject token missing sub"))?;
-    audit_context.subject_sub = Some(subject_sub.clone());
+    audit_context.subject_sub = Some(verified_subject.sub.clone());
     let exchange = VerifiedExchange {
-        subject_claims,
-        subject_sub,
+        subject_claims: verified_subject.claims,
+        subject_sub: verified_subject.sub,
         target,
         scope,
         signing_decision,
