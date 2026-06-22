@@ -1,9 +1,13 @@
 .git
 .github
+.claude
+archive
 target
 dist
 __pycache__
 *.py[cod]
+CLAUDE.md
+CLAUDE-AUDIT-CHECKLIST.md
 
 .env
 *.env
@@ -20,4 +24,3 @@ secrets
 *actor_token*
 *client_assertion*
 *private_key*.json
-

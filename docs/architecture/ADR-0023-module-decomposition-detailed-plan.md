@@ -4,8 +4,8 @@
 **Date:** 2026-06-15
 **Deciders:** Paul Volosen (pending), codex review requested
 **Supersedes the structural detail of:** ADR-0021 (which stated the *intent*; this
-states the *exact moves*). ADR-0022 covers the gate-safety guarantees that ride
-on top of this structure.
+states the *exact moves*). The current gate-safety invariant is tracked in
+`AGENTS.md` and enforced by the shared exchange gate funnel described here.
 
 **Revised after codex review (2026-06-15):** codex correctly observed that "split
 large files" is insufficient — the plan must define **crate ownership** (which
@@ -57,7 +57,7 @@ the transport layer only through their return type `HttpError`, which wraps
    - **(B) fold into `sts-core`** — fewer crates, but `sts-core` then depends on
      verify/replay/dpop, widening its currently-empty dep set (`sts-core: set()`).
    **Recommendation: (A) `sts-exchange`.** It keeps `sts-core` a leaf and gives
-   `gate_may_act` + `apply_common_gates` (ADR-0022 L1) a precise, testable home,
+   `gate_may_act` + `apply_common_gates` a precise, testable home,
    independent of HTTP. `sts-http` then re-exports nothing of these; it *calls*
    them.
 
@@ -126,9 +126,9 @@ crates, every one single-file today):
 **Net line delta ≈ +90** (module declarations, `pub use` re-exports across 8
 crates). The
 justification is **bug-prevention and reviewability**, not size. The only
-genuine code *saving* is ADR-0022 Layer 3 (shared conformance tooling), and only
-at the 2nd consuming repo. If the decision metric is "lines saved," this ADR
-does not pass; if it is "make the #228 class of bug structurally hard," it does.
+genuine code *saving* comes from shared conformance tooling, and only at the 2nd
+consuming repo. If the decision metric is "lines saved," this ADR does not pass;
+if it is "make the #228 class of bug structurally hard," it does.
 
 ## 1. Invariants the whole plan MUST preserve
 
@@ -251,7 +251,7 @@ crates/sts-http/src/
 │   ├── delegation.rs    # exchange_delegation L1526, delegation_client_id L1522
 │   ├── impersonation.rs # exchange_impersonation L1611
 │   └── gates.rs   # ALL authz gates: gate_may_act L2121, validate_actor_identity L2105,
-│                 #   verify_actor_token L2081, + new apply_common_gates() (ADR-0022 L1)
+│                 #   verify_actor_token L2081, + new apply_common_gates()
 ├── client_auth.rs# authenticate_online_client L1737, authenticate_client_if_present L1887,
 │                 #   key_binding_registry L1966, record_client_assertion_replay L1972,
 │                 #   client_assertion_jti L1984

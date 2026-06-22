@@ -8,7 +8,7 @@ primary RFCs into atomic product requirements for the Rust v2 line.
 
 ## Source Set
 
-- Rust repo instructions: `AGENTS.md`, `CLAUDE.md`
+- Rust repo instructions: `AGENTS.md`
 - Rust implementation: `crates/sts-core`, `crates/sts-config`, `crates/sts-verify`,
   `crates/sts-jose`, `crates/sts-dpop`, `crates/sts-replay`, `crates/sts-http`,
   `crates/qumint-sts-cli`

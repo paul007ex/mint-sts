@@ -4,6 +4,8 @@ __pycache__/
 *.py[cod]
 **/*.rs.bk
 CLAUDE.md
+.claude/
+CLAUDE-AUDIT-CHECKLIST.md
 **/.terraform/
 *.tfstate
 *.tfstate.*

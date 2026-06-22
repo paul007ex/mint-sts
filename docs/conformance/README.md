@@ -41,21 +41,12 @@ are stated in the same context.
 - `RFC-6749-PARTY-DEFINITIONS.md` - party-role definitions for audit language.
 - `rfc-sources/` - vendored RFC source text used for normative citations.
 
-## Archive
+## Historical Snapshots
 
-Historical audit snapshots live under `archive/`. They are retained for
-traceability only and are not current release evidence.
-
-Archived files include:
-
-- `archive/INDEX-2026-06-15.md`
-- `archive/RFC_CONFORMANCE_MASTER_SUMMARY-2026-06-15.csv`
-- `archive/RFC_CONFORMANCE_RS_VS_PYTHON-2026-06-15.csv`
-- `archive/rfc-conformance-report-2026-06-15.csv`
-
-These snapshots contain stale file paths, older bug status, and broad compliance
-percentages. Do not use them to rate current conformance without re-auditing
-against the current code and `rfc8693-token-exchange-matrix.csv`.
+Historical audit snapshots are not current release evidence. Keep stale dated
+reports out of the tracked product tree unless a release needs them as an
+explicit artifact. Current conformance is measured by
+`rfc8693-token-exchange-matrix.csv` and the validation commands below.
 
 ## Validation
 
