@@ -197,20 +197,40 @@ not shipped in this phase. Track those as separate release follow-ups instead of
 treating local archives, hosted CLI archives, or local Docker builds as those
 distribution channels.
 
-To build a local Docker image:
+To build the lightweight local Docker image:
 
 ```bash
+python3 scripts/check_docker_profiles.py
 docker build -t qumint-sts:local .
 scripts/docker_smoke.sh qumint-sts:local
 docker run --rm qumint-sts:local --help
 ```
 
-The default Docker build is lightweight and omits the Redis/Valkey shared-state
-backend. Build an HA-capable image explicitly when using Redis replay and
+The default Docker build is classical RS256 and does not download or build the
+OpenSSL/PQC toolchain. It also omits the Redis/Valkey shared-state backend.
+Build an HA-capable classical image explicitly when using Redis replay and
 revocation:
 
 ```bash
 docker build --build-arg CARGO_FEATURES=redis-state -t qumint-sts:ha-local .
+```
+
+Build a PQC-capable image only through the explicit PQC target:
+
+```bash
+docker build \
+  --target runtime-pqc \
+  --build-arg CARGO_FEATURES=pqc \
+  -t qumint-sts:pqc-local .
+```
+
+For a PQC plus Redis/Valkey image, pass both features explicitly:
+
+```bash
+docker build \
+  --target runtime-pqc \
+  --build-arg CARGO_FEATURES=pqc,redis-state \
+  -t qumint-sts:pqc-ha-local .
 ```
 
 The Dockerfile is a local build path, not a GHCR publication claim. Runtime
@@ -484,6 +504,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 python3 scripts/security_audit_loop.py
 scripts/package_release.sh
 shasum -a 256 -c dist/SHA256SUMS
+python3 scripts/check_docker_profiles.py
 docker build -t qumint-sts:local .
 docker build --build-arg CARGO_FEATURES=redis-state -t qumint-sts:ha-local .
 scripts/docker_smoke.sh qumint-sts:local

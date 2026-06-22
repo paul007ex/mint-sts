@@ -311,6 +311,14 @@ def build_report(args: argparse.Namespace) -> tuple[dict[str, Any], Path, Path]:
             False,
         ),
         (
+            "docker-profile-contract",
+            "Validate Docker default/classical and explicit PQC build profile boundaries.",
+            ["python3", "scripts/check_docker_profiles.py"],
+            True,
+            True,
+            False,
+        ),
+        (
             "docker-build-lightweight",
             "Build lightweight local Docker image.",
             ["docker", "build", "-t", "qumint-sts:local", "."],

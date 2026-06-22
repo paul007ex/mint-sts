@@ -212,6 +212,7 @@ def run_once(args: argparse.Namespace) -> bool:
         ("clippy", ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]),
         ("architecture-boundaries", ["scripts/check_architecture_boundaries.py"]),
         ("rfc8693-matrix", ["python3", "scripts/check_rfc8693_matrix.py"]),
+        ("docker-profiles", ["python3", "scripts/check_docker_profiles.py"]),
     ]
 
     for label, command in required_commands:

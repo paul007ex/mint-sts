@@ -96,6 +96,7 @@ mounts the PEMs from the Kubernetes Secret and exposes only file paths to the
 runtime:
 
 ```bash
+python3 scripts/check_docker_profiles.py
 docker build --build-arg CARGO_FEATURES=redis-state -t qumint-sts:ha-local .
 
 terraform -chdir=deploy/terraform/kubernetes plan \
