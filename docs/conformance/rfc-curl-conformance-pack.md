@@ -2,8 +2,8 @@
 
 One executable curl test per protocol requirement, run against a live `mint-sts-cli serve`
 instance and classified pass/fail. This is the runnable companion to
-`docs/requirements/rust-v2-contract-ledger.md` — each row maps to an `R-NNN` ledger ID
-and the primary RFC clause it proves.
+`rfc8693-token-exchange-matrix.csv`; use the matrix as the release source of
+truth and this page as a curl-oriented lab aid.
 
 ## How to run
 

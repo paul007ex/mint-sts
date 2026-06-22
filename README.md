@@ -366,6 +366,7 @@ identifiers into logs, tickets, issue comments, or public docs.
 
 | Document | Purpose |
 | --- | --- |
+| [Documentation index](docs/README.md) | Current documentation tree and evidence rules. |
 | [Current architecture](docs/architecture/current-architecture.md) | Runtime flow, crate boundaries, HTTP surface, deployment shape, and non-goals. |
 | [Product surface](docs/reference/product-surface.md) | Endpoint, claim, config, error, and non-goal inventory. |
 | [Production runbook](docs/operations/production-runbook.md) | Startup checks, alerting, rotation, incidents, rollback, and evidence handling. |

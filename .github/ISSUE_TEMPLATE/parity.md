@@ -1,6 +1,6 @@
 ---
 name: Parity / contract gap
-about: Track observable mismatches between Python oracle and Rust implementation
+about: Track observable mismatches between the product contract and implementation
 labels: ["area-tests", "priority-P1"]
 ---
 
@@ -17,4 +17,3 @@ labels: ["area-tests", "priority-P1"]
 ## Tests to add or update
 
 ## References
-

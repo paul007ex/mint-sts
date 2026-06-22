@@ -1,8 +1,9 @@
 # RFC 8693 Audit — Tester Quick Start
 
-**Goal:** Run real curl tests against Okta + Mint Secure Token Service (STS), capture results in XLSX
+**Goal:** Run curl tests against Mint Secure Token Service (STS), capture redacted
+results, and map them back to the RFC 8693 conformance matrix.
 **Time:** ~30 minutes
-**Skill:** Bash + curl (no coding required)
+**Skill:** Bash + curl
 
 ---
 
@@ -47,9 +48,9 @@ curl -i -X POST "$STS_ENDPOINT" \
   -d "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&subject_token=${SUBJECT_TOKEN}&subject_token_type=urn:ietf:params:oauth:token-type:jwt"
 ```
 
-**Fill in XLSX:**
+**Record evidence:**
 - **Actual Status:** 200 (or whatever you see)
-- **Actual Result:** [Copy the JSON response body here]
+- **Actual Result:** redacted JSON response body
 
 **Expected:** 200 OK + `"access_token": "..."` in response
 
@@ -66,9 +67,9 @@ curl -i -X POST "$STS_ENDPOINT" \
   -d "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&subject_token_type=urn:ietf:params:oauth:token-type:jwt"
 ```
 
-**Fill in XLSX:**
+**Record evidence:**
 - **Actual Status:** 400 (or whatever you see)
-- **Actual Result:** [Copy the JSON error body here]
+- **Actual Result:** redacted JSON error body
 
 **Expected:** 400 Bad Request + `"error": "invalid_request"` in response
 
@@ -88,9 +89,9 @@ curl -i -X POST "$STS_ENDPOINT" \
   -d "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&subject_token=${SUBJECT_TOKEN}&subject_token_type=urn:ietf:params:oauth:token-type:jwt&actor_token=${ACTOR_TOKEN}&actor_token_type=urn:ietf:params:oauth:token-type:jwt"
 ```
 
-**Fill in XLSX:**
+**Record evidence:**
 - **Actual Status:** 200
-- **Actual Result:** [Copy JSON]
+- **Actual Result:** redacted JSON response body
 
 **Expected:** 200 OK + delegation token (with `"act"` claim)
 
@@ -107,28 +108,34 @@ curl -i -X POST "$STS_ENDPOINT" \
   -d "grant_type=urn:ietf:params:oauth:grant-type:token-exchange&subject_token=${SUBJECT_TOKEN}&subject_token_type=urn:ietf:params:oauth:token-type:jwt&actor_token=${ACTOR_TOKEN}"
 ```
 
-**Fill in XLSX:**
+**Record evidence:**
 - **Actual Status:** 400
-- **Actual Result:** [Copy error JSON]
+- **Actual Result:** redacted JSON error body
 
 **Expected:** 400 Bad Request + "actor_token_type required"
 
 ---
 
-## Copy Results to XLSX
+## Record Results
 
-1. **Open:** `RFC-8693-LIVE-AUDIT.xlsx`
-2. **For each test:**
-   - Find the yellow "Actual Status" cell
-   - Paste the HTTP status (e.g., `200`, `400`)
-   - Find the yellow "Actual Result" cell
-   - Paste the response JSON
-3. **Mark PASS/FAIL:**
-   - If Actual = Expected → ✓ PASS
-   - If Actual ≠ Expected → ✗ FAIL
-4. **Update Versions (top of sheet):**
-   - STS Version: (check `Cargo.toml` or `git log --oneline -1`)
-   - Test Date: (today's date)
+Create an evidence file under your local `evidence/` directory. Do not commit
+real tenant secrets or raw tokens.
+
+For each test record:
+
+- git commit SHA
+- command name or matrix row
+- HTTP status
+- redacted JSON body
+- decoded non-secret claims when a token is minted
+- PASS/FAIL and reason
+
+For release evidence, pass the redacted evidence file to:
+
+```bash
+python3 scripts/release_readiness_gate.py --mode release \
+  --real-tenant-evidence ./evidence/real-tenant-sts.md
+```
 
 ---
 
@@ -136,7 +143,7 @@ curl -i -X POST "$STS_ENDPOINT" \
 
 | Problem | Solution |
 |---------|----------|
-| `curl: (7) Failed to connect to localhost port 8080` | STS not running. Start it: `cargo run --release` |
+| `curl: (7) Failed to connect to localhost port 8888` | STS not running. Start it: `cargo run -p mint-sts-cli -- serve` |
 | `error_code: invalid_request` on positive test | Check subject_token is valid. Get a fresh one from Okta. |
 | `jq: command not found` | Install: `brew install jq` |
 | Okta returns 401 | Check credentials in env vars. Verify client is active in Okta. |
@@ -151,10 +158,8 @@ curl -i -X POST "$STS_ENDPOINT" \
 ✅ **Response bodies are valid JSON** (not HTML error pages)
 ✅ **Positive tests include access_token**
 ✅ **Negative tests include error codes**
-✅ **XLSX yellow cells all filled**
-✅ **Versions documented at top**
-
-**Sign off:** Initial + date in XLSX, then send to auditor
+✅ **Evidence file contains commit SHA, commands, status codes, and redacted bodies**
+✅ **No raw credentials, tokens, assertions, private keys, DPoP proofs, or raw `jti` values are present**
 
 ---
 
@@ -190,4 +195,4 @@ curl -i -X POST "$STS_ENDPOINT" \
 
 **Questions?** See `AUDIT-TEMPLATE-GUIDE.md`
 
-**Ready?** Open the XLSX and start filling in results!
+**Ready?** Start with the matrix, run the curl commands, and record redacted evidence.

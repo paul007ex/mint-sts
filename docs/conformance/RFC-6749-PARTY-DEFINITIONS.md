@@ -170,8 +170,8 @@ Each RFC requirement maps to **exactly one party** (the party that must implemen
 
 ## How This Document is Used
 
-1. **Conformance Ledgers** — Each requirement row includes the exact party name from this section
-2. **XLSX Columns** — "Party (RFC Name)" matches one of the 5 definitions above
+1. **Conformance Matrix** — Each relevant requirement row includes the exact party name from this section
+2. **Evidence Notes** — "Party (RFC Name)" should match one of the 5 definitions above
 3. **Scope Filtering** — "IN" = Mint Secure Token Service (STS) must do this; "OUT" = client or resource server
 4. **Issue Filing** — When filing a bug, cite the RFC requirement AND the party responsible
 
@@ -210,4 +210,4 @@ RFC 8693 | 2.1 | STS validates subject_token | Authorization Server (STS) | IN |
 
 **Last Updated:** 2026-06-13  
 **Maintainer:** Paul Volosen  
-**Usage:** Referenced by RFC conformance audit ledgers and XLSX reports
+**Usage:** Referenced by RFC conformance matrix rows and audit evidence notes

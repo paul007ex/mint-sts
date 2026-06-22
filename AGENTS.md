@@ -135,9 +135,9 @@ Use the Rust-native skills for Rust work:
 - `rust-contract-test-engineer`
 - `rust-crypto-developer`
 - `rust-security-code-anti-pattern-audit`
-- `sts-delegate-rust-pm`
+- `mint-sts-rust-pm`
 
-Use the Rust sts-delegate adapters when the work is repo-specific:
+Use the Mint STS adapters when the work is repo-specific:
 
 - `mint-sts-anti-pattern-audit` for Rust STS issue/code/security/parity QA
 - `rust-dpop-sender-constraint` for RFC 9449 DPoP and `cnf.jkt` behavior

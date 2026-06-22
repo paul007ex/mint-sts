@@ -1,31 +1,32 @@
 # RFC 8693 Live Audit Template — User Guide
 
-**File:** `RFC-8693-LIVE-AUDIT.xlsx`  
-**Purpose:** Document real test results against RFC 8693 requirements  
-**Status:** Ready for tester/auditor execution
+**Purpose:** Document real test results against RFC 8693 requirements.
+**Status:** Guidance for evidence files and audit notes.
 
 ---
 
 ## What This Is
 
-A **fill-in-the-blanks audit template** where a tester can:
-1. **Run curl commands** against Okta (provided)
-2. **Capture real results** (status codes, response bodies)
-3. **Fill in yellow cells** with actual data
-4. **Sign off** with versions tested
+An audit evidence workflow where a tester can:
 
-This proves to auditors and stakeholders: **We tested RFC 8693 conformance. Here's the evidence.**
+1. Run Rust tests, curl commands, or real-tenant flows.
+2. Capture redacted status codes, response bodies, and decoded non-secret claims.
+3. Map the result back to `rfc8693-token-exchange-matrix.csv`.
+4. Record the git SHA, command, environment class, and PASS/FAIL result.
+
+This proves to reviewers what was tested, with which commit, and against which
+RFC profile row.
 
 ---
 
 ## Structure
 
-### Metadata Section (Top)
+### Metadata Section
 - **Date Audited:** When the test was run
 - **RFC Version:** RFC 8693 (January 2020) — the spec being tested
 - **STS Version:** Mint Secure Token Service (STS) v0.1.0 (or current)
-- **Okta Tenant:** `<OKTA_ISSUER>` / `<OKTA_CLIENT_ID>` / `<OKTA_CLIENT_SECRET>`
-- **Test Status:** Ready to execute
+- **Tenant or Fixture Class:** real tenant, local fixture, or deterministic Rust test
+- **Test Status:** pass, fail, skipped, or blocked
 
 ### Per-Requirement (Example: Requirement #1)
 
@@ -45,9 +46,8 @@ Description: Valid subject_token from trusted issuer
 Curl Command: curl -i -X POST http://localhost:8888/token ...
 Expected: 200 OK, access_token returned
 
-[TESTER FILLS IN YELLOW:]
 Actual Status: [200]
-Actual Result: {"access_token": "eyJhbGciOiJSUzI1NiIs...", "token_type": "Bearer", ...}
+Actual Result: {"access_token":"<redacted>","token_type":"Bearer",...}
 ```
 
 #### ✗ NEGATIVE TEST (Red Section)
@@ -56,7 +56,6 @@ Description: Missing subject_token parameter
 Curl Command: curl -i -X POST http://localhost:8888/token ...
 Expected: 400 invalid_request
 
-[TESTER FILLS IN YELLOW:]
 Actual Status: [400]
 Actual Result: {"error": "invalid_request", "error_description": "subject_token is REQUIRED"}
 ```
@@ -89,12 +88,12 @@ Test Date: 2026-06-13 15:30 UTC
    cargo run -p mint-sts-cli -- serve
    ```
 
-3. **For each requirement in the XLSX:**
+3. **For each matrix row or evidence item:**
    - Copy the **Curl Command**
-   - Paste into terminal
-   - Capture the **HTTP status** (e.g., 200, 400)
-   - Capture the **response body** (JSON)
-   - Paste into yellow **Actual Status** and **Actual Result** cells
+   - Paste into terminal.
+   - Capture the **HTTP status**.
+   - Capture the **redacted response body**.
+   - Record the matching matrix row and PASS/FAIL result.
 
 4. **Mark PASS/FAIL:**
    - If Actual matches Expected → ✓ PASS
@@ -103,7 +102,7 @@ Test Date: 2026-06-13 15:30 UTC
 5. **Update Versions:**
    - Set actual STS commit hash
    - Set test date/time
-   - Save the XLSX
+   - Save the evidence file.
 
 ### For an Auditor
 
@@ -111,7 +110,7 @@ Test Date: 2026-06-13 15:30 UTC
 2. **Check Code Evidence** — file:line must be correct
 3. **Verify Curl Commands** — are they actually testing the requirement?
 4. **Review Actual Results** — do they prove conformance?
-5. **Sign off** — if everything checks out, initial the XLSX
+5. **Sign off** — if everything checks out, approve the evidence file or issue comment.
 
 ---
 
@@ -173,13 +172,13 @@ Content-Type: application/json
 
 ## Quality Checklist
 
-Before submitting the audit XLSX to an auditor, verify:
+Before submitting audit evidence to a reviewer, verify:
 
 - [ ] All curl commands executed successfully (check statuses)
 - [ ] Positive tests return expected success (200 + token)
 - [ ] Negative tests return expected errors (400 + error code)
 - [ ] Version numbers filled in (RFC, STS commit, Okta, test date)
-- [ ] No yellow cells left blank (all results captured)
+- [ ] Evidence file includes all required rows for the claim being made
 - [ ] Actual Results match RFC expectations
 - [ ] RFC citations are accurate (line numbers, section refs)
 - [ ] Code file:line references are correct
@@ -208,8 +207,8 @@ Before submitting the audit XLSX to an auditor, verify:
 1. **Run the audit:** Tester executes all curl commands
 2. **Fill results:** Paste actual HTTP statuses and response bodies
 3. **Review:** Auditor verifies RFC citations and results
-4. **Sign off:** Initial and date the XLSX
-5. **Archive:** Store in conformance/ folder with version tags
+4. **Sign off:** Approve the redacted evidence file or issue comment
+5. **Archive:** Attach redacted evidence to the release issue or approved evidence store
 
 ---
 
@@ -219,7 +218,7 @@ Before submitting the audit XLSX to an auditor, verify:
 |----------|--------|
 | Where do I get subject_token? | From Okta: `curl -X POST $OKTA_TOKEN_ENDPOINT -d "client_id=... grant_type=client_credentials..."` |
 | What if STS is not running? | Start it from the repo root: `cargo run -p mint-sts-cli -- serve` |
-| What if a test fails? | File an issue with the failure details + RFC section. This audit template captures that. |
+| What if a test fails? | File an issue with the failure details + RFC section. Attach redacted evidence only. |
 | Can I modify the curl commands? | Only if you document why (e.g., "Using different scopes to test boundary"). Keep RFC section intact. |
 | What version of RFC 8693? | January 2020 (https://www.rfc-editor.org/rfc/rfc8693.txt). Download and compare if needed. |
 
@@ -227,4 +226,4 @@ Before submitting the audit XLSX to an auditor, verify:
 
 **Template Version:** 1.0  
 **Created:** 2026-06-13  
-**For Use With:** RFC-8693-LIVE-AUDIT.xlsx
+**For Use With:** `rfc8693-token-exchange-matrix.csv`, Rust test output, curl evidence, and release-readiness evidence files.

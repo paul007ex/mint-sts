@@ -1,10 +1,10 @@
-# Rust Product Surface
+# Product Surface
 
-This page inventories the Python `sts-delegate` product reference material against the
-current Rust implementation. It is a parity reference for issue #57, not a claim that
-the Rust repo has copied every Python document.
+This page inventories the current Mint Secure Token Service (STS) surface. It is
+an implementation reference for engineers and reviewers; it is not a roadmap or
+marketing page.
 
-## Current Rust Shape
+## Current Shape
 
 | Surface | Rust status | Primary evidence | Notes |
 | --- | --- | --- | --- |
@@ -12,14 +12,14 @@ the Rust repo has copied every Python document.
 | Introspection | Shipped: authenticated `POST /introspect` for STS-issued access tokens. Inactive responses are minimal. | `crates/sts-http/tests/http_contract.rs` | RFC 7662-style online validation. |
 | Revocation | Shipped: authenticated `POST /revoke` for STS-issued access tokens, enforced by `/introspect`. Unknown tokens return 200. | `crates/sts-http/tests/http_contract.rs` | RFC 7009-style revocation. |
 | Authorization server metadata | Shipped: `GET /.well-known/oauth-authorization-server`, including path-aware issuer aliases and truthful token/introspection/revocation endpoint links. No authorization endpoint is shipped. | `crates/sts-http/tests/http_contract.rs` | RFC 8414 metadata. |
-| Protected resource metadata and challenges | Moved out of `sts-http`: RFC 9728 protected-resource metadata, MCP challenges, and resource-server validation belong to gateway adapters. Mint Secure Token Service (STS) remains the upstream RFC 8693 token-exchange service. The supported production integration contract is `gateway_exchange`: the gateway calls Mint STS `POST /token` and forwards only the scoped STS-issued token downstream. | issues #240/#242/#290/#291; `docs/operations/agentgateway-sts-integration.md` | No direct Python equivalent |
+| Protected resource metadata and challenges | Out of STS scope. RFC 9728 protected-resource metadata, MCP challenges, and resource-server validation belong to the gateway/resource-server layer. The supported integration contract is gateway-driven token exchange: the gateway calls Mint STS `POST /token` and forwards only the scoped STS-issued token downstream. | `docs/operations/agentgateway-sts-integration.md`; HTTP contract tests assert no `/gateway_exchange` route. | Keep `sts-http` thin. |
 | JWKS | Shipped: `GET /jwks` publishes public STS signing keys only. | `crates/sts-http/tests/http_contract.rs` | Private key members must not appear. |
 | CLI | Shipped: `serve`, `bootstrap-check`, `smoke`, JWKS/key inspection, file-backed RSA rotation, DPoP key generation, token verification, and redacted `exchange`. | `README.md`; `crates/mint-sts-cli/src/main.rs`; ledger R-129 | Operator and developer entry point. |
 | Delegation | Shipped: subject `sub` is preserved and actor is recorded in `act.sub`. | `crates/sts-core/src/lib.rs`; `crates/sts-http/tests/http_contract.rs` | RFC 8693 actor claim semantics. |
 | Impersonation | Shipped as opt-in policy path; minted token omits `act`. | `crates/sts-http/tests/http_contract.rs` | Policy-controlled path. |
 | DPoP | Shipped for token-endpoint proof validation and minted `cnf.jkt`; resource-server proof validation is out of scope. | `crates/sts-dpop`; `crates/sts-http/tests/http_contract.rs` | RFC 9449 sender constraint. |
 | Metrics | Shipped opt-in `/metrics`; disabled by default. | README; HTTP contract tests | Operational surface only. |
-| Release artifacts | Shipped as source tags, hosted/local `mint-sts-cli` archives, and local Docker build. Homebrew, GHCR, `cargo-binstall`, and crates.io are not shipped in this phase. | README; `.github/workflows/release.yml`; `scripts/package_release.sh`; Dockerfile | Distribution claim boundary. |
+| Release artifacts | Shipped as source tags, hosted/local `mint-sts-cli` archives, and local Docker build. Homebrew, GHCR, `cargo-binstall`, crates.io, PyPI, and Windows installers are not shipped in this phase. | README; `.github/workflows/release.yml`; `scripts/package_release.sh`; Dockerfile | Distribution claim boundary. |
 
 ## Claims Vocabulary
 
@@ -36,7 +36,7 @@ the Rust repo has copied every Python document.
 
 ## Configuration Inventory
 
-| Python doc topic | Rust equivalent | Current status |
+| Configuration area | Environment/config surface | Current status |
 | --- | --- | --- |
 | IdP issuer | `IDP_ISSUER` or `OKTA_ISSUER` | Required for runtime config. |
 | Subject audience | `EXPECTED_SUBJECT_AUD` | Required; accepts configured audience set. |
