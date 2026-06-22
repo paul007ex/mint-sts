@@ -12,8 +12,9 @@ STS response as typed Python objects.
 ## Current Status
 
 The package exposes a thin HTTP client SDK for a running Rust Mint STS service.
-It does not implement an STS in Python, start a local server, or shell out to
-`cargo` or `mint-sts-cli`.
+Rust owns token exchange, signing, verification, replay, revocation, DPoP
+validation, and policy enforcement. Python owns request construction, typed
+responses, and caller ergonomics over HTTP.
 
 Editable local development:
 

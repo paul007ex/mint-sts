@@ -38,14 +38,14 @@ It owns:
 - signing and public JWKS publication
 - STS-issued token introspection and revocation
 
-It does not own:
+Adjacent components own:
 
-- browser login or `/authorize`
-- user consent, sessions, refresh tokens, ID tokens, or UserInfo
-- MCP route selection
-- protected-resource metadata and MCP challenges
-- gateway-side token forwarding
-- resource-server business authorization
+- Authorization server / identity provider: browser login, `/authorize`, user
+  consent, sessions, refresh tokens, ID tokens, and UserInfo.
+- Gateway / relying party: MCP route selection, protected-resource metadata,
+  MCP challenges, and downstream token forwarding.
+- Resource server: business authorization and resource-request token/DPoP
+  validation.
 
 ## Runtime flow
 

@@ -27,9 +27,9 @@ valid only when explicitly configured for a narrow compatibility test. Do not
 use it as the production acceptance path, and do not cite it as
 release-readiness evidence for gateway-driven exchange.
 
-Mint Secure Token Service (STS) does not grow a `/gateway_exchange` route. `gateway_exchange` is a
-gateway route behavior that consumes Mint STS through the existing `POST /token`
-surface.
+`gateway_exchange` is a gateway route behavior that consumes Mint STS through
+the existing `POST /token` surface. Mint STS keeps the RFC 8693 token endpoint
+as the exchange contract.
 
 ## Protected-resource metadata
 
@@ -50,8 +50,8 @@ MCP client
 ```
 
 The metadata tells the MCP client where and how to get or present a subject
-token. It does not mint the downstream scoped token. `gateway_exchange` happens
-after the gateway validates that subject token.
+token. The downstream scoped token is minted later when `gateway_exchange`
+calls Mint STS after the gateway validates that subject token.
 
 Any edge proxy in front of `agentgateway`, including `kgateway`, must route both
 the MCP resource paths and the well-known metadata paths:
@@ -62,9 +62,9 @@ the MCP resource paths and the well-known metadata paths:
 /.well-known/oauth-authorization-server/<server>/mcp
 ```
 
-Mint Secure Token Service (STS) does not serve MCP protected-resource metadata. Mint Secure Token Service (STS) serves the
-token service endpoints and metadata for itself; the gateway serves MCP
-resource metadata.
+Mint STS serves token service endpoints and metadata for itself. The gateway
+serves MCP protected-resource metadata, challenges, routing, and backend
+authorization.
 
 ## Flow
 

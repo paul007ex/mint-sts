@@ -1,8 +1,8 @@
 # Product Surface
 
 This page inventories the current Mint Secure Token Service (STS) surface. It is
-an implementation reference for engineers and reviewers; it is not a roadmap or
-marketing page.
+an implementation reference for engineers and reviewers. Roadmap and packaging
+status are called out only where they affect current integration choices.
 
 ## Current Shape
 
@@ -12,15 +12,15 @@ marketing page.
 | Introspection | Shipped: authenticated `POST /introspect` for STS-issued access tokens. Inactive responses are minimal. | `crates/sts-http/tests/http_contract.rs` | RFC 7662-style online validation. |
 | Revocation | Shipped: authenticated `POST /revoke` for STS-issued access tokens, enforced by `/introspect`. Unknown tokens return 200. | `crates/sts-http/tests/http_contract.rs` | RFC 7009-style revocation. |
 | Authorization server metadata | Shipped: `GET /.well-known/oauth-authorization-server`, including path-aware issuer aliases and truthful token/introspection/revocation endpoint links. No authorization endpoint is shipped. | `crates/sts-http/tests/http_contract.rs` | RFC 8414 metadata. |
-| Protected resource metadata and challenges | Out of STS scope. RFC 9728 protected-resource metadata, MCP challenges, and resource-server validation belong to the gateway/resource-server layer. The supported integration contract is gateway-driven token exchange: the gateway calls Mint STS `POST /token` and forwards only the scoped STS-issued token downstream. | `docs/operations/agentgateway-sts-integration.md`; HTTP contract tests assert no `/gateway_exchange` route. | Keep `sts-http` thin. |
+| Protected resource metadata and challenges | Gateway/resource-server layer owns RFC 9728 protected-resource metadata, MCP challenges, and resource-server validation. The supported integration contract is gateway-driven token exchange: the gateway calls Mint STS `POST /token` and forwards only the scoped STS-issued token downstream. | `docs/operations/agentgateway-sts-integration.md`; HTTP contract tests assert no `/gateway_exchange` route. | Keep `sts-http` thin. |
 | JWKS | Shipped: `GET /jwks` publishes public STS signing keys only. | `crates/sts-http/tests/http_contract.rs` | Private key members must not appear. |
 | CLI | Shipped: `serve`, `bootstrap-check`, `smoke`, JWKS/key inspection, file-backed RSA rotation, DPoP key generation, token verification, and redacted `exchange`. | `README.md`; `crates/mint-sts-cli/src/main.rs`; ledger R-129 | Operator and developer entry point. |
 | Delegation | Shipped: subject `sub` is preserved and actor is recorded in `act.sub`. | `crates/sts-core/src/lib.rs`; `crates/sts-http/tests/http_contract.rs` | RFC 8693 actor claim semantics. |
 | Impersonation | Shipped as opt-in policy path; minted token omits `act`. | `crates/sts-http/tests/http_contract.rs` | Policy-controlled path. |
-| DPoP | Shipped for token-endpoint proof validation, minted `cnf.jkt`, and target-policy `require_dpop`; resource-server proof validation is out of scope. | `crates/sts-dpop`; `crates/sts-http/tests/http_contract.rs` | RFC 9449 sender constraint. |
+| DPoP | Shipped for token-endpoint proof validation, minted `cnf.jkt`, and target-policy `require_dpop`; resource servers own proof validation on resource requests. | `crates/sts-dpop`; `crates/sts-http/tests/http_contract.rs` | RFC 9449 sender constraint. |
 | Metrics | Shipped opt-in `/metrics`; disabled by default. | README; HTTP contract tests | Operational surface only. |
-| Release artifacts | Source tags and local `mint-sts-cli` archives are current. Hosted archives are produced only after the release workflow succeeds and Actions publishing capacity is available. Local Docker build is supported; Homebrew, GHCR, `cargo-binstall`, crates.io, PyPI, and Windows installers are not shipped in this phase. | README; `.github/workflows/release.yml`; `scripts/package_release.sh`; Dockerfile | Distribution claim boundary. |
-| Python package | Local thin client SDK with import name `mint_sts` that calls the running Rust STS service over RFC 8693 HTTP; PyPI and TestPyPI publication are not claimed yet. | README; `python/README.md` | PyPI-forward package lane; Rust remains the STS service and security boundary. |
+| Release artifacts | Source tags and local `mint-sts-cli` archives are current. Hosted archives are produced after the release workflow succeeds and Actions publishing capacity is available. Local Docker build is supported; Homebrew, GHCR, `cargo-binstall`, crates.io, PyPI, and Windows installers are separate distribution lanes. | README; `.github/workflows/release.yml`; `scripts/package_release.sh`; Dockerfile | Distribution claim boundary. |
+| Python package | Local thin client SDK with import name `mint_sts` that calls the running Rust STS service over RFC 8693 HTTP; packaging is PyPI-forward. | README; `python/README.md` | PyPI-forward package lane; Rust remains the STS service and security boundary. |
 
 ## Claims Vocabulary
 

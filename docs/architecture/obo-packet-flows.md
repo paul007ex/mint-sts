@@ -47,13 +47,14 @@ Color legend:
 | Security Token Service | Mint STS | RFC 8693 token exchange, signing, JWKS, replay, revocation, introspection, DPoP token-endpoint proof validation. |
 | Resource Server | API or MCP backend | Validates the scoped STS token and authorizes business operations. |
 
-Mint STS does not require the upstream token to come from a browser. Browser /
-User Agent appears only on the external interactive login leg. In an MCP
-deployment, the MCP Client / Agent App initiates tool or resource activity, and
-the Agent Gateway / Relying Party is the Mint STS caller. The Mint STS security
-boundary begins when the relying party submits `POST /token`. Evidence/lab docs
-may use a local Python process or harness lane; architecture diagrams keep test
-harnesses out of the canonical path.
+The upstream subject token can come from an interactive browser login,
+workload flow, or another configured issuer path. Browser / User Agent appears
+only on the external interactive login leg. In an MCP deployment, the MCP
+Client / Agent App initiates tool or resource activity, and the Agent Gateway /
+Relying Party is the Mint STS caller. The Mint STS security boundary begins
+when the relying party submits `POST /token`. Evidence/lab docs may use a local
+Python process or harness lane; architecture diagrams keep test harnesses out
+of the canonical path.
 
 ## Token Swap At A Glance
 
@@ -433,7 +434,8 @@ The subject token is still validated as an upstream issuer token:
 }
 ```
 
-The impersonation output is scoped but does not contain `act`:
+The impersonation output is scoped and omits `act` because the caller is acting
+as the subject under explicit impersonation policy:
 
 ```json
 {
@@ -447,8 +449,8 @@ The impersonation output is scoped but does not contain `act`:
 
 ## DPoP Behavior
 
-DPoP is not a separate server mode. The token endpoint always accepts the
-supported RFC 9449 proof profile:
+DPoP is token-endpoint proof handling inside the same STS service. The token
+endpoint accepts the supported RFC 9449 proof profile:
 
 | Request shape | Mint STS behavior |
 | --- | --- |

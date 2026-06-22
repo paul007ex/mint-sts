@@ -44,10 +44,11 @@ hosted build where runtime smoke evidence is tracked separately.
 ## Real Okta Curl E2E
 
 `real_okta_curl_e2e.sh` is the checked-in live-tenant evidence harness. It is
-intentionally input-driven: it does not mint subject tokens, actor
-assertions, client assertions, or DPoP proofs. It calls a running Mint STS with
-`curl`, stores raw responses only in a `0700` temporary directory, and prints
-status codes, decoded claim summaries, and SHA-256 prefixes.
+intentionally input-driven: callers provide subject tokens, actor assertions,
+client assertions, and DPoP proofs from the configured tenant/setup. It calls a
+running Mint STS with `curl`, stores raw responses only in a `0700` temporary
+directory, and prints status codes, decoded claim summaries, and SHA-256
+prefixes.
 
 The normal security audit loop runs the harness self-test without tenant
 credentials:
@@ -58,7 +59,8 @@ MINT_STS_LIVE_SELF_TEST=true ./scripts/real_okta_curl_e2e.sh
 
 That self-test proves the release harness fails closed if a fresh minted token
 introspects inactive before revocation or remains active after revocation. It
-does not replace a real tenant run.
+is local harness validation; real-tenant release evidence uses configured Okta
+inputs and live STS `/token` calls.
 
 Generate fresh assertion/proof inputs after obtaining a real subject token:
 
@@ -130,8 +132,8 @@ evidence must run all positive and negative paths.
 `docker_real_okta_e2e.sh` is the Docker release-evidence wrapper. It builds the
 default `runtime` image, runs `mint-sts-cli serve` as the image
 entrypoint, waits for `/livez`, and then delegates to
-`real_okta_curl_e2e.sh`. It does not bake keys, issuers, JWKS, tenant tokens, or
-test credentials into the image.
+`real_okta_curl_e2e.sh`. Keys, issuers, JWKS, tenant tokens, and test
+credentials stay in runtime mounts or caller-provided input files.
 
 The complete local real-tenant Docker profile is documented in
 [`docs/operations/docker-real-okta-runbook.md`](../docs/operations/docker-real-okta-runbook.md).

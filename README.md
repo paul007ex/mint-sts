@@ -185,8 +185,8 @@ DPoP proof validation is always available on `/token`. Runtime behavior is:
 
 Resource servers that accept DPoP-bound STS tokens must validate a fresh
 resource-request DPoP proof and match its holder-key thumbprint to `cnf.jkt`.
-Mint STS validates the token-endpoint proof; it does not validate later
-resource-server requests.
+Mint STS validates the token-endpoint proof. Resource servers own DPoP proof
+validation on later resource requests.
 
 ## 7. Replay, Revocation, And Shared State
 
@@ -338,9 +338,9 @@ business authorization are intentionally outside this STS HTTP surface.
 
 ## 12. Configuration Reference
 
-Mint STS does not ship tenant, issuer, key, Redis, or target-policy defaults in
-source code. Deployments should provide explicit values through environment
-variables, mounted files, or a secret manager.
+Deployments provide tenant, issuer, key, Redis, and target-policy values through
+environment variables, mounted files, or a secret manager. Source code keeps
+those deployment-specific values explicit at runtime.
 
 Required runtime inputs include:
 
@@ -430,8 +430,8 @@ For a full redacted live-tenant harness, use
 ## 15. Python Client SDK
 
 Python applications use `mint_sts` as a typed HTTP client SDK for the running
-Rust service. The package does not run a second STS implementation, hold signing
-keys, or own replay/revocation state.
+Rust service. The Rust service remains the STS implementation, signing
+boundary, replay/revocation authority, DPoP validator, and policy evaluator.
 
 ```python
 from mint_sts import JWT_TOKEN_TYPE, MintStsClient
@@ -541,7 +541,7 @@ secret rotation, and pod logs behave correctly.
 | `mint-sts-cli` archive | Supported local and hosted release artifact when the release workflow succeeds. | Operator/developer entry point for `serve`, `bootstrap-check`, `smoke`, inspection, rotation, and exchange helpers. |
 | HTTP server | Supported through `mint-sts-cli serve` and Docker/local runtime configuration. | RFC 8693 `/token`, JWKS, metadata, introspection, revocation, health, metrics, and OpenAPI. |
 | Docker/Kubernetes/Terraform | Reference deployment surface. | Local image builds and Kubernetes manifests/modules with explicit runtime config and secrets. |
-| Python package | Local client SDK; PyPI/TestPyPI publication is not claimed yet. | Thin client SDK that calls the running Rust STS service over RFC 8693 HTTP. |
+| Python package | Local client SDK with PyPI-forward packaging. | Thin client SDK that calls the running Rust STS service over RFC 8693 HTTP. |
 
 ## 20. Release Shape
 
@@ -555,9 +555,10 @@ tar -tzf dist/mint-sts-cli-*-*.tar.gz
 ```
 
 Tagged release workflows publish hosted `mint-sts-cli` archives, SPDX SBOMs,
-checksums, and GitHub artifact attestations when the workflow succeeds. GHCR,
-Homebrew, `cargo-binstall`, crates.io, PyPI, and Windows installers are not
-claimed for this phase.
+checksums, and GitHub artifact attestations when the workflow succeeds. The
+current release channel is source tags plus CLI archives; GHCR, Homebrew,
+`cargo-binstall`, crates.io, PyPI, and Windows installers are tracked as
+separate distribution lanes.
 
 ## 21. Workspace Layout
 
