@@ -1,7 +1,7 @@
 # Production Runbook
 
 This runbook addresses issue #45 for the current Rust STS surface. It assumes
-`mint-sts serve` is the runtime entrypoint and that the deployment supplies runtime
+`mint-sts-cli serve` is the runtime entrypoint and that the deployment supplies runtime
 configuration, signing key material, IdP/actor/client JWKS, and target policy through
 environment variables and mounted files.
 
@@ -10,12 +10,12 @@ environment variables and mounted files.
 Run these from the exact artifact or image candidate:
 
 ```bash
-mint-sts --help
-mint-sts bootstrap-check
-mint-sts smoke
+mint-sts-cli --help
+mint-sts-cli bootstrap-check
+mint-sts-cli smoke
 ```
 
-Use `mint-sts smoke --allow-network` only when live IdP JWKS retrieval is intentional.
+Use `mint-sts-cli smoke --allow-network` only when live IdP JWKS retrieval is intentional.
 
 For MCP or agentgateway deployments, also follow
 [`agentgateway-sts-integration.md`](agentgateway-sts-integration.md). That
@@ -67,11 +67,11 @@ substitute services to keep a production-readiness run moving.
 Current Rust key rotation is file-backed RSA private JWK rotation:
 
 ```bash
-mint-sts key rotate --dry-run \
+mint-sts-cli key rotate --dry-run \
   --key-file /run/secrets/sts/obo_sts_private_key.json \
   --extra-jwks-file /run/secrets/sts/obo_sts_retiring_jwks.json
 
-mint-sts key rotate \
+mint-sts-cli key rotate \
   --key-file /run/secrets/sts/obo_sts_private_key.json \
   --extra-jwks-file /run/secrets/sts/obo_sts_retiring_jwks.json
 ```

@@ -14,10 +14,10 @@ run the pack. Replace the issuer/keys with your own; the commands are the contra
 export STS=http://127.0.0.1:18888
 # server env: IDP_ISSUER, IDP_JWKS_FILE, EXPECTED_SUBJECT_AUD, ACTOR_IDS/CLIENT_IDS,
 #   ACTOR_JWKS_FILE/CLIENT_JWKS_FILE, OBO_STS_KEY_FILE, OBO_STS_ISSUER=$STS,
-#   STS_SIGNING_ALG=RS256 (+ STS_ALLOW_NON_PQC=true STS_ALLOW_NON_PQC_INBOUND=true),
+#   STS_SIGNING_ALG=RS256,
 #   STS_SUBJECT_TOKEN_SIGNING_ALGS=RS256, STS_INBOUND_ASSERTION_ALGS=RS256,
 #   TARGET_POLICY_JSON='{"api://obo":{"scopes":["vpn.connect","read","write"],
-#                        "accepted_token_signing_algs":["RS256"],"pqc_required":false}}'
+#                        "accepted_token_signing_algs":["RS256"]}}'
 mint-sts-cli serve &
 ./conformance.sh        # see scripts/ companion; prints PASS/FAIL per requirement
 ```
@@ -46,7 +46,7 @@ mint-sts-cli serve &
 | R-023B | 7662 §2.1 | `/introspect` requires client auth | `POST /introspect token=x` (no client_assertion) | ✅ 401 `invalid_client` |
 | R-023B-ct | 7662 §2.1 | `/introspect` rejects wrong content-type | `POST /introspect` JSON body | ✅ 400 |
 | R-023C | 7009 §2.1 | `/revoke` requires client auth | `POST /revoke token=x` (no client_assertion) | ✅ 401 `invalid_client` |
-| R-023D | 9728 §3 | Protected-resource metadata is gateway-owned | `GET /.well-known/oauth-protected-resource` on STS | Out of STS scope; QuGateway owns RFC 9728 |
+| R-023D | 9728 §3 | Protected-resource metadata is gateway-owned | `GET /.well-known/oauth-protected-resource` on STS | Out of STS scope; the gateway owns RFC 9728 |
 | R-HAPPY | 8693 §2.1/§4.1 | Full delegation issues an `act`-claim token | full exchange → decode JWT: `sub=user`, `act.sub=actor` | ✅ `sub=alice@corp act.sub=chat-mcp` |
 
 ## Representative captured transcripts
@@ -96,5 +96,4 @@ curl -s -X POST $STS/revoke -d token=x
   `400 invalid_request`; the precedence is cosmetic, not a conformance break.
 - The `act` claim is inside the signed `access_token`, so assert on the decoded JWT,
   not the raw response body.
-- This pack runs the RS256 inbound/issuance path. The PQC (ML-DSA) path is the default
-  in production and is covered by the property/fuzz tests tracked in issue #128.
+- This pack runs the documented RS256 inbound/issuance path. Additional signing profiles require separate feature-enabled validation.

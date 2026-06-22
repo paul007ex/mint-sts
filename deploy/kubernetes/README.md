@@ -1,7 +1,7 @@
 # Kubernetes Reference Deployment
 
 This reference deployment is for issue #42. It is a starting point for running
-`mint-sts serve`; it is not a production hardening or high-availability claim.
+`mint-sts-cli serve`; it is not a production hardening or high-availability claim.
 
 The manifests keep runtime configuration and key material outside the image:
 

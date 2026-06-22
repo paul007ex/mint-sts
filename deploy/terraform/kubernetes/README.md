@@ -1,6 +1,6 @@
 # Terraform Kubernetes Reference Deployment
 
-This module is a reference deployment for `mint-sts serve`. It is intentionally
+This module is a reference deployment for `mint-sts-cli serve`. It is intentionally
 small and keeps runtime configuration, trust anchors, and signing material outside
 the image.
 

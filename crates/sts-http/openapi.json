@@ -3,7 +3,7 @@
   "info": {
     "title": "Mint Secure Token Service (STS)",
     "version": "0.1.0",
-    "description": "Mint Secure Token Service (STS) — post-quantum OAuth 2.1 Security Token Service (RFC 8693 token exchange)"
+    "description": "Mint Secure Token Service (STS) - OAuth 2.0 Security Token Service (RFC 8693 token exchange)"
   },
   "paths": {
     "/.well-known/oauth-authorization-server": {

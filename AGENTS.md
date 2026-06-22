@@ -89,15 +89,14 @@ in review notes. Do not rely on memory for OAuth, JOSE, DPoP, JWT, or metadata r
 ## Security & Protocol Invariants
 
 The Rust product must keep delegation honest, preserve `sub` for the user, and carry
-`act` for the actor on delegation paths. PQC must be explicit, fail-closed, and
-first-class when enabled. The default runtime remains classical unless the relevant
-issue says otherwise.
+`act` for the actor on delegation paths. Optional signing profiles must be explicit,
+fail closed, and stay out of the default runtime unless a tracked issue says otherwise.
 
 Keep signing, trust-anchor validation, replay policy, and HTTP transport separated.
 Keep key custody out of protocol glue.
 
 **Think in production mode for MCP/gateway integration.** The supported
-enterprise pattern is gateway-driven token exchange:
+pattern is gateway-driven token exchange:
 
 - `agentgateway` or the selected gateway owns MCP protected-resource metadata,
   `WWW-Authenticate` challenges, edge authentication, route policy, and the RFC
@@ -120,8 +119,7 @@ behind a branch, or present in one path and absent in its sibling, is the #228 b
 (impersonation silently skipped `gate_may_act`). When adding or auditing a gate,
 grep **every** exchange path and confirm each applies it; prefer a single
 `apply_common_gates(ctx)` both paths call so a new gate is
-enforced everywhere by construction and a new path can't forget one. QuCert's
-`cert/builder.rs` shared-gate funnel is the reference pattern.
+enforced everywhere by construction and a new path cannot forget one. The shared-gate funnel pattern is the reference pattern.
 
 The secure Rust loop must stay active during product work. It checks formatting,
 Clippy, crate boundaries, duplicate dependencies, production panic/placeholder/unsafe

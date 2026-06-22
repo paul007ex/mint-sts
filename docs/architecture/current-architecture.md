@@ -1,7 +1,7 @@
 # Mint Secure Token Service (STS) current architecture
 
 This document describes the current Rust STS product architecture. Gateway,
-MCP, QuAuthz, and resource-server behavior are included only where they define
+MCP, authorization-policy, and resource-server behavior are included only where they define
 the STS boundary.
 
 ## Table of contents
@@ -165,41 +165,21 @@ Common gates must apply to every exchange path:
 - replay enforcement
 - signing-policy enforcement
 
-## Signing profiles
+## Signing Profile
 
-Mint Secure Token Service (STS) has two delivery profiles:
-
-| Profile | Build | Runtime intent | Typical alg |
-| --- | --- | --- | --- |
-| Classical/default | default Cargo build | lightweight local, CI, Docker, and standard JWT ecosystems | `RS256` |
-| PQC explicit | `--features pqc` | ML-DSA issuance and verification proof where downstream supports it | `ML-DSA-65` |
-
-Classical/default example:
+The documented default signing profile is RS256. The signer is selected by
+runtime configuration and loaded during bootstrap. The server refuses to start
+when required signing configuration is missing, malformed, or inconsistent with
+the configured public JWKS metadata.
 
 ```bash
 STS_SIGNING_ALG=RS256
-STS_PQC_PREFERRED=false
-STS_ALLOW_NON_PQC=true
-STS_INBOUND_PQC_PREFERRED=false
-STS_ALLOW_NON_PQC_INBOUND=true
 STS_INBOUND_ASSERTION_ALGS=RS256
 STS_SUBJECT_TOKEN_SIGNING_ALGS=RS256
 ```
 
-PQC example:
-
-```bash
-cargo build --features pqc
-STS_SIGNING_ALG=ML-DSA-65
-STS_PQC_PREFERRED=true
-STS_ALLOW_NON_PQC=false
-STS_INBOUND_PQC_PREFERRED=true
-STS_ALLOW_NON_PQC_INBOUND=false
-STS_INBOUND_ASSERTION_ALGS=ML-DSA-65
-```
-
-PQC is policy-controlled by the STS and target configuration. OAuth clients do
-not choose the minted-token signing algorithm per request.
+OAuth clients do not choose the STS signing algorithm with a request parameter.
+The STS selects the signing behavior from deployment policy and target policy.
 
 ## Replay and revocation state
 
@@ -278,11 +258,11 @@ revocation state is configured. For HA, prove:
 
 ## Gateway and MCP integration
 
-The supported enterprise integration is gateway-driven token exchange:
+The supported integration is gateway-driven token exchange:
 
 ```mermaid
 flowchart LR
-    Client[MCP client] -->|subject token| Gateway[agentgateway / QuGateway]
+    Client[MCP client] -->|subject token| Gateway[agentgateway / gateway]
     Gateway -->|RFC 8693 POST /token| STS[Mint Secure Token Service (STS)]
     STS -->|scoped token with sub and act| Gateway
     Gateway -->|one downstream bearer token| Backend[MCP backend / resource server]
@@ -330,7 +310,6 @@ Skipped release-required gates must be recorded as skipped, not passing.
 - Mint Secure Token Service (STS) does not issue refresh tokens or ID tokens.
 - Mint Secure Token Service (STS) does not provide user consent.
 - Mint Secure Token Service (STS) does not claim KMS/HSM key custody until provider work lands.
-- Mint Secure Token Service (STS) does not claim JWE, ML-KEM, encrypt/decrypt endpoints, or PQC VPN
-  readiness from ML-DSA signing alone.
+- Mint Secure Token Service (STS) does not claim JWE, encrypt/decrypt endpoints, VPN readiness, or KMS/HSM key custody.
 - Mint Secure Token Service (STS) does not claim hosted/public release readiness from a local
   `--skip-heavy` readiness run.
