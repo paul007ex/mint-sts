@@ -72,7 +72,8 @@ sequenceDiagram
     MCP->>RP: MCP/API request carrying upstream subject token
     RP->>STS: POST /token with grant_type token-exchange
     Note over RP,STS: subject_token, subject_token_type access_token, actor_token, actor_token_type jwt, audience or resource, scope, optional client_assertion, optional DPoP proof
-    AS-->>STS: Authorization Server JWKS loaded into STS state at bootstrap
+    STS->>AS: Load configured issuer JWKS/trust material at bootstrap
+    AS-->>STS: Public issuer signing keys
     STS->>STS: Validate subject signature, issuer, audience, exp, actor/client auth, target, scope
     STS->>State: Record actor or client assertion replay key and optional DPoP proof key
     State-->>STS: First use accepted or replay rejected
@@ -303,7 +304,7 @@ flowchart LR
     Client["MCP client"] -->|subject token| Gateway["agentgateway or gateway"]
     Gateway -->|RFC 8693 token endpoint| STS["Mint Secure Token Service"]
     STS -->|scoped token with sub and act| Gateway
-    Gateway -->|one downstream bearer token| Backend["MCP backend or resource server"]
+    Gateway -->|one downstream Bearer or DPoP-bound STS token| Backend["MCP backend or resource server"]
 ```
 
 Gateway-owned behavior:

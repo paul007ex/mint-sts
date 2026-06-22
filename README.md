@@ -77,8 +77,8 @@ flowchart LR
     MCP -->|request with subject token| RP
     RP -->|RFC 8693 POST /token| STS
     STS -->|scoped STS access token| RP
-    RP -->|Bearer or DPoP-bound token| RS
-    STS -. verifies subject token .-> AS
+    RP -->|Bearer or DPoP-bound STS token| RS
+    STS -. verifies subject token with configured trust material .-> STS
     RS -. optional POST /introspect .-> STS
 
     classDef issuer fill:#fee2e2,stroke:#dc2626,color:#111827
@@ -139,7 +139,8 @@ sequenceDiagram
     RP->>STS: Optional DPoP proof and optional client_assertion
     end
     rect rgb(254, 226, 226)
-    AS-->>STS: Authorization Server JWKS loaded into STS state at bootstrap
+    STS->>AS: Load configured issuer JWKS/trust material at bootstrap
+    AS-->>STS: Public issuer signing keys
     end
     rect rgb(224, 242, 254)
     STS->>STS: Validate subject iss, aud, exp, signature, actor, target, scope, replay, DPoP
@@ -199,8 +200,10 @@ assertion that is not bound to the submitted subject token.
 DPoP proof validation is always available on the token endpoint. A request
 without a `DPoP` header mints a Bearer token. A request with a valid RFC 9449
 proof mints a DPoP token and includes `cnf.jkt` in the minted access token.
-Malformed, mismatched, duplicate, or replayed DPoP proofs fail closed. For the
-real Okta + installed Python SDK + DPoP proof swimlane, see
+Malformed, mismatched, duplicate, or replayed DPoP proofs fail closed. Current
+behavior is selected by the individual request; target-level mandatory DPoP for
+specific audiences is tracked in issue #375. For the real Okta + installed
+Python SDK + DPoP proof swimlane, see
 [`docs/conformance/live-okta-obo-lab.md`](docs/conformance/live-okta-obo-lab.md#real-python-dpop-swimlane).
 
 ## Quick Start

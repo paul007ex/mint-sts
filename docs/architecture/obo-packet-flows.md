@@ -119,7 +119,8 @@ sequenceDiagram
     RP->>STS: Optional DPoP proof for sender-constrained minted token
     end
     rect rgb(254, 226, 226)
-    AS-->>STS: Authorization Server JWKS loaded into STS state at bootstrap
+    STS->>AS: Load configured issuer JWKS/trust material at bootstrap
+    AS-->>STS: Public issuer signing keys
     end
     rect rgb(224, 242, 254)
     STS->>STS: Validate subject signature, issuer, audience, expiry, token type
@@ -239,7 +240,8 @@ sequenceDiagram
     Client->>STS: Optional DPoP proof for sender-constrained minted token
     end
     rect rgb(254, 226, 226)
-    AS-->>STS: Authorization Server JWKS loaded into STS state at bootstrap
+    STS->>AS: Load configured issuer JWKS/trust material at bootstrap
+    AS-->>STS: Public issuer signing keys
     end
     rect rgb(224, 242, 254)
     STS->>STS: Reject request if actor_token is present
@@ -310,6 +312,11 @@ Both delegation and impersonation can mint DPoP-bound access tokens. Resource
 servers that accept DPoP-bound tokens must validate the presented proof on the
 resource request and match its public-key thumbprint to the minted token's
 `cnf.jkt`.
+
+Current runtime behavior is request-selected: no `DPoP` header returns a Bearer
+token and a valid `DPoP` header returns a DPoP-bound token. Target-policy
+enforcement that requires DPoP for selected MCP or high-risk audiences is not
+implemented yet; issue #375 tracks that follow-up.
 
 ## Resource Server Checks
 

@@ -79,7 +79,7 @@ sequenceDiagram
   User->>GW: MCP initialize/list/call with Okta subject token
   GW->>GW: Validate issuer, audience, signature, expiry, policy
   GW->>STS: POST /token with subject_token + actor_token + client auth + target
-  STS-->>GW: Scoped access token, sub preserved, act.sub set
+  STS-->>GW: Scoped Bearer or DPoP-bound STS token, sub preserved, act.sub set
   GW->>MCP: Forward MCP request with scoped STS token only
   MCP->>MCP: Validate scoped token for backend/resource policy
   MCP->>RS: Call downstream with scoped token

@@ -59,7 +59,8 @@ sequenceDiagram
     Py->>STSToken: POST /token RFC 8693 form
     Note over Py,STSToken: subject_token file, actor_token file, audience api://chat-mcp, scope chat.read
     Py->>STSToken: DPoP proof with htm POST and htu http://127.0.0.1:8888/token
-    OktaAS-->>STSToken: Okta JWKS loaded into STS state at bootstrap
+    STSToken->>OktaAS: Load configured Okta issuer JWKS/trust material at bootstrap
+    OktaAS-->>STSToken: Public issuer signing keys
     STSToken->>STSState: Record actor assertion and DPoP proof replay keys
     STSToken->>STSToken: Validate issuer, audience, actor, target, scope, signature, DPoP, replay
     STSToken-->>Py: STS access token token_type DPoP with cnf.jkt
@@ -229,7 +230,8 @@ sequenceDiagram
     participant IdP as Authorization Server / configured issuer
 
     Gateway->>STS: POST /token with subject_token and actor_token
-    IdP-->>STS: Authorization Server JWKS loaded into STS state at bootstrap
+    STS->>IdP: Load configured issuer JWKS/trust material at bootstrap
+    IdP-->>STS: Public issuer signing keys
     STS->>STS: Validate issuer, audience, actor, client, target, scope, replay
     STS-->>Gateway: Scoped STS access token
 ```
