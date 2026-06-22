@@ -31,7 +31,7 @@ use sha2::{Digest, Sha256};
 use sts_config::{
     ClientAuthPolicy, ConfigError, ConfigSource, ReplayBackend, RevocationBackend, RuntimeConfig,
 };
-use sts_core::{ACCESS_TOKEN_TYPE, ActClaim, ExchangeRequest, TOKEN_EXCHANGE_GRANT_TYPE};
+use sts_core::{ActClaim, ExchangeRequest, TOKEN_EXCHANGE_GRANT_TYPE};
 use sts_dpop::{
     DPOP_SIGNING_ALGS_SUPPORTED, DpopBinding, DpopError, DpopProofRequest, validate_dpop_proof,
 };
@@ -40,8 +40,9 @@ use sts_exchange::{
     ReplayRecord, SigningDecision, StsEndpoints, SubjectScope, VerifiedActorInput,
     VerifiedExchangeActor, VerifiedExchangeIssuanceInput, VerifiedSubjectInput,
     assertion_audience_candidates, client_assertion_replay_key, delegation_client_id,
-    validate_actor_identity, validate_impersonation_policy, validate_may_act,
-    validate_target_actor_binding, validate_target_client_binding, verified_exchange_issuance_plan,
+    token_exchange_response, validate_actor_identity, validate_impersonation_policy,
+    validate_may_act, validate_target_actor_binding, validate_target_client_binding,
+    verified_exchange_issuance_plan,
 };
 #[cfg(feature = "pqc-openssl-unstable")]
 use sts_jose::MlDsaJoseSigner;

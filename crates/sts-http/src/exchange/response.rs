@@ -12,19 +12,7 @@ pub(super) fn sign_token_response(
         .sign_claims(&plan.payload)
         .map_err(|_| HttpError::server_error("internal error"))?;
     state.metrics.record_signing(&plan.signing_decision);
+    let token_type = token_type_for_sender(dpop_binding);
 
-    Ok((
-        token_headers(),
-        Json(TokenResponse {
-            access_token,
-            issued_token_type: ACCESS_TOKEN_TYPE.to_string(),
-            token_type: token_type_for_sender(dpop_binding).to_string(),
-            expires_in: plan.expires_in,
-            scope: plan.scope,
-            signing_alg_selected: plan.signing_decision.alg,
-            pqc_fallback: plan.signing_decision.pqc_fallback,
-            pqc_fallback_reason: plan.signing_decision.pqc_fallback_reason.map(ToString::to_string),
-        }),
-        jti,
-    ))
+    Ok((token_headers(), Json(token_exchange_response(access_token, token_type, plan)), jti))
 }

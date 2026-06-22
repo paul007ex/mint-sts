@@ -410,6 +410,78 @@ fn delegation_issuance_plan_builds_payload_and_actor_replay_record() {
 }
 
 #[test]
+fn token_exchange_response_builds_wire_body_from_signed_plan() {
+    let plan = IssuancePlan {
+        payload: issued_token_payload(IssuedTokenPayloadInput {
+            issuer: "https://sts.example.com".to_string(),
+            subject: "alice@example.com".to_string(),
+            audience: "api://target".to_string(),
+            scope: "read".to_string(),
+            issued_at: 100,
+            expires_at: 150,
+            jti: "issued-jti".to_string(),
+            client_id: "oauth-client".to_string(),
+            act: None,
+            cnf_jkt: None,
+            auth_time: None,
+            acr: None,
+            amr: Vec::new(),
+        }),
+        scope: "read".to_string(),
+        expires_in: 50,
+        signing_decision: test_signing_decision(),
+        replay_records: Vec::new(),
+    };
+
+    let response = token_exchange_response("signed.jwt".to_string(), "Bearer", plan);
+
+    assert_eq!(response.access_token, "signed.jwt");
+    assert_eq!(response.issued_token_type, ACCESS_TOKEN_TYPE);
+    assert_eq!(response.token_type, "Bearer");
+    assert_eq!(response.expires_in, 50);
+    assert_eq!(response.scope, "read");
+    assert_eq!(response.signing_alg_selected, "RS256");
+    assert!(!response.pqc_fallback);
+    assert_eq!(response.pqc_fallback_reason, None);
+}
+
+#[test]
+fn token_exchange_response_carries_safe_pqc_fallback_evidence() {
+    let plan = IssuancePlan {
+        payload: issued_token_payload(IssuedTokenPayloadInput {
+            issuer: "https://sts.example.com".to_string(),
+            subject: "alice@example.com".to_string(),
+            audience: "api://target".to_string(),
+            scope: "read".to_string(),
+            issued_at: 100,
+            expires_at: 150,
+            jti: "issued-jti".to_string(),
+            client_id: "oauth-client".to_string(),
+            act: None,
+            cnf_jkt: None,
+            auth_time: None,
+            acr: None,
+            amr: Vec::new(),
+        }),
+        scope: "read".to_string(),
+        expires_in: 50,
+        signing_decision: SigningDecision {
+            alg: "RS256".to_string(),
+            pqc_fallback: true,
+            pqc_fallback_reason: Some("pqc_preferred_non_pqc_allowed"),
+        },
+        replay_records: Vec::new(),
+    };
+
+    let response = token_exchange_response("signed.jwt".to_string(), "DPoP", plan);
+
+    assert_eq!(response.token_type, "DPoP");
+    assert_eq!(response.signing_alg_selected, "RS256");
+    assert!(response.pqc_fallback);
+    assert_eq!(response.pqc_fallback_reason.as_deref(), Some("pqc_preferred_non_pqc_allowed"));
+}
+
+#[test]
 fn delegation_issuance_plan_rejects_missing_actor_jti_before_replay_side_effect() {
     let error = delegation_issuance_plan(DelegationIssuanceInput {
         issuer: "https://sts.example.com".to_string(),
