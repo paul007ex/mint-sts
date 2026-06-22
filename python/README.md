@@ -38,6 +38,17 @@ python -c "import mint_sts; print(mint_sts.__version__)"
 python -m pytest -q --import-mode=importlib /path/to/mint-sts/python/tests
 ```
 
+Single-command local package proof:
+
+```bash
+python3 scripts/check_python_package.py
+```
+
+The script builds a local wheel, checks the package metadata rendering, verifies
+that typed package files are present in the wheel, installs the wheel into a
+fresh virtual environment from outside the source tree, and runs the import-only
+tests against the installed package.
+
 No token exchange API is claimed in this slice. The exchange API will be added
 only after it binds to the transport-neutral Rust library surface, with explicit
 configuration and typed Python exceptions.
