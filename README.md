@@ -1,11 +1,75 @@
 # QuMint STS
 
-**OAuth 2.0 Security Token Service for RFC 8693 token exchange**
+**Production-grade OAuth 2.0 Security Token Service for RFC 8693 token exchange**
 
-QuMint STS mints narrowed, scoped OBO tokens with the RFC 8693 `act`
-delegation claim. The default Cargo build is a lightweight classical RS256
-profile. Post-quantum ML-DSA support is explicit and feature-gated with
-`--features pqc`; it is not silently pulled into the default Rust build.
+[![Rust](https://img.shields.io/badge/Rust-2024-f74c00?logo=rust&logoColor=white)](Cargo.toml)
+[![RFC 8693](https://img.shields.io/badge/RFC-8693%20Token%20Exchange-2f80ed)](docs/conformance/rfc8693-token-exchange-matrix.csv)
+[![DPoP](https://img.shields.io/badge/RFC-9449%20DPoP-7b61ff)](crates/sts-dpop)
+[![JOSE](https://img.shields.io/badge/JOSE-JWK%20%7C%20JWKS%20%7C%20JWS-0f766e)](crates/sts-jose)
+[![PQC](https://img.shields.io/badge/PQC-ML--DSA%20feature--gated-8b5cf6)](#signing-profiles)
+[![License](https://img.shields.io/badge/license-Elastic%202.0-111827)](LICENSE)
+
+QuMint STS mints narrowed, scoped on-behalf-of tokens with the RFC 8693 `act`
+delegation claim. It is intentionally small at runtime: the HTTP crate exposes
+the STS token lifecycle, while gateway, MCP protected-resource, and application
+authorization concerns stay outside the STS boundary.
+
+<table>
+  <tr>
+    <td><strong>Core use case</strong></td>
+    <td>Exchange a broad subject token plus an authorized actor/client context for a scoped downstream access token.</td>
+  </tr>
+  <tr>
+    <td><strong>Security posture</strong></td>
+    <td>Fail-closed bootstrap, explicit signing policy, replay controls, DPoP holder binding, private_key_jwt client auth, and no hidden development defaults for production keys.</td>
+  </tr>
+  <tr>
+    <td><strong>Crypto profiles</strong></td>
+    <td>Default lightweight RS256. Optional post-quantum ML-DSA via <code>--features pqc</code>; never pulled into the default build silently.</td>
+  </tr>
+</table>
+
+> [!NOTE]
+> **What ships now:** Rust workspace, CLI, HTTP STS runtime, Docker local
+> build, Kubernetes/Terraform references, RFC conformance matrix,
+> release-readiness gate, and source-available distribution.
+
+> [!IMPORTANT]
+> **Quantum profile:** classical RS256 is the default. ML-DSA signing, AKP
+> JWKS publication, and PQC preflight are feature-gated so operators choose the
+> heavier crypto profile explicitly.
+
+## Token Exchange Flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant User as Subject / User
+    participant Actor as Actor / Agent
+    participant GW as Gateway
+    participant STS as QuMint STS
+    participant RS as Resource Server
+
+    User->>GW: Authenticated subject token
+    Actor->>GW: Actor/client assertion + requested target
+    GW->>STS: RFC 8693 /token exchange
+    STS->>STS: Validate issuer, audience, actor, gates, replay, DPoP
+    STS-->>GW: Scoped access token with sub + act + aud + cnf
+    GW->>RS: Call with narrowed STS-issued token
+    RS->>STS: Optional introspection / revocation check
+```
+
+## Language and Delivery Matrix
+
+| Surface | Status | Notes |
+|---|---:|---|
+| Rust library crates | Current | Core implementation split across `sts-*` crates. |
+| Rust CLI | Current | `qumint-sts-cli` supports serve, smoke, exchange, key/JWKS inspection, rotation, and PQC preflight. |
+| HTTP STS | Current | `/token`, `/jwks`, discovery, `/introspect`, `/revoke`, health/readiness, OpenAPI, optional metrics. |
+| Docker | Current local path | Local image build and smoke test are supported; GHCR publication is a release follow-up. |
+| Kubernetes | Reference | Raw manifests and Terraform Kubernetes module are included for validation and deployment proof. |
+| Python | Future binding path | PyPI/PyO3 bindings are intentionally out of scope until API stability is ready. |
+| Homebrew / crates.io | Future release path | Not claimed for this phase. |
 
 ## Workspace shape
 
@@ -18,20 +82,23 @@ profile. Post-quantum ML-DSA support is explicit and feature-gated with
 - `sts-http` - `/token`, `/introspect`, `/revoke`, `/jwks`, authorization-server discovery, health/readiness, optional metrics, and error mapping
 - `qumint-sts-cli` - rotation, smoke, RFC 8693 exchange, token verification, and ops helpers
 
-## Parity rule
+## Compatibility Rule
 
-The current Python implementation remains the behavior oracle until the Rust contract tests prove parity. The Rust repo must preserve observable endpoints, claim shapes, and failure classes while keeping the architecture explicit and maintainable.
+The Rust implementation is validated by contract tests for endpoint behavior,
+claim shape, and failure classes. The implementation keeps protocol logic,
+signing, replay state, verification, and HTTP transport in explicit crates so
+security-sensitive behavior is reviewable instead of hidden in transport glue.
 
-## Rust docs
+## Documentation Map
 
 - [Rust product surface](docs/reference/product-surface.md) maps endpoints, claims,
   config, errors, and Python-oracle reference docs to current Rust behavior.
 - [Current architecture](docs/architecture/current-architecture.md) gives a
   detailed STS orientation: product boundary, runtime flow, crate ownership,
   signing profiles, and gateway/MCP integration boundaries.
-- [Okta, OBO, and MCP docs plan](docs/explanation/okta-mcp-obo-plan.md) separates
+- [Okta, OBO, and MCP integration notes](docs/explanation/okta-mcp-obo-plan.md) separate
   OIDC login, Okta-documented OBO, and Rust token exchange.
-- [obo-lab contract coverage plan](docs/requirements/obo-lab-contract-coverage.md)
+- [OBO lab contract coverage](docs/requirements/obo-lab-contract-coverage.md)
   classifies scenario-level lab tests against Rust contract coverage.
 - [Production runbook](docs/operations/production-runbook.md) covers startup checks,
   alerts, rotation, incident response, and deployment evidence.
