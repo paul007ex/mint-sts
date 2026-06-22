@@ -1,7 +1,7 @@
 ---
 name: Security / RFC gap
 about: Track security-sensitive behavior, crypto, or RFC conformance gaps
-labels: ["area-security", "priority-P1"]
+labels: ["bug", "codex-reviewer-priority1"]
 ---
 
 ## Security / protocol surface
@@ -15,4 +15,3 @@ labels: ["area-security", "priority-P1"]
 ## Failure mode
 
 ## Regression coverage
-

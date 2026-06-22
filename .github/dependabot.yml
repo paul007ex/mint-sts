@@ -9,8 +9,7 @@ updates:
       timezone: America/Chicago
     open-pull-requests-limit: 5
     labels:
-      - dependencies
-      - rust
+      - codex-reviewer-priority2
 
   - package-ecosystem: github-actions
     directory: /
@@ -21,5 +20,4 @@ updates:
       timezone: America/Chicago
     open-pull-requests-limit: 5
     labels:
-      - dependencies
-      - github-actions
+      - codex-reviewer-priority2

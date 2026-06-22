@@ -1,7 +1,7 @@
 ---
 name: Bug report
 about: Report a verified defect in the Rust STS
-labels: ["bug", "priority-P1"]
+labels: ["bug", "codex-reviewer-priority1"]
 ---
 
 ## Summary
@@ -21,4 +21,3 @@ labels: ["bug", "priority-P1"]
 ## Tests / parity checks
 
 ## References
-

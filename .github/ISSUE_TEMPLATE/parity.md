@@ -1,7 +1,7 @@
 ---
 name: Parity / contract gap
 about: Track observable mismatches between the product contract and implementation
-labels: ["area-tests", "priority-P1"]
+labels: ["codex-reviewer-priority1"]
 ---
 
 ## Oracle behavior
