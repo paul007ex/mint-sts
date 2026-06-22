@@ -187,9 +187,14 @@ export STS_TOKEN_ENDPOINT="http://127.0.0.1:8888/token"
 export SUBJECT_TOKEN_FILE="$PWD/.secrets/okta-subject.jwt"
 export ACTOR_TOKEN_FILE="$PWD/.secrets/actor.jwt"
 export CLIENT_ASSERTION_FILE="$PWD/.secrets/client-assertion.jwt"
+export TOKEN_RESPONSE_FILE="$PWD/.local/tokens/token-response.raw.json"
+
+mkdir -p "$(dirname "$TOKEN_RESPONSE_FILE")"
 
 curl --fail-with-body -sS -X POST "$STS_TOKEN_ENDPOINT" \
   -H "Content-Type: application/x-www-form-urlencoded" \
+  -o "$TOKEN_RESPONSE_FILE" \
+  -w "http_status=%{http_code}\n" \
   --data-urlencode "grant_type=urn:ietf:params:oauth:grant-type:token-exchange" \
   --data-urlencode "subject_token@$SUBJECT_TOKEN_FILE" \
   --data-urlencode "subject_token_type=urn:ietf:params:oauth:token-type:access_token" \
@@ -199,6 +204,47 @@ curl --fail-with-body -sS -X POST "$STS_TOKEN_ENDPOINT" \
   --data-urlencode "client_assertion@$CLIENT_ASSERTION_FILE" \
   --data-urlencode "audience=api://orders" \
   --data-urlencode "scope=orders.read"
+```
+
+Print safe response metadata:
+
+```bash
+jq '{token_type, issued_token_type, expires_in, scope}' "$TOKEN_RESPONSE_FILE"
+```
+
+Print decoded, non-secret JWT proof:
+
+```bash
+python3 - "$TOKEN_RESPONSE_FILE" <<'PY'
+import base64
+import hashlib
+import json
+import sys
+
+
+def b64url_json(segment):
+    padded = segment + "=" * (-len(segment) % 4)
+    return json.loads(base64.urlsafe_b64decode(padded))
+
+
+response_path = sys.argv[1]
+response = json.load(open(response_path, encoding="utf-8"))
+access_token = response["access_token"]
+header_segment, payload_segment, _signature_segment = access_token.split(".", 2)
+header = b64url_json(header_segment)
+claims = b64url_json(payload_segment)
+
+print("access_token_sha256_prefix=" + hashlib.sha256(access_token.encode()).hexdigest()[:16])
+print("alg=" + str(header.get("alg")))
+print("typ=" + str(header.get("typ")))
+print("iss=" + str(claims.get("iss")))
+print("aud=" + json.dumps(claims.get("aud")))
+print("scope=" + str(claims.get("scope")))
+print("subject_sha256_prefix=" + hashlib.sha256(str(claims.get("sub", "")).encode()).hexdigest()[:16])
+print("act.sub=" + str((claims.get("act") or {}).get("sub")))
+print("client_id=" + str(claims.get("client_id")))
+print("cnf_jkt_present=" + str(bool((claims.get("cnf") or {}).get("jkt"))).lower())
+PY
 ```
 
 Use [`scripts/real_okta_curl_e2e.sh`](scripts/real_okta_curl_e2e.sh) for the
