@@ -99,7 +99,7 @@ sequenceDiagram
     autonumber
     participant RO as Resource Owner or subject user
     participant OktaAS as Okta Authorization Server and issuer
-    participant Py as Python SDK caller
+    participant Py as Installed Python SDK caller
     participant Runtime as Mint STS runtime config
     participant Policy as Target policy api://chat-mcp
     participant Health as Mint STS health endpoints
@@ -117,7 +117,8 @@ sequenceDiagram
     rect rgb(254, 226, 226)
     Runtime->>OktaAS: Load configured issuer metadata or JWKS at startup
     OktaAS-->>Runtime: Public signing keys for subject-token kid
-    Runtime->>Runtime: Load actor JWKS, client JWKS, STS signing key, STS public JWKS
+    Runtime->>Runtime: Load file signer, active signing kid, actor JWKS, client JWKS, STS public JWKS
+    Runtime->>Runtime: Enable classical Okta proof profile: RS256 inbound/subject token algorithms and non-PQC inbound allowed
     Runtime->>Policy: Load target audience, allowed scopes, actors, clients, require_dpop
     Note over Runtime,Policy: Current DPoP-required proof uses audience api://chat-mcp, scope chat.read, actor chat-mcp, client chat-mcp
     end
@@ -130,8 +131,10 @@ sequenceDiagram
     end
 
     rect rgb(220, 252, 231)
+    Py->>Py: Import mint_sts from installed wheel/site-packages
+    Py->>Py: Read subject token, actor assertion, client assertion, and DPoP proof from local files
     Py->>STSToken: POST /token RFC 8693 form
-    Note over Py,STSToken: grant_type token-exchange, subject_token file, actor_token file, client_assertion file, audience api://chat-mcp, scope chat.read
+    Note over Py,STSToken: grant_type token-exchange, subject_token file, actor_token plus actor_token_type jwt, client_assertion file, audience api://chat-mcp, scope chat.read
     Py->>STSToken: DPoP proof with htm POST and htu http://127.0.0.1:8888/token
     STSToken->>Runtime: Validate Okta issuer, subject audience, actor/client trust, signing key, target policy
     STSToken->>Policy: Check allowed scope, allowed actor, allowed client, require_dpop=true
@@ -190,9 +193,16 @@ Runtime and policy values that must line up for this diagram:
 | `TARGET_POLICY_JSON` actors and clients | `chat-mcp` | Actor/client allowed to mint for this target. |
 | `TARGET_POLICY_JSON` `require_dpop` | `true` for DPoP-required proof | Missing `DPoP` must fail with `invalid_dpop_proof`. |
 | `STS_SIGNING_PROVIDER` | `file` for this local proof | Identifies the signing backend used by Mint STS. |
+| `STS_SIGNING_KID` | active local signing `kid` | Must match the key published by `/jwks`. |
 | `OBO_STS_KEY_FILE` | local private signing key path | Holds the STS signing key; do not print contents. |
 | `STS_SIGNING_PUBLIC_JWKS_FILE` | local public JWKS path | Publishes public signing keys through `/jwks`. |
+| `LOG_LEVEL` | `warn`, `info`, or equivalent deployment value | Controls runtime verbosity without printing sensitive token material. |
+| `STS_INBOUND_ASSERTION_ALGS` | `RS256` | Actor/client assertions for this lab use the classical RS256 profile. |
+| `STS_SUBJECT_TOKEN_SIGNING_ALGS` | `RS256` | Okta subject tokens for this lab use the classical RS256 profile. |
+| `STS_INBOUND_PQC_PREFERRED` | `false` | Keeps inbound assertion policy aligned to the classical Okta lab. |
 | `STS_ALLOW_NON_PQC_INBOUND` | `true` for Okta RS256 subject tokens | Allows the classical Okta subject token used by this lab. |
+| `STS_PQC_PREFERRED` | `false` | Keeps STS signing policy aligned to the classical local proof. |
+| `STS_ALLOW_NON_PQC` | `true` | Allows the classical local signing and verification profile used by this proof. |
 
 The positive and negative cases expected from this proof are:
 
@@ -303,13 +313,14 @@ python3 scripts/generate_live_okta_inputs.py --self-test
 ```mermaid
 sequenceDiagram
     autonumber
-    participant User as User
-    participant Okta as Okta authorization server
-    participant App as Upstream app or gateway
+    participant User as Resource Owner / subject user
+    participant Okta as Okta Authorization Server
+    participant App as Upstream app / gateway
 
-    User->>Okta: Authenticate and authorize app
-    Okta-->>App: Subject access token
-    App->>App: Store token in local 0600 file for the lab
+    User->>Okta: Authenticate and authorize upstream app with configured audience and scopes
+    Okta-->>App: Subject access token with iss, sub, aud api://obo, scopes, kid, exp
+    App->>App: Store one compact subject token in local 0600 file for the lab
+    App->>App: Record only safe evidence: issuer, audience, scopes, kid, exp, SHA-256 prefix
 ```
 
 The subject token must be fresh and must match the Mint STS runtime trust
@@ -337,14 +348,27 @@ prints hashes from the exact submitted bytes.
 sequenceDiagram
     autonumber
     participant Gateway as Gateway or trusted actor
-    participant STS as Mint STS
+    participant Policy as Target policy
+    participant State as Replay and revocation state
+    participant STS as Mint STS POST /token
     participant IdP as Authorization Server / configured issuer
 
-    Gateway->>STS: POST /token with subject_token and actor_token
+    Gateway->>STS: POST /token RFC 8693 form
+    Note over Gateway,STS: subject_token file, actor_token file plus actor_token_type jwt, separate client_assertion file, audience/resource, scope
+    Gateway->>STS: Optional DPoP proof for sender-constrained or DPoP-required target
     STS->>IdP: Load configured issuer JWKS/trust material at bootstrap
     IdP-->>STS: Public issuer signing keys
-    STS->>STS: Validate issuer, audience, actor, client, target, scope, replay
-    STS-->>Gateway: Scoped STS access token
+    STS->>STS: Validate issuer, subject audience, actor assertion, client assertion, token types
+    STS->>Policy: Check target audience/resource, scope, allowed actor/client, require_dpop
+    alt require_dpop=true and DPoP header missing or invalid
+        STS-->>Gateway: 400 invalid_dpop_proof, no access token
+    else Bearer permitted or valid DPoP proof present
+        STS->>State: Record actor/client assertion replay key
+        opt Valid DPoP proof present
+            STS->>State: Record DPoP proof replay key
+        end
+        STS-->>Gateway: Scoped STS access token with token_type Bearer or DPoP, sub preserved, act.sub actor, optional cnf.jkt
+    end
 ```
 
 The actor assertion represents delegation context. It is not the same thing as
@@ -396,11 +420,14 @@ minted_claims.scope=orders.read
 sequenceDiagram
     autonumber
     participant Caller as Caller
-    participant STS as Mint STS
+    participant STS as Mint STS POST /introspect
+    participant State as Replay and revocation state
 
     Caller->>STS: POST /introspect with STS access token and client_assertion
-    STS->>STS: Authenticate online client and record assertion replay key
-    STS->>STS: Verify signature, expiry, revocation, and caller auth
+    STS->>STS: Authenticate online client and validate client_assertion audience
+    STS->>State: Record introspection client assertion replay key
+    STS->>State: Check bounded revocation fingerprint for submitted STS token
+    STS->>STS: Verify signature, issuer, audience, expiry, and caller auth
     STS-->>Caller: active=true with token metadata
 ```
 
@@ -424,13 +451,18 @@ introspection_before_revoke_active=true
 sequenceDiagram
     autonumber
     participant Caller as Caller
-    participant STS as Mint STS
+    participant Revoke as Mint STS POST /revoke
+    participant Introspect as Mint STS POST /introspect
+    participant State as Replay and revocation state
 
-    Caller->>STS: POST /revoke with STS access token and client_assertion
-    STS->>STS: Authenticate online client and record assertion replay key
-    STS->>STS: Store bounded revoked-token fingerprint
-    Caller->>STS: POST /introspect with same STS token and fresh client_assertion
-    STS-->>Caller: active=false
+    Caller->>Revoke: POST /revoke with STS access token and client_assertion
+    Revoke->>Revoke: Authenticate online client and validate client_assertion audience
+    Revoke->>State: Record revocation client assertion replay key
+    Revoke->>State: Store bounded revoked-token fingerprint
+    Revoke-->>Caller: 200 OK
+    Caller->>Introspect: POST /introspect with same STS token and fresh client_assertion
+    Introspect->>State: Check bounded revocation fingerprint
+    Introspect-->>Caller: active=false
 ```
 
 Expected evidence:
@@ -447,12 +479,22 @@ introspection_after_revoke_active=false
 sequenceDiagram
     autonumber
     participant Caller as Caller
-    participant STS as Mint STS
+    participant Policy as Target policy
+    participant State as Replay and DPoP state
+    participant STS as Mint STS POST /token
 
     Caller->>STS: Replay actor assertion
+    STS->>State: Detect actor assertion replay key
     STS-->>Caller: invalid_request
     Caller->>STS: Request disallowed audience or resource
+    STS->>Policy: Target not allowed
     STS-->>Caller: invalid_target
+    Caller->>STS: Request DPoP-required target without DPoP header
+    STS->>Policy: require_dpop=true
+    STS-->>Caller: invalid_dpop_proof
+    Caller->>STS: Replay previously accepted DPoP proof
+    STS->>State: Detect DPoP proof replay key
+    STS-->>Caller: invalid_dpop_proof
 ```
 
 Expected evidence:
@@ -462,6 +504,10 @@ actor_assertion_replay_status=400
 actor_assertion_replay_error=invalid_request
 invalid_target_status=400
 invalid_target_error=invalid_target
+missing_dpop_status=400
+missing_dpop_error=invalid_dpop_proof
+dpop_proof_replay_status=400
+dpop_proof_replay_error=invalid_dpop_proof
 ```
 
 ## Leg 6: DPoP-Bound And DPoP-Required Exchange
@@ -470,11 +516,18 @@ invalid_target_error=invalid_target
 sequenceDiagram
     autonumber
     participant Caller as DPoP holder
-    participant STS as Mint STS
+    participant Policy as Target policy
+    participant State as DPoP replay state
+    participant STS as Mint STS POST /token
 
-    Caller->>STS: POST /token with DPoP proof
+    Caller->>STS: POST /token with DPoP proof and RFC 8693 fields
+    STS->>Policy: Confirm target allows or requires DPoP
     STS->>STS: Validate proof method, URI, time, jti replay, signature, and key
-    STS-->>Caller: DPoP token with cnf.jkt
+    STS->>State: Record DPoP proof replay key
+    STS-->>Caller: 200 token_type=DPoP access token with cnf.jkt
+    Caller->>STS: POST /token for require_dpop target without DPoP header
+    STS->>Policy: require_dpop=true
+    STS-->>Caller: invalid_dpop_proof
     Caller->>STS: Replay or mismatch DPoP proof
     STS-->>Caller: invalid_dpop_proof
 ```
@@ -496,6 +549,8 @@ closed with `invalid_dpop_proof`. Expected evidence:
 dpop_exchange_status=200
 dpop_token_type=DPoP
 dpop_cnf_jkt_present=true
+missing_dpop_status=400
+missing_dpop_error=invalid_dpop_proof
 dpop_proof_replay_status=400
 dpop_proof_replay_error=invalid_dpop_proof
 dpop_proof_mismatch_status=400
