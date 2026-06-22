@@ -173,7 +173,9 @@ assertion that is not bound to the submitted subject token.
 
 DPoP is optional on the token-exchange call. When a valid RFC 9449 proof is
 accepted, Mint STS emits a DPoP token response and includes `cnf.jkt` in the
-minted access token.
+minted access token. For the real Okta + installed Python SDK + DPoP proof
+swimlane, see
+[`docs/conformance/live-okta-obo-lab.md`](docs/conformance/live-okta-obo-lab.md#real-python-dpop-swimlane).
 
 ## REST Caller Example
 

@@ -13,6 +13,7 @@ this file, logs, issue comments, or evidence artifacts.
 ## Contents
 
 - [Protocol Map](#protocol-map)
+- [Real Python DPoP Swimlane](#real-python-dpop-swimlane)
 - [Leg 1: User Authenticates To Okta](#leg-1-user-authenticates-to-okta)
 - [Leg 2: Actor Calls Mint STS](#leg-2-actor-calls-mint-sts)
 - [Leg 3: Introspect The Minted Token](#leg-3-introspect-the-minted-token)
@@ -34,6 +35,87 @@ this file, logs, issue comments, or evidence artifacts.
 | Introspection | RFC 7662-style online validation | `/introspect` returns active/inactive state for STS-issued access tokens. |
 | Revocation | RFC 7009-style revocation | `/revoke` stores a bounded fingerprint so later introspection returns inactive. |
 | DPoP | RFC 9449 | A valid token-endpoint DPoP proof can bind the minted access token with `cnf.jkt`. |
+
+## Real Python DPoP Swimlane
+
+The live Python proof uses the installed `mint-sts` wheel as the caller and the
+Rust Mint STS service as the security boundary. The resource server is a logical
+audience in this proof; a live resource-server call is separate integration
+evidence.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Okta as Okta tenant port 443
+    participant Py as Python SDK local process
+    participant STS as Mint STS 127.0.0.1:8888
+    participant API as Resource audience api://chat-mcp
+
+    Okta-->>Py: Real subject access token aud api://obo
+    Py->>STS: POST /token RFC 8693 form
+    Note right of Py: subject_token file, actor_token file, optional DPoP proof file
+    STS->>Okta: GET issuer JWKS
+    STS->>STS: Validate issuer, audience, actor, target, scope, replay, DPoP
+    STS-->>Py: STS access token token_type DPoP with cnf.jkt
+    Py-->>API: Authorization would target api://chat-mcp
+    Py->>STS: Replay same DPoP proof
+    STS-->>Py: invalid_dpop_proof
+    Py->>STS: Send proof with wrong htu
+    STS-->>Py: invalid_dpop_proof
+```
+
+Concrete locations from the June 22, 2026 proof:
+
+| Component | Location |
+| --- | --- |
+| Okta issuer | `https://trial-5395738.okta.com/oauth2/aus13u46is3QfakEx698` |
+| Okta transport | HTTPS on port `443` |
+| Python SDK | Installed wheel imported from `site-packages` |
+| Mint STS | `http://127.0.0.1:8888` |
+| Token endpoint | `http://127.0.0.1:8888/token` |
+| JWKS endpoint | `http://127.0.0.1:8888/jwks` |
+| Introspection endpoint | `http://127.0.0.1:8888/introspect` |
+| Revocation endpoint | `http://127.0.0.1:8888/revoke` |
+| Resource audience | `api://chat-mcp` |
+| Requested scope | `chat.read` |
+
+The positive and negative cases expected from this proof are:
+
+| Case | Expected result |
+| --- | --- |
+| Bearer exchange | `200`, `token_type=Bearer`, `cnf.jkt` absent |
+| DPoP exchange | `200`, `token_type=DPoP`, `cnf.jkt` present |
+| Introspection before revoke | `200`, `active=true` |
+| Revocation | `200` |
+| Introspection after revoke | `200`, `active=false` |
+| Actor assertion replay | `400 invalid_request` |
+| DPoP proof replay | `400 invalid_dpop_proof` |
+| DPoP wrong `htu` | `400 invalid_dpop_proof` |
+| Invalid target audience | `400 invalid_target` |
+
+Safe evidence for the Python SDK pass:
+
+```text
+mint_sts_version=0.1.0
+python_live_sdk_dpop=1 passed
+subject_token_sha256_prefix=077a6fd892a58b35
+bearer_token_type=Bearer
+bearer_claims.aud=api://chat-mcp
+bearer_claims.scope=chat.read
+bearer_claims.act.sub=chat-mcp
+bearer_cnf_jkt_present=false
+dpop_token_type=DPoP
+dpop_claims.aud=api://chat-mcp
+dpop_claims.scope=chat.read
+dpop_claims.act.sub=chat-mcp
+dpop_cnf_jkt_present=true
+dpop_proof_replay_error=invalid_dpop_proof
+dpop_htu_mismatch_error=invalid_dpop_proof
+```
+
+Never copy the raw subject token, actor assertion, client assertion, DPoP proof,
+private key, compact JWT, raw `jti`, Authorization header, or replay identifier
+into evidence.
 
 ## Leg 1: User Authenticates To Okta
 

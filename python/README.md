@@ -69,7 +69,9 @@ python -m pytest -q python/tests/test_live_sdk.py
 The live proof is skipped unless the endpoint and real token files are
 explicitly provided. The test also accepts `MINT_STS_LIVE_CLIENT_ASSERTION_FILE`
 and `MINT_STS_LIVE_DPOP_PROOF_FILE` when those paths are required. Do not use
-synthetic issuers or generated subject tokens for release evidence.
+synthetic issuers or generated subject tokens for release evidence. The
+end-to-end Okta, Python SDK, Mint STS, and DPoP evidence map is documented in
+[`docs/conformance/live-okta-obo-lab.md`](../docs/conformance/live-okta-obo-lab.md#real-python-dpop-swimlane).
 
 Token exchange is an HTTP call to the Rust service:
 
