@@ -1,7 +1,12 @@
 /target
 /dist
+.venv*/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
 __pycache__/
 *.py[cod]
+*.so
 **/*.rs.bk
 CLAUDE.md
 .claude/
