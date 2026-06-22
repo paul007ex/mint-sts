@@ -71,33 +71,73 @@ authorization.
 ```mermaid
 sequenceDiagram
   autonumber
-  actor User as User
-  participant GW as agentgateway
-  participant MCP as MCP backend
-  participant STS as Mint STS
-  participant RS as Resource server
+  actor User as Resource Owner subject user
+  participant Client as MCP client agent app
+  participant GW as agentgateway relying party
+  participant Metadata as Gateway MCP metadata and challenge
+  participant STS as Mint STS token endpoint
+  participant JWKS as Mint STS JWKS endpoint
+  participant Lifecycle as Mint STS lifecycle endpoints
+  participant State as Mint STS replay and revocation state
+  participant MCP as MCP backend resource server
+  participant RS as Downstream resource API
 
-  User->>GW: MCP initialize/list/call with Okta subject token
-  GW->>GW: Validate issuer, audience, signature, expiry, policy
-  GW->>STS: POST /token with subject_token + actor_token + client auth + target
-  STS-->>GW: Scoped Bearer or DPoP-bound STS token, sub preserved, act.sub set
-  GW->>MCP: Forward MCP request with scoped STS token only
-  MCP->>MCP: Validate scoped token for backend/resource policy
-  MCP->>RS: Call downstream with scoped token
+  User->>Client: Start MCP initialize/list/call
+  Client->>GW: MCP request without usable token
+  GW->>Metadata: Build RFC 9728 protected-resource metadata and challenge
+  Metadata-->>Client: 401 WWW-Authenticate plus metadata URL
+  Client->>GW: MCP request with validated upstream subject token
+  GW->>GW: Validate edge auth, route policy, issuer, audience, signature, expiry
+  GW->>GW: Select backend target audience/resource and requested scope
+  GW->>STS: POST /token RFC 8693 form
+  Note over GW,STS: subject_token, actor_token plus actor_token_type jwt, optional client_assertion, target audience or resource, scope, optional DPoP proof
+  STS->>STS: Validate subject, actor/client auth, target, scope, and common gates
+  STS->>STS: Resolve target policy including require_dpop
+  alt require_dpop=true and DPoP proof missing or invalid
+    STS-->>GW: 400 invalid_dpop_proof, no access token
+    GW-->>Client: Deny request with no subject token passthrough fallback
+  else Bearer permitted or valid DPoP proof present
+    STS->>State: Record actor/client assertion replay key
+    opt Valid DPoP proof present
+      STS->>State: Record DPoP proof replay key
+    end
+    STS-->>GW: Scoped STS token with sub preserved, act.sub actor, aud/scope narrowed, optional cnf.jkt
+  end
+  GW->>MCP: Forward exactly one scoped STS token
+  MCP->>JWKS: GET /jwks when STS keys are not cached
+  JWKS-->>MCP: Public STS signing keys
+  MCP->>MCP: Validate iss, signature, aud, scope, sub, act, exp, and optional cnf.jkt
+  opt Online lifecycle validation
+    MCP->>Lifecycle: POST /introspect with scoped token and client_assertion
+    Lifecycle->>State: Check bounded revocation fingerprint
+    Lifecycle-->>MCP: active true or false plus non-secret metadata
+  end
+  MCP->>RS: Optional downstream call with scoped authorization context
   RS-->>MCP: Resource result
-  MCP-->>User: MCP tool result
+  MCP-->>GW: MCP result
+  GW-->>Client: MCP tool/resource result
 ```
 
 ASCII view:
 
 ```text
 user subject token
-  -> agentgateway edge auth
-  -> Mint Secure Token Service (STS) RFC 8693 exchange
-  -> scoped token { iss=STS, sub=user, act.sub=actor, aud=target, scope=downscoped }
-  -> owned MCP backend validates scoped token
-  -> downstream/resource call
+  -> agentgateway edge auth + MCP route policy + RFC 9728 metadata/challenge
+  -> Mint Secure Token Service (STS) POST /token RFC 8693 exchange
+  -> Mint Secure Token Service (STS) replay/DPoP/revocation state
+  -> scoped token { iss=STS, sub=user, act.sub=actor, aud=target, scope=downscoped, optional cnf.jkt }
+  -> MCP backend validates with GET /jwks or POST /introspect
+  -> downstream/resource call with scoped authorization context
 ```
+
+Evidence boundaries:
+
+- Simulated gateway exchange proof may show the gateway/RP calling Mint STS
+  `POST /token`, receiving a scoped token, validating `/jwks`, and proving
+  failure behavior without a live backend MCP server.
+- Real downstream proof must include an MCP/backend/resource-server process that
+  receives only the scoped STS token, validates it, and rejects the original
+  broad subject token on backend paths.
 
 ## Boundary Contract
 
