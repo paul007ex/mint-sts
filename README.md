@@ -53,7 +53,7 @@ access-token-to-access-token exchange.
 | Revocation | Revokes STS-issued access tokens by bounded token fingerprint. |
 | Replay control | Supports in-memory, file-backed, and feature-gated Redis/Valkey state. |
 | Local packaging | Builds `mint-sts-cli` archives with checksums and SPDX SBOMs. |
-| Python package | Tracked as planned PyO3/maturin work; not claimed until wheel/import/smoke tests exist. |
+| Python package | Local import-only PyO3/maturin skeleton; token exchange API is not claimed yet. |
 
 ## Token Exchange Flow
 
@@ -149,11 +149,11 @@ remain a thin runtime adapter.
 | `mint-sts-cli` archive | Supported local and hosted release artifact when the release workflow succeeds. | Operator/developer entry point for `serve`, `bootstrap-check`, `smoke`, inspection, rotation, and exchange helpers. |
 | HTTP server | Supported through `mint-sts-cli serve` and Docker/local runtime configuration. | RFC 8693 `/token`, JWKS, metadata, introspection, revocation, health, metrics, and OpenAPI. |
 | Docker/Kubernetes/Terraform | Reference deployment surface. | Local image builds and Kubernetes manifests/modules with explicit runtime config and secrets. |
-| Python package | PyPI-forward, not published or supported yet. | Planned PyO3/maturin adapter over the Rust core after local wheel build, import, and smoke proof. |
+| Python package | PyPI-forward, not published or supported yet. | Local PyO3/maturin import-only skeleton; token exchange API waits for the Rust library binding slice. |
 
-Python packaging is tracked in #324. The target shape is a local wheel that can
-be installed and imported as `mint_sts`; PyPI and TestPyPI publication require a
-separate release decision.
+Python packaging is tracked in #324. The current local package can be built and
+imported as `mint_sts`, but it does not expose token exchange yet. PyPI and
+TestPyPI publication require a separate release decision.
 
 ## Quick Start
 
@@ -360,9 +360,9 @@ Homebrew, `cargo-binstall`, crates.io, PyPI, and Windows installers are not
 claimed for this phase.
 
 Python support is tracked as a thin PyO3/maturin adapter over the Rust core. It
-is PyPI-forward but not published or supported yet. The first supported claim
-requires local wheel build, clean virtualenv install, import, and smoke proof;
-public PyPI/TestPyPI publication is a separate release decision.
+is PyPI-forward but not published or supported yet. The current local package is
+import-only; token exchange support requires a later Rust-backed API slice.
+Public PyPI/TestPyPI publication is a separate release decision.
 
 ## Security Boundaries
 

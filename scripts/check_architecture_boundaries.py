@@ -10,6 +10,7 @@ from pathlib import Path
 
 WORKSPACE_CRATES = {
     "mint-sts-cli",
+    "mint-sts-py",
     "sts-config",
     "sts-core",
     "sts-dpop",
@@ -25,6 +26,9 @@ ALLOWED_NORMAL_WORKSPACE_DEPS = {
     # Key rotation uses JOSE-owned RSA/JWK generation instead of duplicating
     # private-key handling in the CLI crate.
     "mint-sts-cli": {"sts-dpop", "sts-http", "sts-jose"},
+    # Slice 1 is import/version only. Future exchange bindings must update this
+    # guard with the exact Rust protocol crates they expose.
+    "mint-sts-py": set(),
     "sts-config": set(),
     "sts-core": set(),
     "sts-dpop": set(),
@@ -116,7 +120,7 @@ def find_cycles(graph: dict[str, set[str]]) -> list[str]:
 def crate_root(package: dict) -> Path:
     targets = package["targets"]
     for target in targets:
-        if "lib" in target["kind"] or "bin" in target["kind"]:
+        if "lib" in target["kind"] or "bin" in target["kind"] or "cdylib" in target["kind"]:
             return Path(target["src_path"])
     raise ValueError(f"no crate root target for {package['name']}")
 

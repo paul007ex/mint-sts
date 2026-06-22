@@ -9,6 +9,7 @@ members = [
     "crates/sts-config",
     "crates/sts-http",
     "crates/mint-sts-cli",
+    "crates/mint-sts-py",
 ]
 resolver = "2"
 
