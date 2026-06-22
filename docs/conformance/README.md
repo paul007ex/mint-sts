@@ -33,8 +33,6 @@ are stated in the same context.
 ## Current Supporting Files
 
 - `rfc8693-token-exchange-matrix.csv` - current executable RFC 8693 matrix.
-- `rfc-curl-conformance-pack.md` - curl-oriented conformance notes. Treat as a
-  lab aid; verify it against the executable matrix before release use.
 - `TESTER-QUICKSTART.md` - tester workflow notes for running and recording a
   redacted live or local conformance pass.
 - `AUDIT-TEMPLATE-GUIDE.md` - audit-writing guidance for turning matrix rows,

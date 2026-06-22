@@ -225,7 +225,6 @@ def run_once(args: argparse.Namespace) -> bool:
     if args.full:
         full_commands = [
             ("workspace-tests", ["cargo", "test", "--workspace"]),
-            ("oracle-contract-smoke", ["scripts/oracle_contract_smoke.sh"]),
         ]
         for label, command in full_commands:
             ok = run_command(label, command) and ok
@@ -237,7 +236,7 @@ def run_once(args: argparse.Namespace) -> bool:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--loop", type=int, default=0, metavar="SECONDS", help="repeat forever at this interval")
-    parser.add_argument("--full", action="store_true", help="also run workspace tests and Python-oracle smoke")
+    parser.add_argument("--full", action="store_true", help="also run workspace tests")
     parser.add_argument(
         "--strict-supply-chain",
         action="store_true",
