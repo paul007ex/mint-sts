@@ -68,11 +68,13 @@ access-token-to-access-token exchange.
 ```mermaid
 flowchart LR
     AS[Authorization Server<br/>configured issuer]
-    RP[Relying Party<br/>gateway or actor]
+    MCP[MCP Client<br/>or agent app]
+    RP[Agent Gateway<br/>or relying party]
     STS[Security Token Service<br/>Mint STS]
     RS[Resource Server<br/>API or MCP backend]
 
-    AS -->|subject access token| RP
+    AS -->|subject access token| MCP
+    MCP -->|request with subject token| RP
     RP -->|RFC 8693 POST /token| STS
     STS -->|scoped STS access token| RP
     RP -->|Bearer or DPoP-bound token| RS
@@ -84,7 +86,7 @@ flowchart LR
     classDef sts fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
     classDef resource fill:#fef9c3,stroke:#ca8a04,color:#422006
     class AS issuer
-    class RP gateway
+    class MCP,RP gateway
     class STS sts
     class RS resource
 ```
@@ -106,26 +108,33 @@ Delegation keeps the user identity and makes the actor explicit:
 
 ## Okta And OBO Mapping
 
-In the common Okta-backed OBO path, an upstream OAuth client obtains or holds a
-subject access token from Okta, then a gateway or actor calls Mint STS to obtain
-the downscoped downstream token. The upstream authorization leg is external
-context; Mint STS starts at `POST /token`.
+In the common Okta-backed OBO path, an MCP client or agent app obtains or holds
+a subject access token from Okta, then an agent gateway or relying party calls
+Mint STS to obtain the downscoped downstream token. The upstream authorization
+leg is external context; Mint STS starts at `POST /token`.
+For the canonical full E2E swimlanes with explicit ownership boxes, see
+[`docs/architecture/obo-packet-flows.md`](docs/architecture/obo-packet-flows.md).
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant OAuthClient as OAuth client app / browser or MCP app
+    actor User as Resource Owner / user
+    participant Browser as Browser / user agent
     participant AS as Authorization Server issuer
-    participant RP as Relying Party gateway or actor
+    participant MCP as MCP Client / agent app
+    participant RP as Agent Gateway / relying party
     participant STS as Mint STS token endpoint
     participant JWKS as Issuer JWKS
     participant RS as Resource Server API or MCP backend
 
     rect rgb(239, 246, 255)
-    OAuthClient->>AS: External auth flow such as /authorize with PKCE
-    AS-->>RP: Subject access token with iss, sub, aud api://obo, scp
+    User->>MCP: Start tool or resource action
+    MCP->>Browser: Launch or resume upstream login when needed
+    Browser->>AS: External auth flow such as /authorize with PKCE
+    AS-->>MCP: Subject access token with iss, sub, aud api://obo, scp
     end
     rect rgb(220, 252, 231)
+    MCP->>RP: MCP/API request carrying upstream subject token
     RP->>STS: POST /token grant_type token-exchange
     Note over RP,STS: subject_token from issuer, actor_token for delegation, audience api://chat-mcp, scope chat.read
     RP->>STS: Optional DPoP proof and optional client_assertion

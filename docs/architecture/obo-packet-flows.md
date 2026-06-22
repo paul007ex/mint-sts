@@ -39,19 +39,19 @@ Color legend:
 | --- | --- | --- |
 | Resource Owner | Subject user | User authentication with the configured issuer. |
 | Authorization Server | Okta, Entra ID, or another configured issuer | `/authorize`, issuer `/token`, issuer JWKS, upstream subject token issuance. |
-| OAuth client app | Browser SPA, CLI, desktop app, MCP app, gateway, or test harness | Obtains or holds the upstream subject token. Interactive clients may use `/authorize`; non-interactive clients may receive a token through another configured OAuth flow. |
-| Relying Party | Gateway, MCP app, actor, backend service, or trusted application | Calls Mint STS `POST /token`; may authenticate with private-key JWT. This can be the same process as the OAuth client app. |
+| Browser / User Agent | Browser, native user agent, or system browser | Used only for upstream interactive login. |
+| MCP Client / Agent App | MCP client, agent app, CLI, desktop app, or service initiating a tool/resource action | Holds or receives the upstream subject token and calls the gateway/relying party. |
+| Agent Gateway / Relying Party | Gateway, actor, backend service, or trusted application | Owns subject-token custody for the exchange, calls Mint STS `POST /token`, and may authenticate with private-key JWT. |
 | Security Token Service | Mint STS | RFC 8693 token exchange, signing, JWKS, replay, revocation, introspection, DPoP token-endpoint proof validation. |
 | Resource Server | API or MCP backend | Validates the scoped STS token and authorizes business operations. |
 
-Mint STS does not require the upstream token to come from a browser. The
-diagrams show authorization-code + PKCE only as external context for one common
-interactive subject-token acquisition path. In an MCP deployment, the OAuth
-client/token holder can be an MCP client, an MCP-facing gateway, an MCP
-application, or a local test harness. The Mint STS security boundary begins when
-that caller submits `POST /token`. The checked-in live harness consumes a fresh
-real subject token file; it does not prove the upstream `/authorize` or upstream
-authorization-code `/token` legs.
+Mint STS does not require the upstream token to come from a browser. Browser /
+User Agent appears only on the external interactive login leg. In an MCP
+deployment, the MCP Client / Agent App initiates tool or resource activity, and
+the Agent Gateway / Relying Party is the Mint STS caller. The Mint STS security
+boundary begins when the relying party submits `POST /token`. Evidence/lab docs
+may use a local Python process or harness lane; architecture diagrams keep test
+harnesses out of the canonical path.
 
 ## Token Swap At A Glance
 
@@ -93,25 +93,28 @@ Delegation preserves the user as `sub` and records the actor in `act.sub`.
 sequenceDiagram
     autonumber
     actor RO as Resource Owner
-    participant OAuthClient as OAuth client app / browser, MCP app, or harness
+    participant Browser as Browser / user agent
+    participant MCP as MCP Client / agent app
     participant ASAuth as Authorization Server /authorize
     participant ASToken as Authorization Server /token
     participant ASJWKS as Authorization Server JWKS
-    participant RP as Relying Party / gateway actor
+    participant RP as Agent Gateway / relying party
     participant STS as Mint STS /token
     participant STSJWKS as Mint STS /jwks
     participant State as Replay and revocation state
     participant RS as Resource Server API or MCP backend
 
     rect rgb(239, 246, 255)
-    RO->>OAuthClient: Start sign-in for protected operation
-    OAuthClient->>ASAuth: External auth flow, for example GET /authorize with PKCE
-    ASAuth-->>OAuthClient: Authorization code bound to redirect_uri and code_challenge
-    OAuthClient-->>RP: Authorization code delivered to redirect_uri
-    RP->>ASToken: POST /token with authorization_code and code_verifier
-    ASToken-->>RP: Subject access token for upstream audience
+    RO->>MCP: Start MCP tool or protected resource action
+    MCP->>Browser: Launch or resume upstream login when needed
+    Browser->>ASAuth: External auth flow, for example GET /authorize with PKCE
+    ASAuth-->>Browser: Authorization code bound to redirect_uri and code_challenge
+    Browser-->>MCP: Authorization result delivered to client app
+    MCP->>ASToken: POST /token with authorization_code and code_verifier
+    ASToken-->>MCP: Subject access token for upstream audience
     end
     rect rgb(254, 243, 199)
+    MCP->>RP: MCP/API request carrying upstream subject token
     RP->>STS: POST /token grant_type token-exchange
     Note over RP,STS: subject_token, subject_token_type access_token, actor_token, actor_token_type jwt, audience or resource, scope
     RP->>STS: Optional client_assertion for OAuth client authentication
@@ -213,25 +216,28 @@ token omits `act`.
 sequenceDiagram
     autonumber
     actor RO as Resource Owner
-    participant OAuthClient as OAuth client app / browser, MCP app, or harness
+    participant Browser as Browser / user agent
+    participant MCP as MCP Client / agent app
     participant ASAuth as Authorization Server /authorize
     participant ASToken as Authorization Server /token
     participant ASJWKS as Authorization Server JWKS
-    participant Client as Relying Party / authenticated client
+    participant Client as Agent Gateway / authenticated relying party
     participant STS as Mint STS /token
     participant State as Replay and revocation state
     participant STSJWKS as Mint STS /jwks
     participant RS as Resource Server API or MCP backend
 
     rect rgb(239, 246, 255)
-    RO->>OAuthClient: Start sign-in for operation that permits impersonation
-    OAuthClient->>ASAuth: External auth flow, for example GET /authorize with PKCE
-    ASAuth-->>OAuthClient: Authorization code
-    OAuthClient-->>Client: Authorization code delivered to redirect_uri
-    Client->>ASToken: POST /token with authorization_code and code_verifier
-    ASToken-->>Client: Subject access token
+    RO->>MCP: Start action that permits impersonation
+    MCP->>Browser: Launch or resume upstream login when needed
+    Browser->>ASAuth: External auth flow, for example GET /authorize with PKCE
+    ASAuth-->>Browser: Authorization code
+    Browser-->>MCP: Authorization result delivered to client app
+    MCP->>ASToken: POST /token with authorization_code and code_verifier
+    ASToken-->>MCP: Subject access token
     end
     rect rgb(254, 243, 199)
+    MCP->>Client: Request to authenticated relying party with subject token
     Client->>STS: POST /token grant_type token-exchange
     Note over Client,STS: subject_token, subject_token_type access_token, audience or resource, scope, client_assertion
     Client->>STS: Optional DPoP proof for sender-constrained minted token

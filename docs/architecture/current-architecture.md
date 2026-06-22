@@ -56,19 +56,21 @@ impersonation swimlanes live in
 ```mermaid
 sequenceDiagram
     autonumber
-    participant OAuthClient as OAuth client app / browser, MCP app, or harness
+    actor User as Resource Owner / user
+    participant Browser as Browser / user agent
     participant AS as Authorization Server issuer
-    participant RP as Relying Party gateway or actor
+    participant MCP as MCP Client / agent app
+    participant RP as Agent Gateway / relying party
     participant STS as Mint STS HTTP service
     participant Verify as Issuer JWKS or verifier cache
     participant State as Replay and revocation state
     participant RS as Resource Server API or MCP backend
 
-    OAuthClient->>AS: External subject-token acquisition, for example /authorize with PKCE
-    AS-->>OAuthClient: Authorization code or upstream OAuth result
-    OAuthClient-->>RP: Subject token or authorization code delivered to caller
-    RP->>AS: POST /token with code and code_verifier
-    AS-->>RP: Subject access token with iss, sub, aud, scp, exp
+    User->>MCP: Start tool or resource action
+    MCP->>Browser: Launch or resume upstream login when needed
+    Browser->>AS: External subject-token acquisition, for example /authorize with PKCE
+    AS-->>MCP: Subject token or upstream OAuth result
+    MCP->>RP: MCP/API request carrying upstream subject token
     RP->>STS: POST /token with grant_type token-exchange
     Note over RP,STS: subject_token, subject_token_type access_token, actor_token, actor_token_type jwt, audience or resource, scope, optional client_assertion, optional DPoP proof
     Verify-->>STS: Configured issuer JWKS loaded into STS state at bootstrap
