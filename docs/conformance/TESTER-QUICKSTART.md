@@ -267,7 +267,10 @@ Expected: HTTP 400 with `{"error":"invalid_scope", ...}`.
 ## Optional DPoP-Bound Exchange
 
 DPoP is RFC 9449, not RFC 8693, but Mint STS supports token-endpoint DPoP proof
-validation and minted-token `cnf.jkt` binding.
+validation and minted-token `cnf.jkt` binding. DPoP support is always available
+on `/token`; the individual request selects Bearer or DPoP behavior. Without a
+`DPoP` header, Mint STS returns `token_type=Bearer` and omits `cnf`. With a
+valid `DPoP` header, Mint STS returns `token_type=DPoP` and includes `cnf.jkt`.
 
 The CLI can generate a DPoP key and submit a proof for the same token exchange:
 

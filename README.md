@@ -66,22 +66,27 @@ access-token-to-access-token exchange.
 ## Architecture At A Glance
 
 ```mermaid
-sequenceDiagram
-    autonumber
-    participant RO as Resource Owner / subject user
-    participant AS as Authorization Server / configured issuer
-    participant RP as Relying Party / gateway or actor
-    participant STS as Security Token Service / Mint STS
-    participant RS as Resource Server / API or MCP backend
+flowchart LR
+    AS[Authorization Server<br/>configured issuer]
+    RP[Relying Party<br/>gateway or actor]
+    STS[Security Token Service<br/>Mint STS]
+    RS[Resource Server<br/>API or MCP backend]
 
-    RO->>AS: GET /authorize and authenticate
-    AS-->>RP: Subject access token for configured audience
-    RP->>STS: POST /token with RFC 8693 form body
-    Note over RP,STS: grant_type, subject_token, subject_token_type, audience/resource, scope, actor_token, optional client_assertion, optional DPoP proof
-    STS->>STS: Validate issuer, audience, actor/client, target, scope, replay, DPoP
-    STS-->>RP: STS-issued access_token response
-    RP->>RS: API or MCP call with scoped bearer or DPoP token
-    RS->>STS: Optional POST /introspect
+    AS -->|subject access token| RP
+    RP -->|RFC 8693 POST /token| STS
+    STS -->|scoped STS access token| RP
+    RP -->|Bearer or DPoP-bound token| RS
+    STS -. verifies subject token .-> AS
+    RS -. optional POST /introspect .-> STS
+
+    classDef issuer fill:#fee2e2,stroke:#dc2626,color:#111827
+    classDef gateway fill:#dcfce7,stroke:#16a34a,color:#052e16
+    classDef sts fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
+    classDef resource fill:#fef9c3,stroke:#ca8a04,color:#422006
+    class AS issuer
+    class RP gateway
+    class STS sts
+    class RS resource
 ```
 
 Delegation keeps the user identity and makes the actor explicit:
@@ -114,18 +119,30 @@ sequenceDiagram
     participant JWKS as Issuer JWKS
     participant RS as Resource Server API or MCP backend
 
+    rect rgb(239, 246, 255)
     Browser->>AS: GET /authorize with client_id, audience, scope, PKCE
     AS-->>RP: Subject access token with iss, sub, aud api://obo, scp
+    end
+    rect rgb(220, 252, 231)
     RP->>STS: POST /token grant_type token-exchange
     Note over RP,STS: subject_token from issuer, actor_token for delegation, audience api://chat-mcp, scope chat.read
     RP->>STS: Optional DPoP proof and optional client_assertion
+    end
+    rect rgb(254, 226, 226)
     STS->>JWKS: GET issuer JWKS when cache requires refresh
     JWKS-->>STS: Public signing keys
+    end
+    rect rgb(224, 242, 254)
     STS->>STS: Validate subject iss, aud, exp, signature, actor, target, scope, replay, DPoP
+    end
+    rect rgb(220, 252, 231)
     STS-->>RP: access_token with iss Mint STS, sub preserved, aud api://chat-mcp, act.sub, optional cnf.jkt
     RP->>RS: MCP or API call with Authorization scoped STS token
+    end
+    rect rgb(254, 249, 195)
     RS->>STS: Optional POST /introspect
     STS-->>RS: active true or false
+    end
 ```
 
 The upstream issuer token and downstream STS token intentionally have different
@@ -170,10 +187,11 @@ When actor subject binding is enabled, the actor assertion includes
 `sub_tok_hash = base64url(SHA-256(subject_token))`. Mint STS rejects an actor
 assertion that is not bound to the submitted subject token.
 
-DPoP is optional on the token-exchange call. When a valid RFC 9449 proof is
-accepted, Mint STS emits a DPoP token response and includes `cnf.jkt` in the
-minted access token. For the real Okta + installed Python SDK + DPoP proof
-swimlane, see
+DPoP proof validation is always available on the token endpoint. A request
+without a `DPoP` header mints a Bearer token. A request with a valid RFC 9449
+proof mints a DPoP token and includes `cnf.jkt` in the minted access token.
+Malformed, mismatched, duplicate, or replayed DPoP proofs fail closed. For the
+real Okta + installed Python SDK + DPoP proof swimlane, see
 [`docs/conformance/live-okta-obo-lab.md`](docs/conformance/live-okta-obo-lab.md#real-python-dpop-swimlane).
 
 ## Quick Start
@@ -557,6 +575,7 @@ remain a thin runtime adapter.
 | --- | --- |
 | [Documentation index](docs/README.md) | Current documentation tree and evidence rules. |
 | [Current architecture](docs/architecture/current-architecture.md) | Runtime flow, crate boundaries, HTTP surface, deployment shape, and non-goals. |
+| [OBO packet flows](docs/architecture/obo-packet-flows.md) | Detailed endpoint-level delegation and impersonation swimlanes. |
 | [Product surface](docs/reference/product-surface.md) | Endpoint, claim, config, error, and non-goal inventory. |
 | [Production runbook](docs/operations/production-runbook.md) | Startup checks, alerting, rotation, incidents, rollback, and evidence handling. |
 | [Agentgateway integration](docs/operations/agentgateway-sts-integration.md) | Gateway-driven STS contract for MCP/resource-server deployments. |

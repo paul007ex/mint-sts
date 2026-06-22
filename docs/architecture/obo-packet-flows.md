@@ -1,0 +1,328 @@
+# OBO Packet Flows
+
+This document is the detailed architecture reference for issue #370. It expands
+the compact README and current-architecture diagrams into packet-level OAuth
+2.0 Token Exchange flows for delegation and impersonation.
+
+The examples use placeholder issuers, audiences, subjects, clients, and key IDs.
+Do not paste raw bearer tokens, subject tokens, actor assertions, client
+assertions, private keys, Authorization headers, DPoP proofs, raw JWTs, raw
+`jti`, or replay identifiers into this file.
+
+Color legend:
+
+| Color | Meaning |
+| --- | --- |
+| Blue | Browser/client-side acquisition of an upstream subject token. |
+| Yellow | Broad upstream issuer token and caller-supplied exchange credentials. |
+| Red | External issuer/JWKS verification dependency. |
+| Light blue | Mint STS validation and policy work. |
+| Green | Mint STS-issued scoped access token. |
+| Purple | Resource-server validation and protected request. |
+| Gray | Optional lifecycle calls such as introspection and revocation. |
+
+## Contents
+
+1. [Terminology](#terminology)
+2. [Token Swap At A Glance](#token-swap-at-a-glance)
+3. [Delegation Packet Flow](#delegation-packet-flow)
+4. [Delegation Claim Shape](#delegation-claim-shape)
+5. [Impersonation Packet Flow](#impersonation-packet-flow)
+6. [Impersonation Claim Shape](#impersonation-claim-shape)
+7. [DPoP Behavior](#dpop-behavior)
+8. [Resource Server Checks](#resource-server-checks)
+9. [Reject Paths](#reject-paths)
+
+## Terminology
+
+| Role | Mint STS example | Owns |
+| --- | --- | --- |
+| Resource Owner | Subject user | User authentication with the configured issuer. |
+| Authorization Server | Okta, Entra ID, or another configured issuer | `/authorize`, issuer `/token`, issuer JWKS, upstream subject token issuance. |
+| Relying Party | Gateway, actor, or trusted application | Calls Mint STS `POST /token`; may authenticate with private-key JWT. |
+| Security Token Service | Mint STS | RFC 8693 token exchange, signing, JWKS, replay, revocation, introspection, DPoP token-endpoint proof validation. |
+| Resource Server | API or MCP backend | Validates the scoped STS token and authorizes business operations. |
+
+## Token Swap At A Glance
+
+The core product operation is the token swap: a broad upstream subject token is
+validated and exchanged for a narrow Mint STS access token. The upstream token
+is an input credential. The green token is the artifact the resource server
+should accept.
+
+```mermaid
+flowchart LR
+    SubjectToken["Subject access token<br/>iss = configured issuer<br/>aud = api://obo<br/>scope = upstream app scopes"]
+    ActorContext["Actor/client context<br/>actor_token for delegation<br/>client_assertion for client auth"]
+    DPoP["Optional DPoP proof<br/>htm POST<br/>htu Mint STS /token<br/>fresh jti"]
+    STS["Mint STS<br/>RFC 8693 POST /token<br/>validate, downscope, sign"]
+    MintToken["Mint STS access token<br/>iss = Mint STS<br/>aud = downstream resource<br/>scope = narrowed<br/>sub preserved<br/>act.sub for delegation<br/>optional cnf.jkt"]
+    Resource["Resource Server<br/>accepts scoped STS token"]
+
+    SubjectToken --> STS
+    ActorContext --> STS
+    DPoP -. when present .-> STS
+    STS --> MintToken
+    MintToken --> Resource
+
+    classDef upstream fill:#fef3c7,stroke:#a16207,color:#111827
+    classDef mint fill:#dcfce7,stroke:#15803d,color:#052e16
+    classDef service fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
+    classDef resource fill:#f3e8ff,stroke:#7e22ce,color:#3b0764
+    class SubjectToken,ActorContext,DPoP upstream
+    class STS service
+    class MintToken mint
+    class Resource resource
+```
+
+## Delegation Packet Flow
+
+Delegation preserves the user as `sub` and records the actor in `act.sub`.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor RO as Resource Owner
+    participant Browser as Browser or client app
+    participant ASAuth as Authorization Server /authorize
+    participant ASToken as Authorization Server /token
+    participant ASJWKS as Authorization Server JWKS
+    participant RP as Relying Party / gateway actor
+    participant STS as Mint STS /token
+    participant STSJWKS as Mint STS /jwks
+    participant State as Replay and revocation state
+    participant RS as Resource Server API or MCP backend
+
+    rect rgb(239, 246, 255)
+    RO->>Browser: Start sign-in for protected operation
+    Browser->>ASAuth: GET /authorize with client_id, redirect_uri, audience, scope, PKCE
+    ASAuth-->>Browser: Authorization code bound to redirect_uri and code_challenge
+    Browser-->>RP: Authorization code delivered to redirect_uri
+    RP->>ASToken: POST /token with authorization_code and code_verifier
+    ASToken-->>RP: Subject access token for upstream audience
+    end
+    rect rgb(254, 243, 199)
+    RP->>STS: POST /token grant_type token-exchange
+    Note over RP,STS: subject_token, subject_token_type access_token, actor_token, actor_token_type jwt, audience or resource, scope
+    RP->>STS: Optional client_assertion for OAuth client authentication
+    RP->>STS: Optional DPoP proof for sender-constrained minted token
+    end
+    rect rgb(254, 226, 226)
+    STS->>ASJWKS: GET issuer JWKS when verifier cache requires refresh
+    ASJWKS-->>STS: Public issuer signing keys
+    end
+    rect rgb(224, 242, 254)
+    STS->>STS: Validate subject signature, issuer, audience, expiry, token type
+    STS->>STS: Validate actor assertion and subject-token binding when configured
+    STS->>STS: Apply target, scope, actor/client, and may_act policy
+    STS->>State: Record actor assertion replay key and optional client assertion replay key
+    State-->>STS: First use accepted or replay rejected
+    STS->>State: Record DPoP proof replay key when DPoP header is present
+    State-->>STS: First proof use accepted or replay rejected
+    end
+    rect rgb(220, 252, 231)
+    Note over STS,RP: Token swap complete: broad issuer token is not forwarded
+    STS-->>RP: STS access token with sub preserved, act.sub actor, aud target, scope narrowed
+    end
+    rect rgb(243, 232, 255)
+    RP->>STSJWKS: GET /jwks when caller or backend needs public STS keys
+    STSJWKS-->>RP: Public STS signing keys
+    RP->>RS: API or MCP request with scoped STS access token
+    RS->>STSJWKS: GET /jwks when local verifier cache requires refresh
+    STSJWKS-->>RS: Public STS signing keys
+    RS->>RS: Validate iss Mint STS, signature, aud, scope, sub, act.sub, exp
+    RS->>RS: If token is DPoP-bound, validate request proof and cnf.jkt match
+    RS-->>RP: Protected response
+    end
+    rect rgb(229, 231, 235)
+    RP->>STS: Optional POST /introspect with STS-issued token
+    STS->>State: Check bounded revocation fingerprint
+    STS-->>RP: active true or false plus non-secret metadata
+    RP->>STS: Optional POST /revoke for STS-issued token
+    STS->>State: Store bounded revocation fingerprint until token expiry
+    end
+```
+
+## Delegation Claim Shape
+
+Incoming subject-token claims are issuer-owned. Mint STS validates the subject
+token and does not forward the broad upstream token to the resource server.
+
+```json
+{
+  "iss": "https://issuer.example.com/oauth2/default",
+  "sub": "00u-example-user",
+  "aud": "api://obo",
+  "scp": ["openid", "profile", "email"],
+  "cid": "upstream-client",
+  "exp": 1893456000
+}
+```
+
+The delegation output is scoped for the downstream resource and includes
+`act.sub`.
+
+```json
+{
+  "iss": "https://sts.example.com",
+  "sub": "00u-example-user",
+  "aud": "api://chat-mcp",
+  "scope": "chat.read",
+  "act": {
+    "sub": "chat-mcp"
+  },
+  "client_id": "chat-mcp",
+  "exp": 1893456300
+}
+```
+
+If the request includes a valid DPoP header, the output is sender-constrained:
+
+```json
+{
+  "token_type": "DPoP",
+  "cnf": {
+    "jkt": "base64url-jwk-thumbprint"
+  }
+}
+```
+
+Without a `DPoP` header, the response is `token_type=Bearer` and the minted
+token omits `cnf`.
+
+## Impersonation Packet Flow
+
+Impersonation is an explicit policy path. The caller authenticates as an OAuth
+client with `client_assertion`, no `actor_token` is accepted, and the minted
+token omits `act`.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor RO as Resource Owner
+    participant Browser as Browser or client app
+    participant ASAuth as Authorization Server /authorize
+    participant ASToken as Authorization Server /token
+    participant ASJWKS as Authorization Server JWKS
+    participant Client as Relying Party / authenticated client
+    participant STS as Mint STS /token
+    participant State as Replay and revocation state
+    participant STSJWKS as Mint STS /jwks
+    participant RS as Resource Server API or MCP backend
+
+    rect rgb(239, 246, 255)
+    RO->>Browser: Start sign-in for operation that permits impersonation
+    Browser->>ASAuth: GET /authorize with client_id, redirect_uri, audience, scope, PKCE
+    ASAuth-->>Browser: Authorization code
+    Browser-->>Client: Authorization code delivered to redirect_uri
+    Client->>ASToken: POST /token with authorization_code and code_verifier
+    ASToken-->>Client: Subject access token
+    end
+    rect rgb(254, 243, 199)
+    Client->>STS: POST /token grant_type token-exchange
+    Note over Client,STS: subject_token, subject_token_type access_token, audience or resource, scope, client_assertion
+    Client->>STS: Optional DPoP proof for sender-constrained minted token
+    end
+    rect rgb(254, 226, 226)
+    STS->>ASJWKS: GET issuer JWKS when verifier cache requires refresh
+    ASJWKS-->>STS: Public issuer signing keys
+    end
+    rect rgb(224, 242, 254)
+    STS->>STS: Reject request if actor_token is present
+    STS->>STS: Validate subject signature, issuer, audience, expiry, token type
+    STS->>STS: Validate private-key JWT client_assertion
+    STS->>STS: Apply impersonation policy for client, target, and subject
+    STS->>STS: Apply common target, scope, signing, and replay gates
+    STS->>State: Record client assertion replay key
+    State-->>STS: First use accepted or replay rejected
+    STS->>State: Record DPoP proof replay key when DPoP header is present
+    State-->>STS: First proof use accepted or replay rejected
+    end
+    rect rgb(220, 252, 231)
+    Note over STS,Client: Token swap complete: scoped Mint STS token has no act claim
+    STS-->>Client: STS access token with sub selected by policy, aud target, scope narrowed, no act
+    end
+    rect rgb(243, 232, 255)
+    Client->>RS: API or MCP request with scoped STS access token
+    RS->>STSJWKS: GET /jwks when verifier cache requires refresh
+    STSJWKS-->>RS: Public STS signing keys
+    RS->>RS: Validate iss Mint STS, signature, aud, scope, sub, exp, and no act requirement
+    RS->>RS: If token is DPoP-bound, validate request proof and cnf.jkt match
+    RS-->>Client: Protected response
+    end
+```
+
+## Impersonation Claim Shape
+
+The subject token is still validated as an upstream issuer token:
+
+```json
+{
+  "iss": "https://issuer.example.com/oauth2/default",
+  "sub": "00u-example-user",
+  "aud": "api://obo",
+  "scp": ["openid", "profile", "email"],
+  "cid": "upstream-client"
+}
+```
+
+The impersonation output is scoped but does not contain `act`:
+
+```json
+{
+  "iss": "https://sts.example.com",
+  "sub": "00u-example-user",
+  "aud": "api://chat-mcp",
+  "scope": "chat.read",
+  "client_id": "chat-mcp"
+}
+```
+
+## DPoP Behavior
+
+DPoP is not a separate server mode. The token endpoint always accepts the
+supported RFC 9449 proof profile:
+
+| Request shape | Mint STS behavior |
+| --- | --- |
+| No `DPoP` header | Mint Bearer response; minted token omits `cnf`. |
+| One valid `DPoP` header | Mint DPoP response; minted token includes `cnf.jkt`. |
+| Duplicate `DPoP` headers | Reject with `invalid_dpop_proof`. |
+| Malformed proof | Reject with `invalid_dpop_proof`. |
+| Wrong `htm` or `htu` | Reject with `invalid_dpop_proof`. |
+| Replayed holder-key plus `jti` | Reject with `invalid_dpop_proof`. |
+
+Both delegation and impersonation can mint DPoP-bound access tokens. Resource
+servers that accept DPoP-bound tokens must validate the presented proof on the
+resource request and match its public-key thumbprint to the minted token's
+`cnf.jkt`.
+
+## Resource Server Checks
+
+Resource servers should reject broad upstream issuer tokens on paths that expect
+Mint STS tokens. For scoped Mint STS tokens, validate:
+
+1. `iss` is the configured Mint STS issuer.
+2. JWS signature verifies against Mint STS `/jwks`.
+3. `aud` matches the resource-server audience.
+4. `scope` authorizes the operation.
+5. `sub` is present and acceptable for the operation.
+6. Delegation paths require `act.sub`; impersonation paths require no `act`.
+7. `exp`, `nbf`, and `iat` are within accepted time bounds.
+8. DPoP-bound tokens require request-proof validation and `cnf.jkt` matching.
+9. Optional introspection returns `active=true` when online validation is used.
+
+## Reject Paths
+
+| Failure | Expected behavior |
+| --- | --- |
+| Missing `subject_token` | OAuth error; no access token issued. |
+| Wrong `subject_token_type` | OAuth error; no access token issued. |
+| Subject issuer, audience, signature, or expiry invalid | OAuth error; no access token issued. |
+| Delegation request missing `actor_token` | OAuth error; no access token issued. |
+| Impersonation request includes `actor_token` | OAuth error; no access token issued. |
+| Client assertion required but missing or invalid | `invalid_client`; no access token issued. |
+| Unknown target audience/resource | `invalid_target`; no access token issued. |
+| Scope not allowed by target policy | `invalid_scope`; no access token issued. |
+| Actor/client assertion replay | Fail closed; no access token issued. |
+| DPoP proof replay or mismatch | `invalid_dpop_proof`; no access token issued. |
