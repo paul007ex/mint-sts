@@ -79,6 +79,7 @@ docker run -d --rm \
   -e "STS_HTTP_ADDR=0.0.0.0:8888" \
   -e "OBO_STS_ISSUER=$base_url" \
   -e "ALLOW_INSECURE_HTTP_BIND=true" \
+  -e "STS_SECRETS_DIR=/run/secrets/sts" \
   -e "STS_REPLAY_DIR=/var/lib/mint-sts/replay" \
   -e "STS_REVOCATION_DIR=/var/lib/mint-sts/revoke" \
   -v "$MINT_STS_DOCKER_SECRET_DIR:/run/secrets/sts:ro" \

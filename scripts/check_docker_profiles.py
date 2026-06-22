@@ -8,6 +8,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 DOCKERFILE = REPO / "Dockerfile"
+DOCKER_REAL_OKTA_E2E = REPO / "scripts" / "docker_real_okta_e2e.sh"
 
 
 def fail(message: str) -> int:
@@ -18,6 +19,7 @@ def fail(message: str) -> int:
 def main() -> int:
     lines = DOCKERFILE.read_text(encoding="utf-8").splitlines()
     text = "\n".join(lines)
+    docker_real_okta_e2e = DOCKER_REAL_OKTA_E2E.read_text(encoding="utf-8")
 
     required = [
         "FROM builder-base AS builder",
@@ -62,6 +64,17 @@ def main() -> int:
 
     if "COPY --from=pqc-builder" not in text[runtime_pqc_index:default_runtime_index]:
         return fail("runtime-pqc must copy the PQC-built binary")
+
+    required_live_e2e_lines = [
+        '-e "STS_SECRETS_DIR=/run/secrets/sts"',
+        '-v "$MINT_STS_DOCKER_SECRET_DIR:/run/secrets/sts:ro"',
+        '-e "STS_REPLAY_DIR=/var/lib/mint-sts/replay"',
+        '-e "STS_REVOCATION_DIR=/var/lib/mint-sts/revoke"',
+        '-v "$state_dir:/var/lib/mint-sts:rw"',
+    ]
+    for needle in required_live_e2e_lines:
+        if needle not in docker_real_okta_e2e:
+            return fail(f"missing Docker live E2E runtime contract line: {needle}")
 
     print("docker_profile_check=pass default=classical explicit_pqc_target=runtime-pqc")
     return 0

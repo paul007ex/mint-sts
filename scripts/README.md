@@ -148,12 +148,14 @@ export MINT_STS_DOCKER_PORT=19082
 
 The env file should contain the same runtime configuration used by
 `mint-sts-cli serve`, with file paths pointing at the mounted container path
-`/run/secrets/sts/...`. The wrapper overrides only:
+`/run/secrets/sts/...`. The wrapper owns the container-only bind and state paths
+and overrides:
 
 ```bash
 STS_HTTP_ADDR=0.0.0.0:8888
 OBO_STS_ISSUER=http://127.0.0.1:$MINT_STS_DOCKER_PORT
 ALLOW_INSECURE_HTTP_BIND=true
+STS_SECRETS_DIR=/run/secrets/sts
 STS_REPLAY_DIR=/var/lib/mint-sts/replay
 STS_REVOCATION_DIR=/var/lib/mint-sts/revoke
 ```
