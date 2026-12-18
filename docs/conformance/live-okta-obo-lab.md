@@ -49,7 +49,7 @@ Minimum tenant and runtime mapping:
 
 | Okta / deployment input | Mint STS setting or evidence field | Requirement |
 | --- | --- | --- |
-| Okta custom Authorization Server issuer | `IDP_ISSUER` or `OKTA_ISSUER` | Must exactly match the subject token `iss`, for example `https://trial-5395738.okta.com/oauth2/aus13u46is3QfakEx698`. |
+| Okta custom Authorization Server issuer | `IDP_ISSUER` or `OKTA_ISSUER` | Must exactly match the subject token `iss`, for example `https://dev-example.okta.com/oauth2/ausXXXXXXXXXXXXXXXXX`. |
 | Okta issuer JWKS | `IDP_JWKS_URI` or `IDP_JWKS_FILE` | Must contain the public signing key for the subject token `kid`; Mint STS loads this trust material at bootstrap. |
 | Gateway/OBO resource audience | `EXPECTED_SUBJECT_AUD` | Must match the subject token `aud`; this lab uses `api://obo`. |
 | Upstream scopes | subject token `scope` / `scp` | Must include the app/OBO scopes needed by the gateway path, usually `openid profile email` plus the configured API scope. |
@@ -168,7 +168,7 @@ Concrete locations from the June 22, 2026 proof:
 
 | Component | Location |
 | --- | --- |
-| Okta issuer | `https://trial-5395738.okta.com/oauth2/aus13u46is3QfakEx698` |
+| Okta issuer | `https://dev-example.okta.com/oauth2/ausXXXXXXXXXXXXXXXXX` |
 | Okta transport | HTTPS on port `443` |
 | Python SDK | Installed wheel imported from `site-packages` |
 | Mint STS | `http://127.0.0.1:8888` |
@@ -183,7 +183,7 @@ Runtime and policy values that must line up for this diagram:
 
 | Runtime or policy field | Example value or source | Why it matters |
 | --- | --- | --- |
-| `OKTA_ISSUER` / `IDP_ISSUER` | `https://trial-5395738.okta.com/oauth2/aus13u46is3QfakEx698` | Must equal the subject token `iss`. |
+| `OKTA_ISSUER` / `IDP_ISSUER` | `https://dev-example.okta.com/oauth2/ausXXXXXXXXXXXXXXXXX` | Must equal the subject token `iss`. |
 | `EXPECTED_SUBJECT_AUD` | `api://obo` | Must equal the upstream subject-token audience trusted for OBO. |
 | `IDP_JWKS_URI` or `IDP_JWKS_FILE` | Okta issuer JWKS | Must contain the subject-token signing `kid`. |
 | `ACTOR_IDS` / `GATEWAY_ACTOR_ID` | `chat-mcp` | Actor assertion identity accepted for delegation. |
@@ -327,7 +327,7 @@ The subject token must be fresh and must match the Mint STS runtime trust
 configuration:
 
 ```bash
-export OKTA_ISSUER="https://trial-5395738.okta.com/oauth2/default"
+export OKTA_ISSUER="https://dev-example.okta.com/oauth2/default"
 export EXPECTED_SUBJECT_AUD="api://obo"
 export MINT_STS_LIVE_SUBJECT_TOKEN_FILE="$PWD/.secrets/okta-subject.jwt"
 ```
@@ -629,7 +629,7 @@ Okta subject token. Public or managed deployment evidence should use the public
 
 ```text
 repo_commit=<git sha>
-issuer=https://trial-5395738.okta.com/oauth2/default
+issuer=https://dev-example.okta.com/oauth2/default
 token_endpoint=http://127.0.0.1:8888/token
 subject_token_sha256_prefix=<redacted hash prefix>
 bearer_exchange_status=200

@@ -71,8 +71,8 @@ Create `.secrets/sts-docker.env` for the container. File paths must use the
 container mount path:
 
 ```bash
-IDP_ISSUER=https://trial-5395738.okta.com/oauth2/aus13u46is3QfakEx698
-IDP_JWKS_URI=https://trial-5395738.okta.com/oauth2/aus13u46is3QfakEx698/v1/keys
+IDP_ISSUER=https://dev-example.okta.com/oauth2/ausXXXXXXXXXXXXXXXXX
+IDP_JWKS_URI=https://dev-example.okta.com/oauth2/ausXXXXXXXXXXXXXXXXX/v1/keys
 EXPECTED_SUBJECT_AUD=api://obo
 
 STS_SECRETS_DIR=/run/secrets/sts

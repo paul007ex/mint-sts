@@ -104,7 +104,7 @@ not forward the broad subject token to the resource server:
 
 ```json
 {
-  "iss": "https://trial-5395738.okta.com/oauth2/example",
+  "iss": "https://dev-example.okta.com/oauth2/example",
   "sub": "00u-example-user",
   "aud": "api://obo",
   "scp": ["openid", "profile", "email"],
