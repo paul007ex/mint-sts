@@ -32,7 +32,9 @@ pub(crate) fn require_value(
 }
 
 pub(crate) fn require_gateway_issuer(source: &ConfigSource) -> Result<String, ConfigError> {
+    // Preserve the STS's existing published issuer. External issuers are exact identifiers.
     require_issuer_var(source, "OBO_STS_ISSUER", "set OBO_STS_ISSUER to the public STS issuer")
+        .map(|issuer| issuer.trim_end_matches('/').to_owned())
 }
 
 fn require_issuer_var(
@@ -146,7 +148,7 @@ pub(crate) fn validate_issuer(value: &str, key: &str) -> Result<String, ConfigEr
             "issuer must use https, except http is allowed for loopback local development",
         ));
     }
-    Ok(trimmed.trim_end_matches('/').to_string())
+    Ok(trimmed.to_owned())
 }
 
 pub(crate) fn parse_actor_ids(source: &ConfigSource) -> Result<BTreeSet<String>, ConfigError> {

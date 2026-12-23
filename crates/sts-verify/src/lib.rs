@@ -62,7 +62,7 @@ pub fn validate_issuer(value: &str) -> Result<String, VerifyError> {
             "issuer must use https, except http is allowed for loopback local development",
         ));
     }
-    Ok(trimmed.trim_end_matches('/').to_string())
+    Ok(trimmed.to_owned())
 }
 
 /// Validate a JWKS URL without making network calls.
@@ -135,6 +135,7 @@ pub async fn discover_document(
     issuer: &str,
 ) -> Result<DiscoveryDocument, VerifyError> {
     let issuer = validate_issuer(issuer)?;
+    // OIDC Discovery §§4.1, 4.3: trim only for the request URL, never for issuer comparison.
     let discovery_url =
         format!("{}/.well-known/openid-configuration", issuer.trim_end_matches('/'));
     let response = http
@@ -148,13 +149,29 @@ pub async fn discover_document(
             format!("OIDC discovery returned HTTP {}", response.status()),
         ));
     }
-    response.json::<DiscoveryDocument>().await.map_err(|e| {
+    let discovery = response.json::<DiscoveryDocument>().await.map_err(|e| {
         VerifyError::new(VerifyErrorKind::DiscoveryFailed, format!("invalid discovery JSON: {e}"))
-    })
+    })?;
+    if discovery.issuer != issuer {
+        return Err(VerifyError::new(
+            VerifyErrorKind::DiscoveryFailed,
+            "OIDC discovery issuer did not match configured issuer",
+        ));
+    }
+    Ok(discovery)
 }
 
 /// Fetch a JWKS document from a validated HTTPS URL.
 pub async fn fetch_jwks(http: &Client, jwks_url: &str) -> Result<JwksDocument, VerifyError> {
+    decode_jwks(fetch_jwks_value(http, jwks_url).await?)
+}
+
+fn decode_jwks(value: serde_json::Value) -> Result<JwksDocument, VerifyError> {
+    serde_json::from_value(value)
+        .map_err(|_| VerifyError::new(VerifyErrorKind::FetchFailed, "invalid JWKS document"))
+}
+
+async fn fetch_jwks_value(http: &Client, jwks_url: &str) -> Result<serde_json::Value, VerifyError> {
     let jwks_url = validate_jwks_url(jwks_url)?;
     let response = http
         .get(&jwks_url)
@@ -167,9 +184,13 @@ pub async fn fetch_jwks(http: &Client, jwks_url: &str) -> Result<JwksDocument, V
             format!("JWKS fetch returned HTTP {}", response.status()),
         ));
     }
-    response.json::<JwksDocument>().await.map_err(|e| {
+    let value = response.json::<serde_json::Value>().await.map_err(|e| {
         VerifyError::new(VerifyErrorKind::FetchFailed, format!("invalid JWKS JSON: {e}"))
-    })
+    })?;
+    if !value["keys"].is_array() {
+        return Err(VerifyError::new(VerifyErrorKind::FetchFailed, "missing JWKS keys array"));
+    }
+    Ok(value)
 }
 
 /// Resolve the IdP JWKS with an optional explicit JWKS URI.
@@ -180,18 +201,20 @@ pub async fn resolve_idp_jwks(
     issuer: &str,
     explicit_jwks_uri: Option<&str>,
 ) -> Result<JwksDocument, VerifyError> {
+    decode_jwks(resolve_idp_jwks_value(issuer, explicit_jwks_uri).await?)
+}
+
+/// Preserve key metadata for bootstrap policy checks before decoding individual signing keys.
+pub async fn resolve_idp_jwks_value(
+    issuer: &str,
+    explicit_jwks_uri: Option<&str>,
+) -> Result<serde_json::Value, VerifyError> {
     let http = Client::new();
     if let Some(jwks_uri) = explicit_jwks_uri.map(str::trim).filter(|value| !value.is_empty()) {
-        return fetch_jwks(&http, jwks_uri).await;
+        return fetch_jwks_value(&http, jwks_uri).await;
     }
     let discovery = discover_document(&http, issuer).await?;
-    if discovery.issuer.trim_end_matches('/') != validate_issuer(issuer)? {
-        return Err(VerifyError::new(
-            VerifyErrorKind::DiscoveryFailed,
-            "OIDC discovery issuer did not match configured issuer",
-        ));
-    }
-    fetch_jwks(&http, &discovery.jwks_uri).await
+    fetch_jwks_value(&http, &discovery.jwks_uri).await
 }
 
 /// Verify an inbound subject token against a JWKS document and expected audience.

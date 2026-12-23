@@ -64,6 +64,21 @@ fn missing_issuer_is_rejected() {
 }
 
 #[test]
+fn external_issuers_keep_their_trailing_slash() -> TestResult {
+    let issuer = "https://issuer.example/auth/v1/";
+    for (key, omitted) in [("IDP_ISSUER", &[][..]), ("OKTA_ISSUER", &["IDP_ISSUER"][..])] {
+        let source = runtime_config_source(
+            &[(key, issuer), ("OBO_STS_ISSUER", "https://sts.example/")],
+            omitted,
+        );
+        let config = RuntimeConfig::from_source(&source)?;
+        assert_eq!(config.idp_issuer, issuer);
+        assert_eq!(config.our_issuer, "https://sts.example");
+    }
+    Ok(())
+}
+
+#[test]
 fn target_policy_defaults_to_empty() -> TestResult {
     let source = ConfigSource::from_pairs([
         ("IDP_ISSUER", "https://issuer.example"),
@@ -160,7 +175,8 @@ fn trusted_actor_issuer_policy_parses_explicit_gateway_profile() -> TestResult {
         r#"{"https://agentgateway.example.com/actors/":{"allowed_actor_subjects":["chat-mcp"],"allowed_kids":["agentgateway-key-1"],"require_subject_binding":true}}"#,
     )]);
     let issuers = parse_trusted_actor_issuers(&source)?;
-    let issuer = issuers.get("https://agentgateway.example.com/actors").ok_or("issuer missing")?;
+    assert!(!issuers.contains_key("https://agentgateway.example.com/actors"));
+    let issuer = issuers.get("https://agentgateway.example.com/actors/").ok_or("issuer missing")?;
     assert!(issuer.allowed_actor_subjects.contains("chat-mcp"));
     assert!(issuer.allowed_kids.contains("agentgateway-key-1"));
     assert!(issuer.require_subject_binding);

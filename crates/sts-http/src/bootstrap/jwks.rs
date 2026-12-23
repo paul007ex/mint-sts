@@ -22,12 +22,12 @@ pub(super) fn published_jwks(
 pub(super) async fn load_subject_jwks(
     config: &RuntimeConfig,
 ) -> Result<JwksDocument, BootstrapError> {
-    if let Some(file) = &config.idp_jwks_file {
-        return load_public_jwks_file(file, "IdP JWKS", config.allow_insecure_jwks, None);
-    }
-    resolve_idp_jwks(&config.idp_issuer, config.idp_jwks_uri.as_deref())
-        .await
-        .map_err(BootstrapError::from)
+    let value = if let Some(file) = &config.idp_jwks_file {
+        read_jwks_value(file, "IdP JWKS", config.allow_insecure_jwks, None)?
+    } else {
+        resolve_idp_jwks_value(&config.idp_issuer, config.idp_jwks_uri.as_deref()).await?
+    };
+    normalize_public_jwks_value(value, "IdP JWKS", Some(&config.subject_token_signing_algs))
 }
 
 pub fn load_public_jwks_file(
@@ -36,6 +36,16 @@ pub fn load_public_jwks_file(
     allow_insecure_writable: bool,
     expected_sha256: Option<&str>,
 ) -> Result<JwksDocument, BootstrapError> {
+    let value = read_jwks_value(path, label, allow_insecure_writable, expected_sha256)?;
+    normalize_public_jwks_value(value, label, None)
+}
+
+fn read_jwks_value(
+    path: &Path,
+    label: &str,
+    allow_insecure_writable: bool,
+    expected_sha256: Option<&str>,
+) -> Result<serde_json::Value, BootstrapError> {
     let raw = read_checked_file(path, label, allow_insecure_writable)?;
     // #156: enforce the configured integrity pin. Previously ACTOR_JWKS_SHA256 /
     // CLIENT_JWKS_SHA256 were parsed and stored but NEVER compared — a fail-open
@@ -57,17 +67,26 @@ pub fn load_public_jwks_file(
             });
         }
     }
-    let value: serde_json::Value =
-        serde_json::from_str(&raw).map_err(|err| BootstrapError::InvalidJwks {
-            label: label.to_string(),
-            message: format!("file is not valid JSON: {err}"),
-        })?;
-    normalize_public_jwks_value(value, label)
+    serde_json::from_str(&raw).map_err(|err| BootstrapError::InvalidJwks {
+        label: label.to_string(),
+        message: format!("file is not valid JSON: {err}"),
+    })
+}
+
+// Providers can publish encryption keys and other signing profiles alongside usable keys.
+// Filter before decoding so an unrelated key need not fit our signing-key schema.
+fn subject_key_candidate(key: &serde_json::Value, allowed: &[String]) -> bool {
+    key.get("use").is_none_or(|usage| usage == "sig")
+        && key.get("alg").is_none_or(|alg| allowed.iter().any(|candidate| alg == candidate))
+        && key.get("key_ops").is_none_or(
+            |ops| matches!(ops.as_array().map(Vec::as_slice), Some([op]) if op == "verify"),
+        )
 }
 
 fn normalize_public_jwks_value(
     value: serde_json::Value,
     label: &str,
+    subject_algs: Option<&[String]>,
 ) -> Result<JwksDocument, BootstrapError> {
     let keys = match value {
         serde_json::Value::Object(mut object) => match object.remove("keys") {
@@ -87,13 +106,7 @@ fn normalize_public_jwks_value(
             });
         }
     };
-    if keys.is_empty() {
-        return Err(BootstrapError::InvalidJwks {
-            label: label.to_string(),
-            message: "no public keys found".to_string(),
-        });
-    }
-
+    let mut subject_kids = BTreeSet::new();
     let mut public_keys = Vec::with_capacity(keys.len());
     for key in keys {
         let Some(object) = key.as_object() else {
@@ -116,11 +129,27 @@ fn normalize_public_jwks_value(
                 ),
             });
         }
+        // Reject private material even on keys we will never select.
+        if subject_algs.is_some_and(|allowed| !subject_key_candidate(&key, allowed)) {
+            continue;
+        }
         let jwk: PublicJwk =
             serde_json::from_value(key).map_err(|err| BootstrapError::InvalidJwks {
                 label: label.to_string(),
                 message: format!("invalid public JWK: {err}"),
             })?;
+        if let Some(allowed) = subject_algs {
+            // PublicJwk defaults a missing alg to RS256. It must still be allowed.
+            if !allowed.contains(&jwk.alg) {
+                continue;
+            }
+            if jwk.kid.trim().is_empty() || !subject_kids.insert(jwk.kid.clone()) {
+                return Err(BootstrapError::InvalidJwks {
+                    label: label.to_owned(),
+                    message: "empty or duplicate signing key ID".into(),
+                });
+            }
+        }
         validate_public_jwk(&jwk).map_err(BootstrapError::from)?;
         if jwk.kty == "RSA" {
             let bits = rsa_public_key_bits_from_jwk(&jwk).map_err(BootstrapError::from)?;
@@ -132,6 +161,12 @@ fn normalize_public_jwks_value(
             }
         }
         public_keys.push(jwk);
+    }
+    if public_keys.is_empty() {
+        return Err(BootstrapError::InvalidJwks {
+            label: label.to_owned(),
+            message: "no eligible public signing keys found".into(),
+        });
     }
     Ok(JwksDocument::new(public_keys))
 }
