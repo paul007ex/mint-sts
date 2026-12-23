@@ -239,6 +239,96 @@ async fn bootstrap_builds_complete_state_from_safe_files() -> TestResult {
     Ok(())
 }
 
+#[tokio::test]
+async fn mixed_idp_jwks_preserves_only_the_permitted_signer() -> TestResult {
+    let dir = temp_bootstrap_dir("mixed-issuer")?;
+    let source = bootstrap_source(&dir)?;
+    let allowed = signer(11, "subject")?;
+    let other_pem = private_key_pem(12)?;
+    let other = RsaJoseSigner::from_pkcs1_pem(&other_pem, "other")?;
+    let mut keys = other.public_jwks();
+    keys.keys[0].alg = "RS384".into();
+    keys.keys.extend(allowed.public_jwks().keys);
+    let path = dir.join("idp-jwks.json");
+    write_file(&path, &serde_json::to_string(&keys)?)?;
+    let state = build_state_from_source(&source).await?;
+    assert_eq!(state.subject_jwks, allowed.public_jwks());
+    let verify = |token: &str| {
+        verify_subject_token(
+            token,
+            &state.subject_jwks,
+            &state.config.idp_issuer,
+            &["api://obo".to_string()],
+            &state.config.subject_token_signing_algs,
+            30,
+        )
+    };
+    let now = unix_now();
+    let claims = verify(&signed_subject_token(&allowed, now)?)?;
+    let mut header = Header::new(Algorithm::RS384);
+    header.kid = Some("other".into());
+    let token = encode(&header, &claims, &EncodingKey::from_rsa_pem(other_pem.as_bytes())?)?;
+    assert!(verify(&token).is_err());
+    // The actor/client file loader must still reject unsupported signing keys.
+    assert!(load_public_jwks_file(&path, "actor JWKS", false, None).is_err());
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn mixed_idp_jwks_reselects_verification_keys_on_reload() -> TestResult {
+    let dir = temp_bootstrap_dir("reload-issuer")?;
+    let source = bootstrap_source(&dir)?;
+    let path = dir.join("idp-jwks.json");
+    let old = signer(11, "old")?;
+    let new = signer(12, "new")?;
+    let mut retired = serde_json::to_value(&old.public_jwks().keys[0])?;
+    let mut active = serde_json::to_value(&new.public_jwks().keys[0])?;
+    active["key_ops"] = serde_json::json!(["verify"]);
+    let encryption = serde_json::json!({"use": "enc", "kty": "RSA", "alg": "RS256"});
+    let write_keys = |old_key: &Value| {
+        let doc = serde_json::json!({"keys": [encryption, old_key, active]});
+        write_file(&path, &doc.to_string())
+    };
+    write_keys(&retired)?;
+    let overlap = build_state_from_source(&source).await?;
+    assert_eq!(overlap.subject_jwks.keys.len(), 2);
+    retired["key_ops"] = serde_json::json!(["sign"]);
+    write_keys(&retired)?;
+    let reloaded = build_state_from_source(&source).await?;
+    assert_eq!(reloaded.subject_jwks, new.public_jwks());
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn mixed_idp_jwks_rejects_ambiguous_empty_and_invalid_sets() -> TestResult {
+    let dir = temp_bootstrap_dir("invalid-issuer")?;
+    let config = RuntimeConfig::from_source(&bootstrap_source(&dir)?)?;
+    let path = dir.join("idp-jwks.json");
+    let key = serde_json::to_value(&signer(11, "subject")?.public_jwks().keys[0])?;
+    let mut other = key.clone();
+    other["alg"] = "RS384".into();
+    other["kid"] = "other".into();
+    let mut private = other.clone();
+    private["d"] = "must-be-rejected".into();
+    let mut blank = key.clone();
+    blank["kid"] = " ".into();
+    let invalid = serde_json::json!({"kid": "broken", "kty": "RSA", "alg": "RS256"});
+    for keys in [
+        vec![other],
+        vec![key.clone(), blank],
+        vec![key.clone(), key.clone()],
+        vec![key.clone(), private],
+        vec![key, invalid],
+    ] {
+        write_file(&path, &serde_json::json!({"keys": keys}).to_string())?;
+        assert!(build_state_from_config(config.clone()).await.is_err());
+    }
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
 #[cfg(not(feature = "redis-state"))]
 #[tokio::test]
 async fn bootstrap_rejects_redis_backend_when_feature_is_absent() -> TestResult {
@@ -1083,8 +1173,7 @@ async fn post_token_form(state: HttpState, body: String) -> TestResult<Response>
                 .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
                 .body(Body::from(body))?,
         )
-        .await
-        .map_err(|e| std::io::Error::other(e.to_string()))?;
+        .await?;
     Ok(response)
 }
 
@@ -1102,8 +1191,7 @@ async fn post_token_form_with_dpop(
                 .header(HeaderName::from_static("dpop"), proof)
                 .body(Body::from(body))?,
         )
-        .await
-        .map_err(|e| std::io::Error::other(e.to_string()))?;
+        .await?;
     Ok(response)
 }
 
@@ -1117,8 +1205,7 @@ async fn metadata_route_advertises_the_public_contract() -> TestResult {
                 .uri("/.well-known/oauth-authorization-server")
                 .body(Body::empty())?,
         )
-        .await
-        .map_err(|e| std::io::Error::other(e.to_string()))?;
+        .await?;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         response.headers().get(CACHE_CONTROL).and_then(|v| v.to_str().ok()),
@@ -1141,8 +1228,7 @@ async fn jwks_route_publishes_the_sts_public_key() -> TestResult {
     let (state, _, _, _) = test_state()?;
     let response = router(state)
         .oneshot(Request::builder().method(Method::GET).uri("/jwks").body(Body::empty())?)
-        .await
-        .map_err(|e| std::io::Error::other(e.to_string()))?;
+        .await?;
     assert_eq!(response.status(), StatusCode::OK);
     let body = read_json(response).await?;
     assert_eq!(body["keys"][0]["kid"], "sts-kid");

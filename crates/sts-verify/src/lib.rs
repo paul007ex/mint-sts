@@ -163,6 +163,15 @@ pub async fn discover_document(
 
 /// Fetch a JWKS document from a validated HTTPS URL.
 pub async fn fetch_jwks(http: &Client, jwks_url: &str) -> Result<JwksDocument, VerifyError> {
+    decode_jwks(fetch_jwks_value(http, jwks_url).await?)
+}
+
+fn decode_jwks(value: serde_json::Value) -> Result<JwksDocument, VerifyError> {
+    serde_json::from_value(value)
+        .map_err(|_| VerifyError::new(VerifyErrorKind::FetchFailed, "invalid JWKS document"))
+}
+
+async fn fetch_jwks_value(http: &Client, jwks_url: &str) -> Result<serde_json::Value, VerifyError> {
     let jwks_url = validate_jwks_url(jwks_url)?;
     let response = http
         .get(&jwks_url)
@@ -175,9 +184,13 @@ pub async fn fetch_jwks(http: &Client, jwks_url: &str) -> Result<JwksDocument, V
             format!("JWKS fetch returned HTTP {}", response.status()),
         ));
     }
-    response.json::<JwksDocument>().await.map_err(|e| {
+    let value = response.json::<serde_json::Value>().await.map_err(|e| {
         VerifyError::new(VerifyErrorKind::FetchFailed, format!("invalid JWKS JSON: {e}"))
-    })
+    })?;
+    if !value["keys"].is_array() {
+        return Err(VerifyError::new(VerifyErrorKind::FetchFailed, "missing JWKS keys array"));
+    }
+    Ok(value)
 }
 
 /// Resolve the IdP JWKS with an optional explicit JWKS URI.
@@ -188,12 +201,20 @@ pub async fn resolve_idp_jwks(
     issuer: &str,
     explicit_jwks_uri: Option<&str>,
 ) -> Result<JwksDocument, VerifyError> {
+    decode_jwks(resolve_idp_jwks_value(issuer, explicit_jwks_uri).await?)
+}
+
+/// Preserve key metadata for bootstrap policy checks before decoding individual signing keys.
+pub async fn resolve_idp_jwks_value(
+    issuer: &str,
+    explicit_jwks_uri: Option<&str>,
+) -> Result<serde_json::Value, VerifyError> {
     let http = Client::new();
     if let Some(jwks_uri) = explicit_jwks_uri.map(str::trim).filter(|value| !value.is_empty()) {
-        return fetch_jwks(&http, jwks_uri).await;
+        return fetch_jwks_value(&http, jwks_uri).await;
     }
     let discovery = discover_document(&http, issuer).await?;
-    fetch_jwks(&http, &discovery.jwks_uri).await
+    fetch_jwks_value(&http, &discovery.jwks_uri).await
 }
 
 /// Verify an inbound subject token against a JWKS document and expected audience.
