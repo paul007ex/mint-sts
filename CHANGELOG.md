@@ -8,6 +8,11 @@ public surface may still change.
 
 ### Security / conformance
 
+- Preserve the external issuer's trailing slash during discovery and subject
+  verification. Configure `IDP_ISSUER` exactly as the provider publishes it (#413).
+- Load eligible IdP signing keys from a mixed JWKS at startup and reload (#420).
+  Keep the subject algorithm allowlist and the separate actor and client checks.
+
 - **`/revoke` now verifies the token belongs to the authenticated client (#57).**
   RFC 7009 §2.1: the AS "verifies whether the token was issued to the client making
   the revocation request." Previously any authenticated client could revoke another

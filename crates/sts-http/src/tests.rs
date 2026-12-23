@@ -301,6 +301,31 @@ async fn mixed_idp_jwks_reselects_verification_keys_on_reload() -> TestResult {
     Ok(())
 }
 
+#[cfg(feature = "pqc-openssl-unstable")]
+#[tokio::test]
+async fn mixed_idp_jwks_selects_the_configured_ml_dsa_algorithm() -> TestResult {
+    use sts_jose::{MlDsaAlgorithm, MlDsaJoseSigner};
+
+    let dir = temp_bootstrap_dir("mixed-pqc")?;
+    let mut config = RuntimeConfig::from_source(&bootstrap_source(&dir)?)?;
+    let mut keys = signer(11, "rsa")?.public_jwks();
+    let signers = [
+        MlDsaJoseSigner::from_seed_for_tests(MlDsaAlgorithm::MlDsa44, [44; 32], "pq44")?,
+        MlDsaJoseSigner::from_seed_for_tests(MlDsaAlgorithm::MlDsa65, [65; 32], "pq65")?,
+    ];
+    for signer in &signers {
+        keys.keys.extend(signer.public_jwks().keys);
+    }
+    write_file(&dir.join("idp-jwks.json"), &serde_json::to_string(&keys)?)?;
+    for signer in signers {
+        config.subject_token_signing_algs = vec![signer.alg().into()];
+        let state = build_state_from_config(config.clone()).await?;
+        assert_eq!(state.subject_jwks, signer.public_jwks());
+    }
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn mixed_idp_jwks_rejects_ambiguous_empty_and_invalid_sets() -> TestResult {
     let dir = temp_bootstrap_dir("invalid-issuer")?;
