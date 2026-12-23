@@ -11,8 +11,8 @@ use sts_core::MintedClaims;
 use crate::{
     BackendSelection, ExternalMlDsaSignerProvider, JoseError, JoseErrorKind, JoseSigner,
     JwksDocument, MlDsaAlgorithm, PublicJwk, akp_jwk_thumbprint, akp_public_key_from_jwk,
-    decode_compact_jws_header, decode_jwk_octets, resolve_backend, selected_pqc_algorithm,
-    validate_public_jwk, verify_claims_against_jwks,
+    decode_compact_jws_header, decode_jwk_octets, selected_pqc_algorithm, validate_public_jwk,
+    verify_claims_against_jwks,
 };
 
 #[derive(Debug, Deserialize)]
@@ -117,7 +117,6 @@ impl MlDsaJoseSigner {
         private_jwk_json: impl AsRef<str>,
         fallback_kid: impl Into<String>,
     ) -> Result<Self, JoseError> {
-        resolve_backend(selection)?;
         let selected_algorithm = selected_pqc_algorithm(selection)?;
         let jwk: PrivateAkpJwk = serde_json::from_str(private_jwk_json.as_ref()).map_err(|e| {
             JoseError::new(JoseErrorKind::InvalidKey, format!("invalid AKP private JWK JSON: {e}"))
@@ -193,6 +192,7 @@ impl MlDsaJoseSigner {
         seed: [u8; 32],
         kid: impl Into<String>,
     ) -> Result<Self, JoseError> {
+        MlDsaAlgorithm::for_local_signing(algorithm.jose_alg())?;
         let key_pair = openssl_private_key_from_seed(algorithm, &seed)?;
         let public = URL_SAFE_NO_PAD.encode(openssl_raw_public_key(&key_pair)?);
         let kid = kid.into();
@@ -217,6 +217,7 @@ impl MlDsaJoseSigner {
         algorithm: MlDsaAlgorithm,
         kid: Option<&str>,
     ) -> Result<GeneratedMlDsaKey, JoseError> {
+        MlDsaAlgorithm::for_local_signing(algorithm.jose_alg())?;
         let rng = SystemRandom::new();
         let mut seed = [0_u8; 32];
         rng.fill(&mut seed).map_err(|e| {
@@ -321,7 +322,7 @@ impl ExternalMlDsaJoseSigner {
             ));
         }
         validate_public_jwk(&public_jwk)?;
-        let algorithm = provider.algorithm();
+        let algorithm = MlDsaAlgorithm::for_local_signing(provider.algorithm().jose_alg())?;
         if public_jwk.kty != "AKP" || public_jwk.alg != algorithm.jose_alg() {
             return Err(JoseError::new(
                 JoseErrorKind::UnsupportedAlgorithm,
@@ -398,7 +399,6 @@ impl FixtureExternalMlDsaProvider {
         selection: &BackendSelection,
         private_jwk_json: impl AsRef<str>,
     ) -> Result<(Self, PublicJwk), JoseError> {
-        resolve_backend(selection)?;
         let selected_algorithm = selected_pqc_algorithm(selection)?;
         let signer =
             MlDsaJoseSigner::from_private_jwk_for_backend(selection, private_jwk_json, "")?;

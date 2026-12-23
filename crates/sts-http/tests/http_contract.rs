@@ -898,7 +898,7 @@ async fn contract_pqc_preferred_without_fallback_rejects_rs256_without_consuming
     let (mut state, subject_signer, actor_signer, _) = test_state()?;
     state.config.pqc_preferred = true;
     state.config.allow_non_pqc = false;
-    set_chat_target_signing_policy(&mut state, &["ML-DSA-65", "RS256"], false)?;
+    set_chat_target_signing_policy(&mut state, &["ML-DSA-87", "RS256"], false)?;
     let now = unix_now();
     let subject_token = signed_subject_token(&subject_signer, now)?;
     let actor_token = signed_assertion(&actor_signer, now, "actor-pqc-fail-closed")?;
@@ -912,41 +912,27 @@ async fn contract_pqc_preferred_without_fallback_rejects_rs256_without_consuming
         rejected_body["error_description"].as_str().unwrap_or("").contains("fallback is disabled")
     );
 
-    let mut fallback_state = state;
-    fallback_state.config.allow_non_pqc = true;
-    let accepted = post_token_form(fallback_state, body).await?;
+    state.config.pqc_preferred = false;
+    state.config.allow_non_pqc = true;
+    let accepted = post_token_form(state, body).await?;
     assert_eq!(accepted.status(), StatusCode::OK);
     Ok(())
 }
 
 #[tokio::test]
-async fn contract_pqc_preferred_explicit_fallback_mints_rs256_with_safe_evidence() -> TestResult {
+async fn contract_pqc_preferred_refuses_rs256_even_with_allow_non_pqc() -> TestResult {
     let (mut state, subject_signer, actor_signer, _) = test_state()?;
-    state.config.enable_metrics = true;
     state.config.pqc_preferred = true;
     state.config.allow_non_pqc = true;
-    set_chat_target_signing_policy(&mut state, &["ML-DSA-65", "RS256"], false)?;
+    set_chat_target_signing_policy(&mut state, &["ML-DSA-87", "RS256"], false)?;
     let now = unix_now();
     let subject_token = signed_subject_token(&subject_signer, now)?;
-    let actor_token = signed_assertion(&actor_signer, now, "actor-pqc-explicit-fallback")?;
-
-    let response =
-        post_token_form(state.clone(), delegation_form(&subject_token, &actor_token)?).await?;
-    assert_eq!(response.status(), StatusCode::OK);
+    let actor_token = signed_assertion(&actor_signer, now, "actor-pqc-no-downgrade")?;
+    let response = post_token_form(state, delegation_form(&subject_token, &actor_token)?).await?;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = read_json(response).await?;
-    assert_eq!(body["signing_alg_selected"], "RS256");
-    assert_eq!(body["pqc_fallback"], true);
-    assert_eq!(body["pqc_fallback_reason"], "pqc_signer_not_selected");
-    let token = body["access_token"].as_str().into_test_result("access token")?;
-    assert_eq!(jwt_segment(token, 0)?["alg"], "RS256");
-
-    let metrics = get_path(state, "/metrics").await?;
-    assert_eq!(metrics.status(), StatusCode::OK);
-    let metrics_body = metrics.into_body().collect().await.into_test_result("body")?.to_bytes();
-    let metrics_body = std::str::from_utf8(&metrics_body).into_test_result("utf8 metrics")?;
-    assert!(
-        metrics_body.contains("sts_token_signing_alg_total{alg=\"RS256\",pqc_fallback=\"true\"} 1")
-    );
+    assert_eq!(body["error"], "invalid_target");
+    assert!(body.get("access_token").is_none());
     Ok(())
 }
 
@@ -955,7 +941,7 @@ async fn contract_target_pqc_required_rejects_rs256_even_when_fallback_is_allowe
     let (mut state, subject_signer, actor_signer, _) = test_state()?;
     state.config.pqc_preferred = true;
     state.config.allow_non_pqc = true;
-    set_chat_target_signing_policy(&mut state, &["ML-DSA-65", "RS256"], true)?;
+    set_chat_target_signing_policy(&mut state, &["ML-DSA-87", "RS256"], true)?;
     let now = unix_now();
     let subject_token = signed_subject_token(&subject_signer, now)?;
     let actor_token = signed_assertion(&actor_signer, now, "actor-pqc-required")?;

@@ -212,13 +212,17 @@ Common gates must apply to every exchange path:
 
 ## Signing Profile
 
-The documented default signing profile is RS256. The signer is selected by
+Local PQC issuance requires ML-DSA-87. The explicit RS256 profile below is selected by
 runtime configuration and loaded during bootstrap. The server refuses to start
 when required signing configuration is missing, malformed, or inconsistent with
 the configured public JWKS metadata.
 
 ```bash
 STS_SIGNING_ALG=RS256
+STS_PQC_PREFERRED=false
+STS_ALLOW_NON_PQC=true
+STS_INBOUND_PQC_PREFERRED=false
+STS_ALLOW_NON_PQC_INBOUND=true
 STS_INBOUND_ASSERTION_ALGS=RS256
 STS_SUBJECT_TOKEN_SIGNING_ALGS=RS256
 ```

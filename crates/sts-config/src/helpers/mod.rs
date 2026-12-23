@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use url::{Host, Url};
 
 use super::{
-    ClientAuthPolicy, ConfigError, ConfigErrorKind, ConfigSource, DEFAULT_INBOUND_ASSERTION_ALG,
-    DEFAULT_PQC_PREFERRED, DEFAULT_PQC_PREFERRED_ALGS, TokenExchangeMode,
+    ClientAuthPolicy, ConfigError, ConfigErrorKind, ConfigSource, DEFAULT_STS_SIGNING_ALG,
+    TokenExchangeMode,
 };
 
 mod redis;
@@ -268,40 +268,34 @@ pub(crate) fn parse_bool(
     })
 }
 
-pub(crate) fn parse_allow_non_pqc(source: &ConfigSource) -> Result<bool, ConfigError> {
-    let pqc_preferred = parse_bool(source, "STS_PQC_PREFERRED", DEFAULT_PQC_PREFERRED)?;
-    parse_bool(source, "STS_ALLOW_NON_PQC", !pqc_preferred)
-}
-
 pub(crate) fn parse_pqc_preferred_algs(source: &ConfigSource) -> Result<Vec<String>, ConfigError> {
-    let raw = source.get("STS_PQC_PREFERRED_ALGS").unwrap_or(DEFAULT_PQC_PREFERRED_ALGS);
-    let algs = split_csv_vec(raw);
-    if algs.is_empty() {
+    let key = "STS_PQC_PREFERRED_ALGS";
+    if source.get(key).is_some_and(|algs| algs != DEFAULT_STS_SIGNING_ALG) {
         return Err(ConfigError::new(
             ConfigErrorKind::InvalidValue,
-            Some("STS_PQC_PREFERRED_ALGS".to_string()),
-            "STS_PQC_PREFERRED_ALGS must contain at least one algorithm",
+            Some(key.to_string()),
+            format!("{key} must be {DEFAULT_STS_SIGNING_ALG}"),
         ));
     }
-    Ok(algs)
+    Ok(vec![DEFAULT_STS_SIGNING_ALG.to_string()])
 }
 
 pub(crate) fn parse_sts_signing_alg(source: &ConfigSource) -> Result<String, ConfigError> {
-    let Some(raw) = source.get("STS_SIGNING_ALG").map(str::trim).filter(|value| !value.is_empty())
-    else {
-        return Err(ConfigError::new(
+    let key = "STS_SIGNING_ALG";
+    let alg = source.get(key).ok_or_else(|| {
+        ConfigError::new(
             ConfigErrorKind::MissingEnv,
-            Some("STS_SIGNING_ALG".to_string()),
-            "set STS_SIGNING_ALG to RS256 or ML-DSA-65/87/44",
-        ));
-    };
-    if let Some(alg) = canonical_jws_alg(raw) {
-        return Ok(alg);
+            Some(key.to_string()),
+            "set STS_SIGNING_ALG explicitly",
+        )
+    })?;
+    if sts_core::is_local_signing_alg(alg) {
+        return Ok(alg.to_string());
     }
     Err(ConfigError::new(
         ConfigErrorKind::InvalidValue,
-        Some("STS_SIGNING_ALG".to_string()),
-        format!("unsupported STS_SIGNING_ALG {raw}; expected RS256 or ML-DSA-65/87/44"),
+        Some(key.to_string()),
+        format!("{key} must be RS256 or {DEFAULT_STS_SIGNING_ALG}"),
     ))
 }
 
@@ -370,7 +364,7 @@ pub(crate) fn parse_inbound_assertion_algs(
     } else {
         let mut defaults = Vec::new();
         if inbound_pqc_preferred {
-            defaults.push(DEFAULT_INBOUND_ASSERTION_ALG.to_string());
+            defaults.push(DEFAULT_STS_SIGNING_ALG.to_string());
         }
         if allow_non_pqc_inbound {
             defaults.push("RS256".to_string());
@@ -423,7 +417,7 @@ fn canonical_jws_alg(raw: &str) -> Option<String> {
     match normalized.as_str() {
         "RS256" | "CLASSICAL" => Some("RS256".to_string()),
         "ML-DSA-44" | "ML-DSA44" => Some("ML-DSA-44".to_string()),
-        "ML-DSA-65" | "ML-DSA65" | "PQC" => Some("ML-DSA-65".to_string()),
+        "ML-DSA-65" | "ML-DSA65" => Some("ML-DSA-65".to_string()),
         "ML-DSA-87" | "ML-DSA87" => Some("ML-DSA-87".to_string()),
         _ => None,
     }

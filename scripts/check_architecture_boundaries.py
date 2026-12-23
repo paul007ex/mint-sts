@@ -29,7 +29,8 @@ ALLOWED_NORMAL_WORKSPACE_DEPS = {
     # Slice 1 is import/version only. Future exchange bindings must update this
     # guard with the exact Rust protocol crates they expose.
     "mint-sts-py": set(),
-    "sts-config": set(),
+    # Startup and target validation share the core issuance policy.
+    "sts-config": {"sts-core"},
     "sts-core": set(),
     "sts-dpop": set(),
     "sts-exchange": {"sts-config", "sts-core"},

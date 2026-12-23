@@ -87,7 +87,7 @@ fn parser_accepts_pqc_key_generate_command() -> TestResult {
         "key",
         "generate",
         "--alg",
-        "ML-DSA-65",
+        "ML-DSA-87",
         "--kid",
         "ml-key",
         "--out",
@@ -99,11 +99,27 @@ fn parser_accepts_pqc_key_generate_command() -> TestResult {
         cli.command,
         Command::Pqc {
             command: PqcCommand::Key { command: PqcKeyCommand::Generate(ref args) }
-        } if args.alg == "ML-DSA-65"
+        } if args.alg == "ML-DSA-87"
             && args.kid.as_deref() == Some("ml-key")
             && args.out.as_path() == Path::new("mldsa-private.json")
             && args.public_jwks_out.as_deref() == Some(Path::new("mldsa-public.jwks.json"))
     ));
+    Ok(())
+}
+
+#[test]
+fn parser_defaults_to_mldsa87_and_rejects_other_key_algorithms() -> TestResult {
+    let args = ["mint-sts-cli", "pqc", "key", "generate", "--out", "mldsa-private.json"];
+    let cli = Cli::try_parse_from(args)?;
+    assert!(matches!(
+        cli.command,
+        Command::Pqc {
+            command: PqcCommand::Key { command: PqcKeyCommand::Generate(ref args) }
+        } if args.alg == "ML-DSA-87" && args.alg == DEFAULT_STS_SIGNING_ALG
+    ));
+    for alg in ["ML-DSA-44", "ML-DSA-65", "mldsa87", "ml-dsa-87", "ML-DSA-87 ", "RS256", ""] {
+        assert!(Cli::try_parse_from(args.into_iter().chain(["--alg", alg])).is_err(), "{alg:?}");
+    }
     Ok(())
 }
 
@@ -154,14 +170,27 @@ fn parser_accepts_token_verify_command() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn pqc_preflight_validates_explicit_signing_algorithms() -> TestResult {
+    for alg in ["ML-DSA-44", "ML-DSA-65", "mldsa87", "ml-dsa-87", "rs256", "", " "] {
+        let err = run_pqc_preflight(Ok(alg.to_string())).unwrap_err();
+        assert!(err.message.contains("STS_SIGNING_ALG"));
+    }
+    let classical = run_pqc_preflight(Ok("RS256".to_string()))?;
+    assert!(classical.contains("selected_sts_signing_alg=RS256"));
+    assert_eq!(
+        run_pqc_preflight(Ok("ML-DSA-87".to_string())).is_ok(),
+        cfg!(feature = "pqc-openssl-unstable")
+    );
+    Ok(())
+}
+
 #[cfg(not(feature = "pqc-openssl-unstable"))]
-#[tokio::test]
-async fn pqc_preflight_reports_not_compiled_without_feature() -> TestResult {
-    let output = run(Cli { command: Command::Pqc { command: PqcCommand::Preflight } }).await?;
+#[test]
+fn pqc_preflight_reports_not_compiled_without_feature() -> TestResult {
+    let output = run_pqc_preflight(Err(std::env::VarError::NotPresent))?;
     assert!(output.contains("pqc_preflight_status=ok"));
-    assert!(output.contains(
-        "selected_sts_signing_alg=unset(classical-build-requires-explicit-STS_SIGNING_ALG)"
-    ));
+    assert!(output.contains("selected_sts_signing_alg=unset"));
     assert!(output.contains("pqc_openssl_feature_enabled=false"));
     assert!(output.contains("openssl_version=not_compiled"));
     assert!(output.contains("mldsa_sign_verify=not_compiled"));
@@ -169,15 +198,15 @@ async fn pqc_preflight_reports_not_compiled_without_feature() -> TestResult {
 }
 
 #[cfg(feature = "pqc-openssl-unstable")]
-#[tokio::test]
-async fn pqc_preflight_reports_openssl_mldsa_readiness() -> TestResult {
-    let output = run(Cli { command: Command::Pqc { command: PqcCommand::Preflight } }).await?;
+#[test]
+fn pqc_preflight_reports_openssl_mldsa_readiness() -> TestResult {
+    let output = run_pqc_preflight(Err(std::env::VarError::NotPresent))?;
     assert!(output.contains("pqc_preflight_status=ok"));
-    assert!(output.contains("selected_sts_signing_alg=ML-DSA-65(pqc-build-default)"));
+    assert!(output.contains("selected_sts_signing_alg=unset"));
     assert!(output.contains("pqc_openssl_feature_enabled=true"));
     assert!(output.contains("openssl_version=OpenSSL"));
-    assert!(output.contains("ML-DSA-44_sign_verify=ok"));
-    assert!(output.contains("ML-DSA-65_sign_verify=ok"));
+    assert!(!output.contains("ML-DSA-44"));
+    assert!(!output.contains("ML-DSA-65"));
     assert!(output.contains("ML-DSA-87_sign_verify=ok"));
     assert!(!output.contains("eyJ"));
     assert!(!output.contains("priv"));
@@ -191,7 +220,7 @@ fn pqc_key_generate_and_inspect_do_not_print_private_material() -> TestResult {
     let private_file = dir.join("mldsa-private.json");
     let public_file = dir.join("mldsa-public.jwks.json");
     let output = generate_pqc_key(PqcKeyGenerateArgs {
-        alg: "ML-DSA-65".to_string(),
+        alg: "ML-DSA-87".to_string(),
         kid: Some("ml-key".to_string()),
         out: private_file.clone(),
         public_jwks_out: Some(public_file.clone()),
@@ -199,7 +228,7 @@ fn pqc_key_generate_and_inspect_do_not_print_private_material() -> TestResult {
     })?;
 
     assert!(output.contains("pqc_key_status=generated"));
-    assert!(output.contains("alg=ML-DSA-65"));
+    assert!(output.contains("alg=ML-DSA-87"));
     assert!(output.contains("kid=ml-key"));
     assert!(!output.contains("\"priv\""));
     assert!(fs::read_to_string(&private_file)?.contains("\"priv\""));
@@ -215,11 +244,11 @@ fn pqc_key_generate_and_inspect_do_not_print_private_material() -> TestResult {
     let public_inspect = inspect_pqc_key(&public_file)?;
     assert!(public_inspect.contains("jwks_status=public"));
     assert!(public_inspect.contains("key[0].kty=AKP"));
-    assert!(public_inspect.contains("key[0].alg=ML-DSA-65"));
-    assert!(public_inspect.contains("key[0].akp_public_bytes=1952"));
+    assert!(public_inspect.contains("key[0].alg=ML-DSA-87"));
+    assert!(public_inspect.contains("key[0].akp_public_bytes=2592"));
 
     let err = generate_pqc_key(PqcKeyGenerateArgs {
-        alg: "ML-DSA-65".to_string(),
+        alg: "ML-DSA-87".to_string(),
         kid: Some("ml-key".to_string()),
         out: private_file,
         public_jwks_out: None,
@@ -227,6 +256,44 @@ fn pqc_key_generate_and_inspect_do_not_print_private_material() -> TestResult {
     })
     .unwrap_err();
     assert!(err.message.contains("failed to create secret file"));
+    Ok(())
+}
+
+#[cfg(feature = "pqc-openssl-unstable")]
+#[test]
+fn pqc_key_generation_and_rotation_reject_lower_algorithms_without_writes() -> TestResult {
+    let dir = unique_temp_dir("mint-sts-cli-pqc-reject-lower")?;
+    let key_file = dir.join("private.json");
+    let overlap_file = dir.join("retiring.jwks.json");
+    for alg in ["ML-DSA-44", "ML-DSA-65"] {
+        let input = serde_json::json!({
+            "kty": "AKP", "alg": alg, "priv": "unused", "pub": "unused"
+        })
+        .to_string();
+        fs::write(&key_file, &input)?;
+        let err = generate_pqc_key(PqcKeyGenerateArgs {
+            alg: alg.to_string(),
+            kid: None,
+            out: key_file.clone(),
+            public_jwks_out: Some(overlap_file.clone()),
+            force: true,
+        })
+        .unwrap_err();
+        assert!(err.message.contains("ML-DSA-87"));
+        for dry_run in [true, false] {
+            let err = rotate_pqc_key(PqcKeyRotateArgs {
+                key_file: key_file.clone(),
+                extra_jwks_file: overlap_file.clone(),
+                kid: None,
+                dry_run,
+            })
+            .unwrap_err();
+            assert!(err.message.contains("ML-DSA-87"));
+        }
+        assert_eq!(fs::read_to_string(&key_file)?, input);
+        assert!(!overlap_file.exists());
+    }
+    fs::remove_dir_all(dir)?;
     Ok(())
 }
 
@@ -255,7 +322,7 @@ async fn pqc_key_rotate_dry_run_validates_without_writing_files() -> TestResult 
 
     assert!(output.contains("pqc_rotate_status=dry_run"));
     assert!(output.contains("current_kid=old-ml-kid"));
-    assert!(output.contains("current_alg=ML-DSA-65"));
+    assert!(output.contains("current_alg=ML-DSA-87"));
     assert!(output.contains("would_overlap_keys=1"));
     assert_eq!(fs::read_to_string(&key_file)?, old_private);
     assert!(!overlap_file.exists());
@@ -299,7 +366,7 @@ async fn pqc_key_rotate_stages_old_public_key_before_replacing_private_key() -> 
     let new_value: serde_json::Value = serde_json::from_str(&new_private)?;
     assert_eq!(new_value.get("kid").and_then(serde_json::Value::as_str), Some("new-ml-kid"));
     assert_eq!(new_value.get("kty").and_then(serde_json::Value::as_str), Some("AKP"));
-    assert_eq!(new_value.get("alg").and_then(serde_json::Value::as_str), Some("ML-DSA-65"));
+    assert_eq!(new_value.get("alg").and_then(serde_json::Value::as_str), Some("ML-DSA-87"));
     assert!(new_value.get("priv").is_some());
     #[cfg(unix)]
     {
@@ -357,9 +424,9 @@ async fn token_verify_accepts_mldsa_akp_jwks_and_redacts_token() -> TestResult {
     let token_file = dir.join("token.jwt");
     let jwks_file = dir.join("jwks.json");
     let generated =
-        MlDsaJoseSigner::generate_private_jwk(MlDsaAlgorithm::MlDsa65, Some("sts-mldsa-kid"))?;
+        MlDsaJoseSigner::generate_private_jwk(MlDsaAlgorithm::MlDsa87, Some("sts-mldsa-kid"))?;
     let signer = MlDsaJoseSigner::from_private_jwk_for_backend(
-        &sts_jose::BackendSelection::parse("ML-DSA-65"),
+        &sts_jose::BackendSelection::parse("ML-DSA-87"),
         &generated.private_jwk_json,
         "",
     )?;
@@ -385,7 +452,7 @@ async fn token_verify_accepts_mldsa_akp_jwks_and_redacts_token() -> TestResult {
     .await?;
     assert!(output.contains("token_verify_status=ok"));
     assert!(output.contains("jwt_signature_verified=true"));
-    assert!(output.contains("jwt_header_alg=ML-DSA-65"));
+    assert!(output.contains("jwt_header_alg=ML-DSA-87"));
     assert!(output.contains("claims.act_sub=chat-mcp"));
     assert!(!output.contains(&token));
     assert!(!output.contains("minted-jti-secret"));
@@ -547,7 +614,7 @@ async fn exchange_verifies_mldsa_akp_jwks_and_redacts_token() -> TestResult {
     fs::write(&actor_file, "actor-token-secret\n")?;
 
     let signer = sts_jose::MlDsaJoseSigner::from_seed_for_tests(
-        sts_jose::MlDsaAlgorithm::MlDsa65,
+        sts_jose::MlDsaAlgorithm::MlDsa87,
         [65_u8; 32],
         "sts-mldsa-kid",
     )?;
@@ -586,7 +653,7 @@ async fn exchange_verifies_mldsa_akp_jwks_and_redacts_token() -> TestResult {
     assert!(output.contains("exchange_status=ok"));
     assert!(output.contains("jwt_signature_verified=true"));
     assert!(output.contains("jwt_verification_source=file"));
-    assert!(output.contains("jwt_header_alg=ML-DSA-65"));
+    assert!(output.contains("jwt_header_alg=ML-DSA-87"));
     assert!(output.contains("jwt_header_kid=sts-mldsa-kid"));
     assert!(output.contains("claims.aud=api://pqc-vpn"));
     assert!(output.contains("claims.act_sub=pqc-vpn-client"));
@@ -611,12 +678,12 @@ async fn exchange_rejects_wrong_mldsa_akp_jwks_without_printing_token() -> TestR
     fs::write(&actor_file, "actor-token-secret\n")?;
 
     let signer = sts_jose::MlDsaJoseSigner::from_seed_for_tests(
-        sts_jose::MlDsaAlgorithm::MlDsa65,
+        sts_jose::MlDsaAlgorithm::MlDsa87,
         [66_u8; 32],
         "sts-mldsa-kid",
     )?;
     let wrong_signer = sts_jose::MlDsaJoseSigner::from_seed_for_tests(
-        sts_jose::MlDsaAlgorithm::MlDsa65,
+        sts_jose::MlDsaAlgorithm::MlDsa87,
         [67_u8; 32],
         "sts-mldsa-kid",
     )?;
@@ -1127,9 +1194,9 @@ fn private_jwk_with_kid(kid: &str) -> TestResult<(String, PublicJwk)> {
 
 #[cfg(feature = "pqc-openssl-unstable")]
 fn mldsa_private_jwk_with_kid(kid: &str) -> TestResult<(String, PublicJwk)> {
-    let generated = MlDsaJoseSigner::generate_private_jwk(MlDsaAlgorithm::MlDsa65, Some(kid))?;
+    let generated = MlDsaJoseSigner::generate_private_jwk(MlDsaAlgorithm::MlDsa87, Some(kid))?;
     let signer = MlDsaJoseSigner::from_private_jwk_for_backend(
-        &sts_jose::BackendSelection::parse("ML-DSA-65"),
+        &sts_jose::BackendSelection::parse("ML-DSA-87"),
         &generated.private_jwk_json,
         "",
     )?;

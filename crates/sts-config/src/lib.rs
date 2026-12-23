@@ -26,9 +26,8 @@ const DEFAULT_JWKS_CACHE_MAX_AGE: i64 = 300;
 const DEFAULT_ASSERTION_MAX_TTL: i64 = 300;
 const DEFAULT_MAX_SEEN_JTI: usize = 100_000;
 const DEFAULT_MAX_TOKEN_LEN: usize = 8_192;
-const DEFAULT_PQC_PREFERRED_ALGS: &str = "ML-DSA-65,ML-DSA-87,ML-DSA-44";
+use sts_core::DEFAULT_STS_SIGNING_ALG;
 const DEFAULT_PQC_PREFERRED: bool = true;
-const DEFAULT_INBOUND_ASSERTION_ALG: &str = "ML-DSA-65";
 const DEFAULT_INBOUND_PQC_PREFERRED: bool = true;
 
 /// Stable configuration failure categories.
@@ -314,9 +313,9 @@ pub struct RuntimeConfig {
     pub sts_signing_alg: String,
     /// Prefer PQC token signing when target policy and runtime signer allow it.
     pub pqc_preferred: bool,
-    /// Permit explicit non-PQC fallback under a PQC-preferred profile.
+    /// Permit an explicitly configured classical signer outside the PQC profile.
     pub allow_non_pqc: bool,
-    /// PQC algorithms allowed by this STS profile, in preference order.
+    /// The single approved local PQC signing algorithm.
     pub pqc_preferred_algs: Vec<String>,
     /// Prefer PQC verification for inbound actor and client JWT assertions.
     pub inbound_pqc_preferred: bool,
@@ -398,6 +397,16 @@ impl RuntimeConfig {
         )?;
         let client_ids = parse_client_ids(source)?;
 
+        let pqc_preferred = parse_bool(source, "STS_PQC_PREFERRED", DEFAULT_PQC_PREFERRED)?;
+        let allow_non_pqc = parse_bool(source, "STS_ALLOW_NON_PQC", !pqc_preferred)?;
+        let sts_signing_alg = parse_sts_signing_alg(source)?;
+        if (pqc_preferred && allow_non_pqc) || (!allow_non_pqc && sts_signing_alg == "RS256") {
+            return Err(ConfigError::new(
+                ConfigErrorKind::InvalidValue,
+                Some("STS_ALLOW_NON_PQC".to_string()),
+                "classical signing requires STS_PQC_PREFERRED=false and STS_ALLOW_NON_PQC=true",
+            ));
+        }
         let inbound_pqc_preferred =
             parse_bool(source, "STS_INBOUND_PQC_PREFERRED", DEFAULT_INBOUND_PQC_PREFERRED)?;
         let allow_non_pqc_inbound = parse_allow_non_pqc_inbound(source, inbound_pqc_preferred)?;
@@ -430,9 +439,9 @@ impl RuntimeConfig {
             client_auth_policy: parse_client_auth_policy(source)?,
             impersonation_policy: policy::parse_impersonation_policy(source)?,
             target_policy: policy::load_target_policy_from_source(source)?,
-            sts_signing_alg: parse_sts_signing_alg(source)?,
-            pqc_preferred: parse_bool(source, "STS_PQC_PREFERRED", DEFAULT_PQC_PREFERRED)?,
-            allow_non_pqc: parse_allow_non_pqc(source)?,
+            sts_signing_alg,
+            pqc_preferred,
+            allow_non_pqc,
             pqc_preferred_algs: parse_pqc_preferred_algs(source)?,
             inbound_pqc_preferred,
             allow_non_pqc_inbound,

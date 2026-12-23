@@ -44,7 +44,10 @@ pub fn signing_decision_for_target(
     // STS/target policy. RFC 8693 form inputs do not negotiate or override it.
     let policy = target_policy.get(target).ok_or_else(unknown_or_forbidden_target)?;
     let alg = signer_alg.to_string();
-    let alg_is_pqc = is_pqc_jws_alg(&alg);
+    if !sts_core::is_local_signing_alg(signer_alg) {
+        return Err(ExchangeError::invalid_target("unsupported local signing algorithm"));
+    }
+    let alg_is_pqc = signer_alg == sts_core::DEFAULT_STS_SIGNING_ALG;
 
     if !policy.accepted_token_signing_algs.is_empty()
         && !policy.accepted_token_signing_algs.contains(&alg)
@@ -66,19 +69,8 @@ pub fn signing_decision_for_target(
         ));
     }
 
-    if pqc_preferred && !alg_is_pqc {
-        if !allow_non_pqc {
-            return Err(ExchangeError::invalid_target(
-                "PQC token signing is preferred and non-PQC fallback is disabled",
-            ));
-        }
-        // Non-PQC issuance under a PQC-preferred profile is observable by design;
-        // this keeps fallback explicit and audit-visible instead of silent.
-        return Ok(SigningDecision {
-            alg,
-            pqc_fallback: true,
-            pqc_fallback_reason: Some("pqc_signer_not_selected"),
-        });
+    if !alg_is_pqc && (pqc_preferred || !allow_non_pqc) {
+        return Err(ExchangeError::invalid_target("non-PQC fallback is disabled"));
     }
 
     Ok(SigningDecision { alg, pqc_fallback: false, pqc_fallback_reason: None })
@@ -111,10 +103,6 @@ pub fn resolve_scope_for_request(
         subject_scope_bound_required,
     )
     .map_err(map_core_error)
-}
-
-fn is_pqc_jws_alg(value: &str) -> bool {
-    matches!(value, "ML-DSA-44" | "ML-DSA-65" | "ML-DSA-87")
 }
 
 fn subject_scope_string(

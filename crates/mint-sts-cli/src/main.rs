@@ -6,6 +6,7 @@ use std::path::PathBuf;
 #[cfg(test)]
 use clap::CommandFactory;
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use sts_jose::DEFAULT_STS_SIGNING_ALG;
 #[cfg(test)]
 use sts_jose::{PublicJwk, RsaJoseSigner};
 
@@ -39,8 +40,6 @@ const TOKEN_EXCHANGE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:token-
 const ACCESS_TOKEN_TYPE: &str = "urn:ietf:params:oauth:token-type:access_token";
 const JWT_TOKEN_TYPE: &str = "urn:ietf:params:oauth:token-type:jwt";
 const CLIENT_ASSERTION_TYPE: &str = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
-#[cfg(feature = "pqc-openssl-unstable")]
-const DEFAULT_STS_SIGNING_ALG: &str = "ML-DSA-65";
 
 /// Operator/runtime CLI for `mint-sts`.
 #[derive(Debug, Parser)]
@@ -181,8 +180,8 @@ struct DpopKeyGenerateArgs {
 
 #[derive(Debug, Args)]
 struct PqcKeyGenerateArgs {
-    /// ML-DSA JOSE algorithm: ML-DSA-44, ML-DSA-65, or ML-DSA-87.
-    #[arg(long, default_value = "ML-DSA-65")]
+    /// ML-DSA JOSE algorithm for local STS signing.
+    #[arg(long, default_value = DEFAULT_STS_SIGNING_ALG, value_parser = [DEFAULT_STS_SIGNING_ALG])]
     alg: String,
     /// Optional key id. Defaults to the RFC 9964 AKP thumbprint.
     #[arg(long)]
@@ -372,7 +371,7 @@ async fn run(cli: Cli) -> Result<String, CliError> {
             },
         },
         Command::Pqc { command } => match command {
-            PqcCommand::Preflight => run_pqc_preflight(),
+            PqcCommand::Preflight => run_pqc_preflight(std::env::var("STS_SIGNING_ALG")),
             PqcCommand::Key { command } => match command {
                 PqcKeyCommand::Generate(args) => generate_pqc_key(args),
                 PqcKeyCommand::Inspect(args) => inspect_pqc_key(&args.file),
