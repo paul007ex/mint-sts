@@ -29,8 +29,8 @@ fn runtime_config_source(overrides: &[(&str, &str)], omitted: &[&str]) -> Config
         ("OBO_STS_ISSUER", "https://sts.example".to_string()),
         ("STS_HTTP_ADDR", "127.0.0.1:8080".to_string()),
         ("LOG_LEVEL", "info".to_string()),
-        ("STS_SIGNING_ALG", "ML-DSA-65".to_string()),
-        ("STS_SUBJECT_TOKEN_SIGNING_ALGS", "ML-DSA-65".to_string()),
+        ("STS_SIGNING_ALG", "ML-DSA-87".to_string()),
+        ("STS_SUBJECT_TOKEN_SIGNING_ALGS", "ML-DSA-87".to_string()),
         (
             "TARGET_POLICY_JSON",
             r#"{"api://chat-mcp":{"allowed_scopes":["chat.read"],"default_scopes":["chat.read"]}}"#
@@ -109,12 +109,12 @@ fn target_policy_rejects_scalar_scopes() {
 fn target_policy_parses_pqc_signing_capabilities() -> TestResult {
     let source = ConfigSource::from_pairs([(
         "TARGET_POLICY_JSON",
-        r#"{"api://pqc-vpn":{"scopes":["vpn.connect"],"accepted_token_signing_algs":["ML-DSA-65","RS256"],"pqc_required":true}}"#,
+        r#"{"api://pqc-vpn":{"scopes":["vpn.connect"],"accepted_token_signing_algs":["ML-DSA-87","RS256"],"pqc_required":true}}"#,
     )]);
     let policy = load_target_policy_from_source(&source)?;
     let entry = policy.get("api://pqc-vpn").ok_or("target missing")?;
     assert!(entry.allowed_scopes.contains("vpn.connect"));
-    assert!(entry.accepted_token_signing_algs.contains("ML-DSA-65"));
+    assert!(entry.accepted_token_signing_algs.contains("ML-DSA-87"));
     assert!(entry.accepted_token_signing_algs.contains("RS256"));
     assert!(entry.pqc_required);
     assert!(!entry.require_dpop);
@@ -267,14 +267,14 @@ fn runtime_config_loads_a_minimal_valid_env() -> TestResult {
     assert_eq!(cfg.client_ids.len(), 1);
     assert_eq!(cfg.our_kid, "mint-sts-key-1");
     assert_eq!(cfg.sts_signing_provider, "file");
-    assert_eq!(cfg.sts_signing_alg, "ML-DSA-65");
+    assert_eq!(cfg.sts_signing_alg, "ML-DSA-87");
     assert!(cfg.pqc_preferred);
     assert!(!cfg.allow_non_pqc);
-    assert_eq!(cfg.pqc_preferred_algs, vec!["ML-DSA-65", "ML-DSA-87", "ML-DSA-44"]);
+    assert_eq!(cfg.pqc_preferred_algs, vec!["ML-DSA-87"]);
     assert!(cfg.inbound_pqc_preferred);
     assert!(!cfg.allow_non_pqc_inbound);
-    assert_eq!(cfg.inbound_assertion_algs, vec!["ML-DSA-65"]);
-    assert_eq!(cfg.subject_token_signing_algs, vec!["ML-DSA-65"]);
+    assert_eq!(cfg.inbound_assertion_algs, vec!["ML-DSA-87"]);
+    assert_eq!(cfg.subject_token_signing_algs, vec!["ML-DSA-87"]);
     assert_eq!(cfg.clock_skew_leeway, 30);
     assert_eq!(cfg.dpop_clock_skew_leeway, 30);
     assert_eq!(cfg.replay_backend, ReplayBackend::Memory);
@@ -334,10 +334,33 @@ fn runtime_config_rejects_missing_sts_signing_alg() {
 
 #[test]
 fn runtime_config_rejects_unsupported_sts_signing_alg() {
-    let source = runtime_config_source(&[("STS_SIGNING_ALG", "HS256")], &[]);
-    let err = RuntimeConfig::from_source(&source).unwrap_err();
-    assert_eq!(err.kind, ConfigErrorKind::InvalidValue);
-    assert_eq!(err.key.as_deref(), Some("STS_SIGNING_ALG"));
+    for key in ["STS_SIGNING_ALG", "STS_PQC_PREFERRED_ALGS"] {
+        for alg in [
+            "",
+            " ML-DSA-87 ",
+            "HS256",
+            "ML-DSA-44",
+            "ML-DSA-65",
+            "PQC",
+            "ML-DSA-87,ML-DSA-65",
+            "mldsa87",
+        ] {
+            let source = runtime_config_source(&[(key, alg)], &[]);
+            let err = RuntimeConfig::from_source(&source).unwrap_err();
+            assert_eq!(err.kind, ConfigErrorKind::InvalidValue);
+            assert_eq!(err.key.as_deref(), Some(key));
+        }
+    }
+}
+
+#[test]
+fn target_policy_rejects_unavailable_local_signatures() {
+    let policy = r#"{"api://target":{"accepted_token_signing_algs":["ML-DSA-65","RS256"]}}"#;
+    let source = runtime_config_source(&[("TARGET_POLICY_JSON", policy)], &[]);
+    assert_eq!(
+        RuntimeConfig::from_source(&source).unwrap_err().kind,
+        ConfigErrorKind::InvalidPolicy
+    );
 }
 
 #[test]
@@ -421,24 +444,25 @@ fn runtime_config_allows_explicit_classical_compatibility_override() -> TestResu
 #[test]
 fn runtime_config_pqc_preferred_defaults_to_no_non_pqc_downgrade() -> TestResult {
     let source = runtime_config_source(
-        &[("STS_PQC_PREFERRED", "true"), ("STS_PQC_PREFERRED_ALGS", "ML-DSA-87,ML-DSA-65")],
+        &[("STS_PQC_PREFERRED", "true"), ("STS_PQC_PREFERRED_ALGS", "ML-DSA-87")],
         &[],
     );
     let cfg = RuntimeConfig::from_source(&source)?;
     assert!(cfg.pqc_preferred);
     assert!(!cfg.allow_non_pqc);
-    assert_eq!(cfg.pqc_preferred_algs, vec!["ML-DSA-87", "ML-DSA-65"]);
+    assert_eq!(cfg.pqc_preferred_algs, vec!["ML-DSA-87"]);
     Ok(())
 }
 
 #[test]
-fn runtime_config_can_explicitly_allow_non_pqc_fallback() -> TestResult {
-    let source =
-        runtime_config_source(&[("STS_PQC_PREFERRED", "true"), ("STS_ALLOW_NON_PQC", "true")], &[]);
-    let cfg = RuntimeConfig::from_source(&source)?;
-    assert!(cfg.pqc_preferred);
-    assert!(cfg.allow_non_pqc);
-    Ok(())
+fn runtime_config_rejects_classical_fallback_in_pqc_profile() {
+    for field in [("STS_ALLOW_NON_PQC", "true"), ("STS_SIGNING_ALG", "RS256")] {
+        let source = runtime_config_source(&[("STS_PQC_PREFERRED", "true"), field], &[]);
+        assert_eq!(
+            RuntimeConfig::from_source(&source).unwrap_err().kind,
+            ConfigErrorKind::InvalidValue
+        );
+    }
 }
 
 #[test]

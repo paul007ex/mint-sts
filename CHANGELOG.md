@@ -8,6 +8,9 @@ public surface may still change.
 
 ### Security / conformance
 
+- Require ML-DSA-87 for local PQC issuance, key generation and rotation (#424).
+  Reject conflicting fallback settings and unsupported signing algorithms.
+  The classical profile requires explicit selection. Inbound verification stays separate.
 - Preserve the external issuer's trailing slash during discovery and subject
   verification. Configure `IDP_ISSUER` exactly as the provider publishes it (#413).
 - Load eligible IdP signing keys from a mixed JWKS at startup and reload (#420).

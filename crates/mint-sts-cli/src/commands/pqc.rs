@@ -1,3 +1,4 @@
+use std::env::VarError;
 use std::fs;
 use std::path::Path;
 
@@ -7,6 +8,8 @@ use sts_jose::{
     verify_claims_against_jwks_with_header,
 };
 
+#[cfg(feature = "pqc-openssl-unstable")]
+use crate::DEFAULT_STS_SIGNING_ALG;
 #[cfg(feature = "pqc-openssl-unstable")]
 use crate::exchange::{
     atomic_write_json, atomic_write_json_if_allowed, atomic_write_text, write_secret_text,
@@ -21,21 +24,20 @@ use crate::util::sanitize_oauth_text;
 use crate::util::{sanitize, sanitize_path};
 use crate::{CliError, PqcKeyGenerateArgs, PqcKeyRotateArgs};
 
-pub(crate) fn run_pqc_preflight() -> Result<String, CliError> {
-    let selected_alg = std::env::var("STS_SIGNING_ALG")
-        .ok()
-        .map(|value| sanitize(value.trim()))
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| {
-            #[cfg(feature = "pqc-openssl-unstable")]
-            {
-                format!("{}(pqc-build-default)", crate::DEFAULT_STS_SIGNING_ALG)
-            }
-            #[cfg(not(feature = "pqc-openssl-unstable"))]
-            {
-                "unset(classical-build-requires-explicit-STS_SIGNING_ALG)".to_string()
-            }
-        });
+fn preflight_selection(configured: Result<String, VarError>) -> Result<String, CliError> {
+    match configured {
+        Ok(value) => {
+            sts_jose::resolve_backend(&sts_jose::BackendSelection::parse(&value))
+                .map_err(|err| CliError::usage(format!("invalid STS_SIGNING_ALG: {err}")))?;
+            Ok(value)
+        }
+        Err(VarError::NotUnicode(_)) => Err(CliError::usage("STS_SIGNING_ALG must be Unicode")),
+        Err(VarError::NotPresent) => Ok("unset".to_string()),
+    }
+}
+
+pub(crate) fn run_pqc_preflight(configured: Result<String, VarError>) -> Result<String, CliError> {
+    let selected_alg = preflight_selection(configured)?;
     let mut lines = vec![
         "pqc_preflight_status=ok".to_string(),
         format!("selected_sts_signing_alg={selected_alg}"),
@@ -57,41 +59,27 @@ pub(crate) fn run_pqc_preflight() -> Result<String, CliError> {
 
     #[cfg(feature = "pqc-openssl-unstable")]
     {
-        for (algorithm, seed) in [
-            (MlDsaAlgorithm::MlDsa44, [44_u8; 32]),
-            (MlDsaAlgorithm::MlDsa65, [65_u8; 32]),
-            (MlDsaAlgorithm::MlDsa87, [87_u8; 32]),
-        ] {
-            let result = (|| -> Result<(), String> {
-                let signer = MlDsaJoseSigner::from_seed_for_tests(algorithm, seed, "pqc-preflight")
-                    .map_err(|err| sanitize_oauth_text(&err.to_string()))?;
-                let token = signer
-                    .sign_json_claims(&serde_json::json!({
-                        "iss": "urn:mint-sts:pqc-preflight",
-                        "sub": "preflight",
-                        "aud": "urn:mint-sts:pqc-preflight",
-                        "iat": 1,
-                        "exp": 2
-                    }))
-                    .map_err(|err| sanitize_oauth_text(&err.to_string()))?;
-                verify_claims_against_jwks_with_header::<serde_json::Value>(
-                    &token,
-                    &signer.public_jwks(),
-                )
-                .map_err(|err| sanitize_oauth_text(&err.to_string()))?;
-                Ok(())
-            })();
-            match result {
-                Ok(()) => lines.push(format!("{}_sign_verify=ok", algorithm.jose_alg())),
-                Err(err) => {
-                    lines.push(format!("{}_sign_verify=fail", algorithm.jose_alg()));
-                    return Err(CliError::runtime(format!(
-                        "PQC preflight failed for {}: {err}",
-                        algorithm.jose_alg()
-                    )));
-                }
-            }
-        }
+        let algorithm = parse_mldsa_algorithm(DEFAULT_STS_SIGNING_ALG)?;
+        let preflight_error = |err: sts_jose::JoseError| {
+            CliError::runtime(format!(
+                "PQC preflight failed for {DEFAULT_STS_SIGNING_ALG}: {}",
+                sanitize_oauth_text(&err.to_string())
+            ))
+        };
+        let signer = MlDsaJoseSigner::from_seed_for_tests(algorithm, [87_u8; 32], "pqc-preflight")
+            .map_err(preflight_error)?;
+        let token = signer
+            .sign_json_claims(&serde_json::json!({
+                "iss": "urn:mint-sts:pqc-preflight",
+                "sub": "preflight",
+                "aud": "urn:mint-sts:pqc-preflight",
+                "iat": 1,
+                "exp": 2
+            }))
+            .map_err(preflight_error)?;
+        verify_claims_against_jwks_with_header::<serde_json::Value>(&token, &signer.public_jwks())
+            .map_err(preflight_error)?;
+        lines.push(format!("{DEFAULT_STS_SIGNING_ALG}_sign_verify=ok"));
     }
 
     lines.push(String::new());
@@ -100,9 +88,7 @@ pub(crate) fn run_pqc_preflight() -> Result<String, CliError> {
 
 #[cfg(feature = "pqc-openssl-unstable")]
 fn parse_mldsa_algorithm(value: &str) -> Result<MlDsaAlgorithm, CliError> {
-    MlDsaAlgorithm::from_jose_alg(value)
-        .or_else(|| MlDsaAlgorithm::from_selector(value))
-        .ok_or_else(|| CliError::usage("PQC algorithm must be ML-DSA-44, ML-DSA-65, or ML-DSA-87"))
+    MlDsaAlgorithm::for_local_signing(value).map_err(|err| CliError::usage(err.to_string()))
 }
 
 pub(crate) fn generate_pqc_key(args: PqcKeyGenerateArgs) -> Result<String, CliError> {

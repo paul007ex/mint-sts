@@ -5,6 +5,14 @@
 //! This crate owns the stable, protocol-facing semantics that the current Python
 //! implementation already proves through contract tests.
 
+/// The only post-quantum signing algorithm for locally issued tokens.
+pub const DEFAULT_STS_SIGNING_ALG: &str = "ML-DSA-87";
+
+/// External verification has its own trust policy.
+pub fn is_local_signing_alg(alg: &str) -> bool {
+    matches!(alg, DEFAULT_STS_SIGNING_ALG | "RS256")
+}
+
 mod claims;
 mod policy;
 mod request;

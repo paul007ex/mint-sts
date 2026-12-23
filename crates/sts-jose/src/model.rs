@@ -1,9 +1,7 @@
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
-use sts_core::MintedClaims;
-
-pub const DEFAULT_STS_SIGNING_ALG: &str = "ML-DSA-65";
+use sts_core::{DEFAULT_STS_SIGNING_ALG, MintedClaims, is_local_signing_alg};
 
 /// The signing backend requested by policy/config.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,13 +12,8 @@ pub enum BackendSelection {
 
 impl BackendSelection {
     pub fn parse(value: &str) -> Self {
-        let trimmed = value.trim();
-        match trimmed.to_ascii_lowercase().as_str() {
-            "" => Self::RequestedPqc(DEFAULT_STS_SIGNING_ALG.to_string()),
-            "classical" | "rs256" => Self::Classical,
-            other if other.starts_with("ml-dsa") || other.starts_with("pqc") => {
-                Self::RequestedPqc(trimmed.to_string())
-            }
+        match value {
+            "RS256" => Self::Classical,
             other => Self::RequestedPqc(other.to_string()),
         }
     }
@@ -161,13 +154,15 @@ impl MlDsaAlgorithm {
         }
     }
 
-    pub fn from_selector(value: &str) -> Option<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "ml-dsa-44" | "mldsa44" => Some(Self::MlDsa44),
-            "ml-dsa-65" | "mldsa65" => Some(Self::MlDsa65),
-            "ml-dsa-87" | "mldsa87" => Some(Self::MlDsa87),
-            _ => None,
-        }
+    /// Select an ML-DSA algorithm for local issuance. External verification
+    /// uses `from_jose_alg` and the issuer's own allowlist.
+    pub fn for_local_signing(value: &str) -> Result<Self, JoseError> {
+        Self::from_jose_alg(value).filter(|_| is_local_signing_alg(value)).ok_or_else(|| {
+            JoseError::new(
+                JoseErrorKind::UnsupportedAlgorithm,
+                format!("local PQC signing requires {DEFAULT_STS_SIGNING_ALG}"),
+            )
+        })
     }
 
     pub fn public_key_len(self) -> usize {

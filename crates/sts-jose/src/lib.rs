@@ -4,7 +4,8 @@
 //!
 //! This crate owns the signing surface and fail-closed backend selection. The
 //! default build is classical RS256-only. The explicit PQC feature adds RFC 9964
-//! ML-DSA support, and a PQC selection never falls back to RS256.
+//! ML-DSA-87 issuance and verification of all three ML-DSA parameter sets.
+//! A PQC selection never falls back to RS256.
 
 mod backend;
 mod external_rs256;
@@ -31,10 +32,9 @@ pub use mldsa::{ExternalMlDsaJoseSigner, GeneratedMlDsaKey, MlDsaJoseSigner};
 #[cfg(feature = "pqc-openssl-unstable")]
 pub use model::ExternalMlDsaSignerProvider;
 pub use model::{
-    BackendSelection, DEFAULT_STS_SIGNING_ALG, DecodedAkpPublicKey, DecodedRsaPublicKey,
-    ExternalRs256SignerProvider, JoseError, JoseErrorKind, JoseSigner, JwksDocument,
-    MlDsaAlgorithm, PublicJwk, VerifiedJws, is_pqc_jws_alg, openssl_version_text,
-    supported_jws_signing_algs,
+    BackendSelection, DecodedAkpPublicKey, DecodedRsaPublicKey, ExternalRs256SignerProvider,
+    JoseError, JoseErrorKind, JoseSigner, JwksDocument, MlDsaAlgorithm, PublicJwk, VerifiedJws,
+    is_pqc_jws_alg, openssl_version_text, supported_jws_signing_algs,
 };
 #[cfg(feature = "pqc-openssl-unstable")]
 pub(crate) use public_key::akp_jwk_thumbprint;
@@ -62,6 +62,8 @@ pub use verification::{
     verify_signature_only_claims_against_jwks_with_allowed_algs,
     verify_signature_only_claims_against_jwks_with_header,
 };
+
+pub use sts_core::DEFAULT_STS_SIGNING_ALG;
 
 #[cfg(test)]
 mod tests;

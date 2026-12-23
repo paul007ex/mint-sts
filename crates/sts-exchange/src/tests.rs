@@ -215,23 +215,19 @@ fn resolve_scope_for_request_rejects_malformed_scp_claim() {
 }
 
 #[test]
-fn signing_decision_for_target_records_explicit_non_pqc_fallback() {
-    let decision = signing_decision_for_target(
-        &target_policy(),
-        "api://target",
-        "RS256",
-        true,
-        &["ML-DSA-65".to_string()],
-        true,
-    );
-    assert_eq!(
-        decision,
-        Ok(SigningDecision {
-            alg: "RS256".to_string(),
-            pqc_fallback: true,
-            pqc_fallback_reason: Some("pqc_signer_not_selected"),
-        })
-    );
+fn signing_decision_for_target_refuses_downgrades() {
+    for alg in ["ML-DSA-44", "ML-DSA-65", "RS256"] {
+        let err = signing_decision_for_target(
+            &target_policy(),
+            "api://target",
+            alg,
+            true,
+            &[alg.to_string()],
+            true,
+        )
+        .expect_err("a permissive target cannot override signing policy");
+        assert_eq!(err.kind(), ExchangeErrorKind::InvalidTarget);
+    }
 }
 
 #[test]
@@ -273,9 +269,9 @@ fn exchange_planner_builder_accepts_string_like_algorithm_inputs() {
         .max_token_len(128)
         .token_exchange_mode(ConfiguredExchangeMode::Both)
         .target_policy(target_policy())
-        .signer_alg("ML-DSA-65")
+        .signer_alg("ML-DSA-87")
         .pqc_preferred(true)
-        .pqc_preferred_algs(["ML-DSA-65", "ML-DSA-87"])
+        .pqc_preferred_algs(["ML-DSA-87"])
         .allow_non_pqc(false)
         .subject_scope_bound_required(true)
         .build();
@@ -299,7 +295,7 @@ fn exchange_planner_builder_accepts_string_like_algorithm_inputs() {
     assert_eq!(
         plan.signing_decision,
         SigningDecision {
-            alg: "ML-DSA-65".to_string(),
+            alg: "ML-DSA-87".to_string(),
             pqc_fallback: false,
             pqc_fallback_reason: None,
         }
@@ -314,7 +310,7 @@ fn exchange_planner_builder_requires_explicit_security_knobs() {
         .target_policy(target_policy())
         .signer_alg("RS256")
         .pqc_preferred(false)
-        .pqc_preferred_algs(["ML-DSA-65"])
+        .pqc_preferred_algs(["ML-DSA-87"])
         .allow_non_pqc(true)
         .build()
         .expect_err("missing subject-scope policy must fail closed");

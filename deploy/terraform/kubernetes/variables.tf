@@ -98,23 +98,23 @@ variable "sts_signing_alg" {
   type        = string
 
   validation {
-    condition     = contains(["RS256", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"], var.sts_signing_alg)
-    error_message = "sts_signing_alg must be one of RS256, ML-DSA-44, ML-DSA-65, or ML-DSA-87."
+    condition     = contains(["RS256", "ML-DSA-87"], var.sts_signing_alg)
+    error_message = "sts_signing_alg must be RS256 or ML-DSA-87."
   }
 }
 
 variable "sts_pqc_preferred" {
-  description = "Whether STS-issued tokens prefer PQC signing algorithms."
+  description = "Require ML-DSA-87 for locally issued tokens."
   type        = bool
 }
 
 variable "sts_allow_non_pqc" {
-  description = "Whether non-PQC STS signing is allowed when PQC is preferred or unavailable."
+  description = "Permit RS256 only for an explicitly selected classical profile."
   type        = bool
 
   validation {
-    condition     = var.sts_signing_alg != "RS256" || var.sts_allow_non_pqc
-    error_message = "sts_allow_non_pqc must be true when sts_signing_alg=RS256."
+    condition     = var.sts_allow_non_pqc ? !var.sts_pqc_preferred : var.sts_signing_alg != "RS256"
+    error_message = "RS256 requires sts_allow_non_pqc=true. A PQC profile requires sts_allow_non_pqc=false."
   }
 }
 

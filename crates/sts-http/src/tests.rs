@@ -83,7 +83,7 @@ fn invalid_private_jwk_json(kid: &str) -> String {
 #[cfg(feature = "pqc-openssl-unstable")]
 fn mldsa_private_jwk(seed: [u8; 32], kid: &str) -> TestResult<String> {
     let signer = sts_jose::MlDsaJoseSigner::from_seed_for_tests(
-        sts_jose::MlDsaAlgorithm::MlDsa65,
+        sts_jose::MlDsaAlgorithm::MlDsa87,
         seed,
         kid,
     )
@@ -96,7 +96,7 @@ fn mldsa_private_jwk(seed: [u8; 32], kid: &str) -> TestResult<String> {
         "kty": "AKP",
         "kid": kid,
         "use": "sig",
-        "alg": "ML-DSA-65",
+        "alg": "ML-DSA-87",
         "pub": public,
         "priv": URL_SAFE_NO_PAD.encode(seed),
     })
@@ -309,19 +309,15 @@ async fn mixed_idp_jwks_selects_the_configured_ml_dsa_algorithm() -> TestResult 
     let dir = temp_bootstrap_dir("mixed-pqc")?;
     let mut config = RuntimeConfig::from_source(&bootstrap_source(&dir)?)?;
     let mut keys = signer(11, "rsa")?.public_jwks();
-    let signers = [
-        MlDsaJoseSigner::from_seed_for_tests(MlDsaAlgorithm::MlDsa44, [44; 32], "pq44")?,
-        MlDsaJoseSigner::from_seed_for_tests(MlDsaAlgorithm::MlDsa65, [65; 32], "pq65")?,
-        MlDsaJoseSigner::from_seed_for_tests(MlDsaAlgorithm::MlDsa87, [87; 32], "pq87")?,
-    ];
-    for signer in &signers {
-        keys.keys.extend(signer.public_jwks().keys);
-    }
+    let pq = MlDsaJoseSigner::from_seed_for_tests(MlDsaAlgorithm::MlDsa87, [87; 32], "pq87")?;
+    keys.keys.extend(pq.public_jwks().keys);
     write_file(&dir.join("idp-jwks.json"), &serde_json::to_string(&keys)?)?;
-    for signer in signers {
-        config.subject_token_signing_algs = vec![signer.alg().into()];
-        let state = build_state_from_config(config.clone()).await?;
-        assert_eq!(state.subject_jwks, signer.public_jwks());
+    config.subject_token_signing_algs = vec!["ML-DSA-87".into()];
+    let state = build_state_from_config(config.clone()).await?;
+    assert_eq!(state.subject_jwks, pq.public_jwks());
+    for alg in ["ML-DSA-44", "ML-DSA-65"] {
+        config.subject_token_signing_algs = vec![alg.into()];
+        assert!(build_state_from_config(config.clone()).await.is_err());
     }
     fs::remove_dir_all(dir)?;
     Ok(())
@@ -491,8 +487,8 @@ async fn bootstrap_rejects_default_pqc_inbound_when_backend_unavailable() -> Tes
     pairs.extend([
         ("STS_INBOUND_PQC_PREFERRED".to_string(), "true".to_string()),
         ("STS_ALLOW_NON_PQC_INBOUND".to_string(), "false".to_string()),
-        ("STS_INBOUND_ASSERTION_ALGS".to_string(), "ML-DSA-65".to_string()),
-        ("STS_SUBJECT_TOKEN_SIGNING_ALGS".to_string(), "ML-DSA-65".to_string()),
+        ("STS_INBOUND_ASSERTION_ALGS".to_string(), "ML-DSA-87".to_string()),
+        ("STS_SUBJECT_TOKEN_SIGNING_ALGS".to_string(), "ML-DSA-87".to_string()),
     ]);
     let source = ConfigSource::from_pairs(pairs);
     let err = build_state_from_source(&source)
@@ -512,13 +508,13 @@ async fn bootstrap_defaults_to_mldsa_signer() -> TestResult {
     let mldsa_key_file = dir.join("sts-mldsa-private.json");
     write_file(&mldsa_key_file, &mldsa_private_jwk([44_u8; 32], "sts-mldsa-kid")?)?;
     let inbound_assertion_signer = sts_jose::MlDsaJoseSigner::from_seed_for_tests(
-        sts_jose::MlDsaAlgorithm::MlDsa65,
+        sts_jose::MlDsaAlgorithm::MlDsa87,
         [45_u8; 32],
         "chat-mcp-mldsa-assertion-key-1",
     )
     .map_err(|e| std::io::Error::other(e.to_string()))?;
     let wrong_assertion_signer = sts_jose::MlDsaJoseSigner::from_seed_for_tests(
-        sts_jose::MlDsaAlgorithm::MlDsa65,
+        sts_jose::MlDsaAlgorithm::MlDsa87,
         [46_u8; 32],
         "chat-mcp-mldsa-assertion-key-1",
     )
@@ -562,30 +558,30 @@ async fn bootstrap_defaults_to_mldsa_signer() -> TestResult {
     }
     pairs.push((
         "TARGET_POLICY_JSON".to_string(),
-        r#"{"api://chat-mcp":{"allowed_scopes":["chat.read"],"default_scopes":["chat.read"],"accepted_token_signing_algs":["ML-DSA-65","RS256"],"pqc_required":true}}"#
+        r#"{"api://chat-mcp":{"allowed_scopes":["chat.read"],"default_scopes":["chat.read"],"accepted_token_signing_algs":["ML-DSA-87","RS256"],"pqc_required":true}}"#
             .to_string(),
     ));
-    pairs.push(("STS_SIGNING_ALG".to_string(), "ML-DSA-65".to_string()));
+    pairs.push(("STS_SIGNING_ALG".to_string(), "ML-DSA-87".to_string()));
     pairs.push(("STS_ALLOW_NON_PQC_INBOUND".to_string(), "true".to_string()));
-    pairs.push(("STS_INBOUND_ASSERTION_ALGS".to_string(), "ML-DSA-65".to_string()));
+    pairs.push(("STS_INBOUND_ASSERTION_ALGS".to_string(), "ML-DSA-87".to_string()));
     pairs.push(("OBO_STS_KEY_FILE".to_string(), mldsa_key_file.display().to_string()));
     pairs.push(("ACTOR_JWKS_FILE".to_string(), inbound_assertion_jwks_file.display().to_string()));
     pairs.push(("CLIENT_JWKS_FILE".to_string(), inbound_assertion_jwks_file.display().to_string()));
     let source = ConfigSource::from_pairs(pairs);
 
     let config = RuntimeConfig::from_source(&source)?;
-    assert_eq!(config.sts_signing_alg, "ML-DSA-65");
+    assert_eq!(config.sts_signing_alg, "ML-DSA-87");
     assert!(config.pqc_preferred);
     assert!(!config.allow_non_pqc);
     assert!(config.inbound_pqc_preferred);
     assert!(config.allow_non_pqc_inbound);
-    assert_eq!(config.inbound_assertion_algs, vec!["ML-DSA-65"]);
+    assert_eq!(config.inbound_assertion_algs, vec!["ML-DSA-87"]);
     assert_eq!(config.subject_token_signing_algs, vec!["RS256"]);
 
     let state = build_state_from_source(&source).await?;
-    assert_eq!(state.signer.alg(), "ML-DSA-65");
+    assert_eq!(state.signer.alg(), "ML-DSA-87");
     assert_eq!(state.published_jwks.keys[0].kty, "AKP");
-    assert_eq!(state.published_jwks.keys[0].alg, "ML-DSA-65");
+    assert_eq!(state.published_jwks.keys[0].alg, "ML-DSA-87");
     let jwks_json = serde_json::to_value(&state.published_jwks)?;
     assert!(jwks_json["keys"][0].get("priv").is_none());
 
@@ -665,7 +661,7 @@ async fn bootstrap_defaults_to_mldsa_signer() -> TestResult {
     let metadata = read_json(metadata_response).await?;
     assert_eq!(
         metadata["token_endpoint_auth_signing_alg_values_supported"],
-        serde_json::json!(["ML-DSA-65"])
+        serde_json::json!(["ML-DSA-87"])
     );
     assert_eq!(
         metadata["subject_token_signing_alg_values_supported"],
@@ -673,11 +669,11 @@ async fn bootstrap_defaults_to_mldsa_signer() -> TestResult {
     );
     assert_eq!(
         metadata["introspection_endpoint_auth_signing_alg_values_supported"],
-        serde_json::json!(["ML-DSA-65"])
+        serde_json::json!(["ML-DSA-87"])
     );
     assert_eq!(
         metadata["revocation_endpoint_auth_signing_alg_values_supported"],
-        serde_json::json!(["ML-DSA-65"])
+        serde_json::json!(["ML-DSA-87"])
     );
 
     let actor_token = signed_mldsa_assertion_bound_to_subject(
@@ -700,7 +696,7 @@ async fn bootstrap_defaults_to_mldsa_signer() -> TestResult {
     let response = post_token_form(state.clone(), body).await?;
     assert_eq!(response.status(), StatusCode::OK);
     let response_body = read_json(response).await?;
-    assert_eq!(response_body["signing_alg_selected"], "ML-DSA-65");
+    assert_eq!(response_body["signing_alg_selected"], "ML-DSA-87");
     assert_eq!(response_body["pqc_fallback"], false);
     assert!(response_body.get("pqc_fallback_reason").is_none());
     let token = response_body["access_token"]
@@ -708,7 +704,7 @@ async fn bootstrap_defaults_to_mldsa_signer() -> TestResult {
         .ok_or_else(|| std::io::Error::other("access token missing"))?;
     let verified: sts_jose::VerifiedJws<sts_core::MintedClaims> =
         sts_jose::verify_claims_against_jwks_with_header(token, &state.published_jwks)?;
-    assert_eq!(verified.alg, "ML-DSA-65");
+    assert_eq!(verified.alg, "ML-DSA-87");
     assert_eq!(verified.claims.sub, "user@example.com");
     assert_eq!(verified.claims.aud, "api://chat-mcp");
     assert_eq!(verified.claims.scope, "chat.read");
@@ -801,7 +797,7 @@ async fn bootstrap_defaults_to_mldsa_signer() -> TestResult {
     assert_eq!(jwks_response.status(), StatusCode::OK);
     let jwks_body = read_json(jwks_response).await?;
     assert_eq!(jwks_body["keys"][0]["kty"], "AKP");
-    assert_eq!(jwks_body["keys"][0]["alg"], "ML-DSA-65");
+    assert_eq!(jwks_body["keys"][0]["alg"], "ML-DSA-87");
     assert!(jwks_body["keys"][0].get("priv").is_none());
     Ok(())
 }
@@ -826,59 +822,20 @@ async fn bootstrap_rejects_group_writable_signing_key_without_opt_in() -> TestRe
 #[tokio::test]
 async fn bootstrap_rejects_non_loopback_plaintext_bind_without_opt_in() -> TestResult {
     let dir = temp_bootstrap_dir("plain-bind")?;
-    let mut pairs = vec![
+    let mut pairs = bootstrap_pairs_without_signing_key(&bootstrap_source(&dir)?)?;
+    // An HTTP loopback issuer is valid. Only the non-loopback bind should fail.
+    pairs.extend([
         ("STS_HTTP_ADDR".to_string(), "0.0.0.0:8888".to_string()),
         ("ALLOW_INSECURE_HTTP_BIND".to_string(), "false".to_string()),
-    ];
-    let source = bootstrap_source(&dir)?;
-    for key in [
-        "IDP_ISSUER",
-        "EXPECTED_SUBJECT_AUD",
-        "ACTOR_IDS",
-        "CLIENT_IDS",
-        "GATEWAY_ACTOR_ID",
-        "STS_SIGNING_PROVIDER",
-        "STS_SIGNING_KID",
-        "STS_TOKEN_EXCHANGE_MODE",
-        "CLIENT_AUTH_POLICY",
-        "OBO_STS_ISSUER",
-        "OBO_STS_KEY_FILE",
-        "IDP_JWKS_FILE",
-        "ACTOR_JWKS_FILE",
-        "CLIENT_JWKS_FILE",
-        "CLIENT_IDS",
-        "GATEWAY_ACTOR_ID",
-        "STS_SIGNING_PROVIDER",
-        "STS_SIGNING_KID",
-        "STS_SECRETS_DIR",
-        "STS_TOKEN_EXCHANGE_MODE",
-        "CLIENT_AUTH_POLICY",
-        "STS_REPLAY_BACKEND",
-        "STS_REVOCATION_BACKEND",
-        "STS_HTTP_ADDR",
-        "LOG_LEVEL",
-        "TARGET_POLICY_JSON",
-        "STS_SIGNING_ALG",
-        "STS_SUBJECT_TOKEN_SIGNING_ALGS",
-    ] {
-        pairs.push((
-            key.to_string(),
-            source.get(key).ok_or_else(|| std::io::Error::other("source key missing"))?.to_string(),
-        ));
-    }
-    pairs.push(("OBO_STS_ISSUER".to_string(), "http://0.0.0.0:8888".to_string()));
-    let source = ConfigSource::from_pairs(pairs);
-    let err = bootstrap_check_from_source(&source)
+        ("OBO_STS_ISSUER".to_string(), "http://127.0.0.1:8888".to_string()),
+    ]);
+    let err = bootstrap_check_from_source(&ConfigSource::from_pairs(pairs))
         .await
-        .err()
-        .ok_or_else(|| std::io::Error::other("plaintext bind should fail"))?;
-    assert!(matches!(
-        err,
-        BootstrapError::Config(_)
-            | BootstrapError::InvalidBind { .. }
-            | BootstrapError::Jose(_)
-            | BootstrapError::Io { .. }
-    ));
+        .expect_err("plaintext bind should fail");
+    assert!(
+        matches!(err, BootstrapError::InvalidBind { message } if message.contains("non-loopback plaintext bind"))
+    );
+    fs::remove_dir_all(dir)?;
     Ok(())
 }
 

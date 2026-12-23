@@ -356,11 +356,34 @@ Required runtime inputs include:
 | `CLIENT_JWKS_FILE` | Client-auth trust anchor when client authentication is required. |
 | `TARGET_POLICY_JSON` or target-policy file/env inputs | Downstream audiences, scopes, actor/client bindings, and `require_dpop` target hardening. |
 
-Common local settings:
+### Local signing
+
+Set the signing algorithm explicitly. For the PQC build, use a matching private
+AKP JWK and run the preflight with the same environment as the server.
+
+```bash
+export STS_SIGNING_ALG=ML-DSA-87
+export STS_PQC_PREFERRED=true
+export STS_ALLOW_NON_PQC=false
+cargo run --locked -p mint-sts-cli --features pqc -- pqc preflight
+```
+
+The self-test checks the compiled provider. Run `bootstrap-check` separately with
+the configured key and trust anchors. If set, `STS_PQC_PREFERRED_ALGS` must equal
+`ML-DSA-87`. A missing key, unsupported build or incompatible target fails closed.
+Provision a new key and update consumers before switching profiles. Never relabel a key.
+Subject and assertion verification use separate issuer and algorithm policies.
+
+The explicit classical profile uses these settings.
+
 
 ```bash
 STS_HTTP_ADDR=127.0.0.1:8888
 STS_SIGNING_ALG=RS256
+STS_PQC_PREFERRED=false
+STS_ALLOW_NON_PQC=true
+STS_INBOUND_PQC_PREFERRED=false
+STS_ALLOW_NON_PQC_INBOUND=true
 STS_REPLAY_BACKEND=memory
 STS_REVOCATION_BACKEND=memory
 STS_ENABLE_METRICS=false
