@@ -62,7 +62,7 @@ pub fn validate_issuer(value: &str) -> Result<String, VerifyError> {
             "issuer must use https, except http is allowed for loopback local development",
         ));
     }
-    Ok(trimmed.trim_end_matches('/').to_string())
+    Ok(trimmed.to_owned())
 }
 
 /// Validate a JWKS URL without making network calls.
@@ -135,6 +135,7 @@ pub async fn discover_document(
     issuer: &str,
 ) -> Result<DiscoveryDocument, VerifyError> {
     let issuer = validate_issuer(issuer)?;
+    // OIDC Discovery §§4.1, 4.3: trim only for the request URL, never for issuer comparison.
     let discovery_url =
         format!("{}/.well-known/openid-configuration", issuer.trim_end_matches('/'));
     let response = http
@@ -148,9 +149,16 @@ pub async fn discover_document(
             format!("OIDC discovery returned HTTP {}", response.status()),
         ));
     }
-    response.json::<DiscoveryDocument>().await.map_err(|e| {
+    let discovery = response.json::<DiscoveryDocument>().await.map_err(|e| {
         VerifyError::new(VerifyErrorKind::DiscoveryFailed, format!("invalid discovery JSON: {e}"))
-    })
+    })?;
+    if discovery.issuer != issuer {
+        return Err(VerifyError::new(
+            VerifyErrorKind::DiscoveryFailed,
+            "OIDC discovery issuer did not match configured issuer",
+        ));
+    }
+    Ok(discovery)
 }
 
 /// Fetch a JWKS document from a validated HTTPS URL.
@@ -185,12 +193,6 @@ pub async fn resolve_idp_jwks(
         return fetch_jwks(&http, jwks_uri).await;
     }
     let discovery = discover_document(&http, issuer).await?;
-    if discovery.issuer.trim_end_matches('/') != validate_issuer(issuer)? {
-        return Err(VerifyError::new(
-            VerifyErrorKind::DiscoveryFailed,
-            "OIDC discovery issuer did not match configured issuer",
-        ));
-    }
     fetch_jwks(&http, &discovery.jwks_uri).await
 }
 

@@ -49,18 +49,14 @@ struct AssertionWireClaimsWithNbf {
 
 #[test]
 fn validate_issuer_accepts_https_urls() -> TestResult {
-    assert_eq!(validate_issuer("https://issuer.example/")?, "https://issuer.example");
+    assert_eq!(validate_issuer("https://issuer.example/")?, "https://issuer.example/");
     Ok(())
 }
 
 #[test]
 fn validate_issuer_accepts_loopback_http_urls() -> TestResult {
-    for (raw, expected) in [
-        ("http://localhost:8888/", "http://localhost:8888"),
-        ("http://127.0.0.1:9000/", "http://127.0.0.1:9000"),
-        ("http://[::1]:9000/", "http://[::1]:9000"),
-    ] {
-        assert_eq!(validate_issuer(raw)?, expected);
+    for raw in ["http://localhost:8888/", "http://127.0.0.1:9000/", "http://[::1]:9000/"] {
+        assert_eq!(validate_issuer(raw)?, raw);
     }
     Ok(())
 }
@@ -133,23 +129,54 @@ fn key_binding_uses_longest_registered_identity_prefix() {
 
 #[tokio::test]
 async fn discovery_fetches_jwks_uri_from_local_server() -> TestResult {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let issuer = format!("http://{}/auth/v1/", listener.local_addr()?);
+    let advertised = issuer.clone();
     let app = axum::Router::new().route(
-        "/.well-known/openid-configuration",
-        axum::routing::get(|| async {
+        "/auth/v1/.well-known/openid-configuration",
+        axum::routing::get(move || async move {
             axum::Json(DiscoveryDocument {
-                issuer: "https://issuer.example/oauth2/default".to_string(),
+                issuer: advertised,
                 jwks_uri: "https://issuer.example/oauth2/default/jwks".to_string(),
             })
         }),
     );
-    let listener = TcpListener::bind("127.0.0.1:0").await?;
-    let addr = listener.local_addr()?;
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
     let client = Client::new();
-    let doc = discover_document(&client, &format!("http://{}", addr)).await?;
+    let doc = discover_document(&client, &issuer).await?;
     assert_eq!(doc.jwks_uri, "https://issuer.example/oauth2/default/jwks");
+    let err = discover_document(&client, issuer.trim_end_matches('/')).await.unwrap_err();
+    assert_eq!(err.kind, VerifyErrorKind::DiscoveryFailed);
+    Ok(())
+}
+
+#[test]
+fn subject_issuer_must_match_exactly_in_both_directions() -> TestResult {
+    let signer = signer()?;
+    let keys = signer.public_jwks();
+    let issuers = ["https://issuer.example/auth/v1", "https://issuer.example/auth/v1/"];
+    for issued in issuers {
+        let mut claims = subject_claims();
+        claims.iss = issued.to_string();
+        let token = signer.sign_claims(&claims)?;
+        for expected in issuers {
+            let result = verify_subject_token(
+                &token,
+                &keys,
+                expected,
+                &["api://obo".into()],
+                &["RS256".into()],
+                30,
+            );
+            if expected == issued {
+                assert_eq!(result?.iss, issued);
+            } else {
+                assert_eq!(result.unwrap_err().kind, VerifyErrorKind::InvalidIssuer);
+            }
+        }
+    }
     Ok(())
 }
 
