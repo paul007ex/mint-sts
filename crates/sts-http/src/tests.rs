@@ -312,6 +312,7 @@ async fn mixed_idp_jwks_selects_the_configured_ml_dsa_algorithm() -> TestResult 
     let signers = [
         MlDsaJoseSigner::from_seed_for_tests(MlDsaAlgorithm::MlDsa44, [44; 32], "pq44")?,
         MlDsaJoseSigner::from_seed_for_tests(MlDsaAlgorithm::MlDsa65, [65; 32], "pq65")?,
+        MlDsaJoseSigner::from_seed_for_tests(MlDsaAlgorithm::MlDsa87, [87; 32], "pq87")?,
     ];
     for signer in &signers {
         keys.keys.extend(signer.public_jwks().keys);
@@ -659,8 +660,7 @@ async fn bootstrap_defaults_to_mldsa_signer() -> TestResult {
                 .uri("/.well-known/oauth-authorization-server")
                 .body(Body::empty())?,
         )
-        .await
-        .map_err(|e| std::io::Error::other(e.to_string()))?;
+        .await?;
     assert_eq!(metadata_response.status(), StatusCode::OK);
     let metadata = read_json(metadata_response).await?;
     assert_eq!(
@@ -739,8 +739,7 @@ async fn bootstrap_defaults_to_mldsa_signer() -> TestResult {
                 .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
                 .body(Body::from(introspect_body))?,
         )
-        .await
-        .map_err(|e| std::io::Error::other(e.to_string()))?;
+        .await?;
     assert_eq!(introspect_response.status(), StatusCode::OK);
     let introspect_json = read_json(introspect_response).await?;
     assert_eq!(introspect_json["active"], true);
@@ -768,8 +767,7 @@ async fn bootstrap_defaults_to_mldsa_signer() -> TestResult {
                 .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
                 .body(Body::from(revoke_body))?,
         )
-        .await
-        .map_err(|e| std::io::Error::other(e.to_string()))?;
+        .await?;
     assert_eq!(revoke_response.status(), StatusCode::OK);
 
     let revoked_assertion = signed_mldsa_assertion_with_audience(
@@ -793,15 +791,13 @@ async fn bootstrap_defaults_to_mldsa_signer() -> TestResult {
                 .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
                 .body(Body::from(revoked_introspect_body))?,
         )
-        .await
-        .map_err(|e| std::io::Error::other(e.to_string()))?;
+        .await?;
     assert_eq!(revoked_introspect_response.status(), StatusCode::OK);
     assert_eq!(read_json(revoked_introspect_response).await?, serde_json::json!({"active": false}));
 
     let jwks_response = router(state)
         .oneshot(Request::builder().method(Method::GET).uri("/jwks").body(Body::empty())?)
-        .await
-        .map_err(|e| std::io::Error::other(e.to_string()))?;
+        .await?;
     assert_eq!(jwks_response.status(), StatusCode::OK);
     let jwks_body = read_json(jwks_response).await?;
     assert_eq!(jwks_body["keys"][0]["kty"], "AKP");
